@@ -105,3 +105,12 @@ export async function photoUrls(paths, expiresIn = 7 * 86400) {
   if (!r.ok || !Array.isArray(j)) return {};
   return Object.fromEntries(j.filter(x => x.signedURL).map(x => [x.path, `${CONFIG.url}/storage/v1${x.signedURL}`]));
 }
+
+// Sugerencias de la IA sobre la causa de cada diferencia (solo titular; no cambia nada).
+export async function explainDiffs(body) {
+  const r = await fetch(`${CONFIG.url}/functions/v1/pi9-explain`, {
+    method: 'POST', headers: headers(await fresh()), body: JSON.stringify(body) });
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(j?.error || `Error ${r.status}`);
+  return j;
+}
