@@ -440,7 +440,12 @@ window.addEventListener('resize', () => { if (wide() !== wasWide) { wasWide = wi
 window.addEventListener('online', () => sync());
 window.addEventListener('offline', render);
 setInterval(() => { if (pending().length || Date.now() - Date.parse(S.lastSync || 0) > 60000) sync(); }, 15000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+  // Cuando llega una versión nueva, recarga una vez (sin perder nada: los conteos están en IndexedDB).
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !sessionStorage.getItem('pi9.reloaded')) { sessionStorage.setItem('pi9.reloaded', '1'); location.reload(); } });
+}
 
 (async () => {
   if (/access_token=|error_code=/.test(location.hash)) { const r = sessionFromLink(location.hash); if (r.error) S.err = r.error; history.replaceState(null, '', location.pathname); }
