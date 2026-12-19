@@ -1,6 +1,6 @@
 // Prime Inventory 9 · página única. Pantallas en español; informes para la empresa en inglés.
 import { CONFIG } from './config.js';
-import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey } from './api.js';
+import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves } from './api.js';
 import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
 import { linesFor, totalFor, category, CATEGORIES, totalsByUnit, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual } from './logic.js';
 import { buildXlsx, STYLE } from './xlsx.js';
@@ -272,12 +272,14 @@ function viewReport() {
 
 function zohoCard() {
   const n = zohoAdjustmentRows(S.report, { date: '', reference: '' }).length;
-  const moved = S.report.rows.filter(r => ['SHORTAGE', 'SURPLUS'].includes(category(r)) && r.zoho_now !== null && r.zoho_now !== undefined && r.zoho_now !== r.zoho).length;
+  const mv = S.report.moves || {}, adj = S.report.rows.filter(r => r.mov_ajuste).length;
   const prev = (S.zexports || []).filter(x => x.campaign === S.report.campaign.id);
   return `<div class="card"><b>Plantilla de ajuste de Zoho</b> <span class="muted">· solo crea un archivo, no cambia Zoho</span>
-    <div class="muted">${n} líneas (solo SHORTAGE y SURPLUS). Estado "Draft". Columnas: New Quantity on Hand = contado · Quantity Adjusted = contado − Zoho al corte.</div>
+    <div class="muted">${n} líneas (solo productos con diferencia). Estado "Draft". Columnas: New Quantity on Hand = contado · <b>Quantity Adjusted</b> = contado − (Zoho al corte + lo que se movió en Zoho antes de contarlo). Al importar usa <b>Quantity Adjusted</b>.</div>
     ${S.report.campaign.mode !== 'official' ? '<div class="warnbox">Campaña de ENTRENAMIENTO: el archivo sale marcado "DO NOT IMPORT".</div>' : ''}
-    ${moved ? `<div class="warnbox">⚠ ${moved} productos con diferencia cambiaron en Zoho después del corte. Al importar usa la columna <b>Quantity Adjusted</b>, no New Quantity on Hand.</div>` : ''}
+    ${mv.ok === false ? '<div class="warnbox">⚠ No se pudo leer Prime Audit. El archivo usa solo la foto de Zoho al corte.</div>' : ''}
+    ${adj ? `<div class="muted">✓ ${adj} producto${adj > 1 ? 's' : ''} ajustado${adj > 1 ? 's' : ''} por órdenes o llegadas durante el conteo.</div>` : ''}
+    ${mv.pendientes ? `<div class="warnbox">⚠ Hay ${mv.pendientes} movimiento${mv.pendientes > 1 ? 's' : ''} de Zoho sin decidir. Ve a Prime Audit → Hoy → "Movimientos durante el conteo" y responde antes de descargar.</div>` : ''}
     ${prev.length ? `<div class="warnbox">Ya la descargaste ${prev.length} vez/veces (última ${fmtTime(prev[prev.length - 1].at)}, ref ${h(prev[prev.length - 1].ref)}). No importes el mismo ajuste dos veces.</div>` : ''}
     <button class="b" style="margin-top:8px" data-act="zohocsv" ${n ? '' : 'disabled'}>Descargar plantilla Zoho (CSV)</button></div>`;
 }
@@ -362,8 +364,16 @@ async function ownerCall(fn, okText) {
 async function freshReport() {
   if (pending().length) await sync();
   const r = await ownerCall(() => rpc('report'));
-  if (r) S.report = r;
+  if (r) S.report = await withMoves(r);
   return !!r;
+}
+// Une al informe lo que se movió en Zoho durante el conteo (Prime Audit). Solo lectura.
+async function withMoves(rep) {
+  const m = await conteoMoves(rep.campaign.id);
+  const by = new Map((m?.productos || []).map(p => [p.item_ref, p]));
+  rep.moves = { ok: !!m, pendientes: m?.pendientes ?? 0, productos: by.size };
+  rep.rows = rep.rows.map(r => { const p = by.get(r.ref); return p ? { ...r, mov_ajuste: p.ajuste_antes ?? 0, mov_pend: p.sin_decidir ?? 0 } : r; });
+  return rep;
 }
 async function loadMembers() { if (S.me?.role === 'owner' && navigator.onLine) { try { S.members = await rpc('members'); } catch {} } }
 function download(name, data, type) {
@@ -483,7 +493,7 @@ document.addEventListener('click', async ev => {
       for (const ref of S.sel) { const it = S.items.find(i => i.ref === ref);
         if (it && totalFor(ents, ref) === null) { await putEntry({ id: uuid(), campaign: S.campaign.id, device: S.device, at: new Date().toISOString(), by: S.me.name, state: 'local', ref, op: 'zero', qty: 0, unit: it.unit, reason }); n++; } }
       S.entries = await allEntries(); S.confirm = null; S.sel.clear(); S.msg = `${n} ceros guardados`; render(); sync(); return; }
-    case 'loadreport': S.report = await ownerCall(() => rpc('report')); render(); return;
+    case 'loadreport': { const r = await ownerCall(() => rpc('report')); S.report = r ? await withMoves(r) : r; render(); return; }
     case 'xlsx': if (!(await freshReport())) return; download(`Prime_Inventory_${S.report.campaign.mode}_${stamp()}.xlsx`, reportWorkbook(S.report), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); return;
     case 'print': if (!(await freshReport())) return; printReport(S.report); return;
     case 'bkey': S.confirm = { op: 'bkey' }; render(); return;
