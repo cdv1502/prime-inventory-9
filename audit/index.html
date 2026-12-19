@@ -33,6 +33,7 @@
   table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
   th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); font-size:14px; vertical-align:top; }
   th { background:#f9fafb; font-weight:600; font-size:13px; color:var(--mut); }
+  th.n { text-align:right; } th.c, td.c { text-align:center; white-space:nowrap; } th.bt, td.bt { padding-left:0; width:1%; } td.c input.qn { text-align:center; }
   td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .help { color:var(--mut); font-size:13px; margin:4px 0 12px; }
   .err { color:var(--red); }
@@ -354,7 +355,7 @@ function reporte() {
       $('#r').innerHTML = `<div class="card"><div class="t">Prime Hookah · Zoho vs Warehouse · Weekly Report</div>
         <div class="m">${esc(d)} · Open cases: ${x.casos.length} · Differences without case: ${x.sin_caso.length} · Cases closed last 7 days: ${x.cerrados_7d}</div>
         <div class="m">"Actual qty" is what physically left or arrived at the warehouse, checked by the warehouse team. Please correct Zoho where "Zoho OK" is No.</div></div>
-        ${rows.length ? `<div style="overflow-x:auto"><table><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map((c,i)=>`<td class="${i>=4&&i<=6?'n':''}">${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>` : '<p class="help">No open differences. Everything matches.</p>'}`;
+        ${rows.length ? `<div style="overflow-x:auto"><table><tr>${head.map((h,i)=>`<th class="${i>=4&&i<=6?'n':''}">${h}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map((c,i)=>`<td class="${i>=4&&i<=6?'n':''}">${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>` : '<p class="help">No open differences. Everything matches.</p>'}`;
       $('#pr').onclick = () => window.print();
       $('#cp').onclick = async () => {
         const txt = [`Prime Hookah · Zoho vs Warehouse · Weekly Report · ${d}`, '', head.join('\t'), ...rows.map(r => r.join('\t'))].join('\n');
@@ -412,11 +413,11 @@ function documento() {
           <div id="camst" class="m"></div>
           <div class="fotos">${ev.map((v,i) => `<a target="_blank" rel="noopener" data-foto="${esc(v.path)}"><img alt="Página ${i+1}"><span>Pág. ${i+1} · ${when(v.created_at)}</span></a>`).join('')}</div></div>
         <details class="mas"><summary>Ver todos los productos (${x.lineas.length}), historial y cambios</summary>
-        <table><tr><th>Producto</th><th>Cantidad</th><th>Efecto en Zoho</th></tr>${x.lineas.map(l => `<tr><td>${esc(l.name)}${part(l.qty)}</td><td class="n">${l.qty}</td><td class="n">${fmt(l.effect)}</td></tr>`).join('')}</table>
+        <table><tr><th>Producto</th><th class="n">Cantidad</th><th class="n">Efecto en Zoho</th></tr>${x.lineas.map(l => `<tr><td>${esc(l.name)}${part(l.qty)}</td><td class="n">${l.qty}</td><td class="n">${fmt(l.effect)}</td></tr>`).join('')}</table>
         <p class="help" style="margin-top:14px">Historial en Zoho (quién la cambió y cuándo)</p>
         ${(x.historia||[]).length ? `<table><tr><th>Fecha</th><th>Quién</th><th>Qué pasó</th></tr>${x.historia.map(h => `<tr><td>${esc(h.fecha)} ${esc(h.hora||'')}</td><td>${esc(h.quien)}</td><td>${esc(h.texto)}</td></tr>`).join('')}</table>` : '<p class="help">Todavía no lo tenemos. Se carga solo en la próxima media hora.</p>'}
         <p class="help" style="margin-top:14px">Cambios de cantidad que vimos</p>
-        <table><tr><th>Visto</th><th>Producto</th><th>Cambio</th><th>Cantidad</th><th>Efecto</th></tr>${x.eventos.map(e => `<tr><td>${when(e.observed_at)}</td><td>${esc(e.name)}</td>
+        <table><tr><th>Visto</th><th>Producto</th><th>Cambio</th><th class="n">Cantidad</th><th class="n">Efecto</th></tr>${x.eventos.map(e => `<tr><td>${when(e.observed_at)}</td><td>${esc(e.name)}</td>
         <td>${esc(e.change)} ${e.old_status?esc(e.old_status)+'→':''}${esc(e.new_status||'')}</td><td class="n">${e.old_qty??'–'} → ${e.new_qty??'–'}</td><td class="n">${fmt(e.delta)}</td></tr>`).join('')}</table>
         </details>`;
       document.querySelectorAll('[data-e]').forEach(bt => bt.onclick = async () => {
@@ -431,11 +432,11 @@ function documento() {
         $('#dl').innerHTML = `<p class="help">${est==='falto' ? `Mira el papel. Toca ❌ en lo que no ${V}. Si ${V} menos, escribe el número.` : `Escribe cuánto ${V} y qué producto ${bill ? 'llegó en su lugar' : 'se mandó en su lugar'}.`} El número # es el mismo del papel.</p>
           <div class="lbar"><input id="lq" type="search" placeholder="Buscar en la lista…"><button class="link" id="lsolo">Ver solo faltantes y cambios</button></div>
           <div class="cnt" id="lcnt"></div>
-          <table><tr><th>#</th><th>Producto</th><th>${bill ? 'Bill' : 'Factura'}</th><th>${bill ? 'Llegó' : 'Salió'}</th></tr>${x.lineas.map((l,i) => `<tr data-row="${esc(l.item_id)}" data-txt="${esc((l.name||'').toLowerCase())}"><td class="pos">${l.pos ?? i+1}</td><td>${esc(l.name)}<div class="m ianota"></div>${est==='cambio'?`<div class="sub" data-sub="${esc(l.item_id)}" data-fact="${l.qty}">
+          <table><tr><th>#</th><th>Producto</th><th class="n">${bill ? 'Bill' : 'Factura'}</th><th class="c">${bill ? 'Llegó' : 'Salió'}</th><th class="bt"></th></tr>${x.lineas.map((l,i) => `<tr data-row="${esc(l.item_id)}" data-txt="${esc((l.name||'').toLowerCase())}"><td class="pos">${l.pos ?? i+1}</td><td>${esc(l.name)}<div class="m ianota"></div>${est==='cambio'?`<div class="sub" data-sub="${esc(l.item_id)}" data-fact="${l.qty}">
             <input class="cp" type="search" placeholder="🔄 ${bill ? 'Llegó en su lugar' : 'Se mandó en su lugar'}… (busca)">
             <div class="res"></div>
             <div class="pick" hidden><span class="pn"></span> · cant. <input class="qn cq" type="number" inputmode="decimal" min="0" step="any"> <button class="link clr">quitar</button></div></div>`:''}</td><td class="n">${l.qty}${part(l.qty)}</td>
-          <td class="n" style="white-space:nowrap"><input class="qn" data-s="${esc(l.item_id)}" data-fact="${l.qty}" type="number" inputmode="decimal" min="0" step="any" value="${l.qty}"><button class="nob" data-no="${esc(l.item_id)}" title="No ${V}">❌</button><div class="dif"></div></td></tr>`).join('')}</table>
+          <td class="c"><input class="qn" data-s="${esc(l.item_id)}" data-fact="${l.qty}" type="number" inputmode="decimal" min="0" step="any" value="${l.qty}"><div class="dif"></div></td><td class="bt"><button class="nob" data-no="${esc(l.item_id)}" title="No ${V}">❌</button></td></tr>`).join('')}</table>
           <button class="go" id="dsave" style="width:100%;margin-top:8px">Guardar</button>`;
         let solo = false;
         const marca = inputsChanged = () => {
