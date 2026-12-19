@@ -154,20 +154,21 @@ function listPane() {
   const shown = list;
   const who = new Map(shown.map(i => [i.ref, new Set(linesFor(ents, i.ref).filter(l => !l.voided && l.by).map(l => l.by))]));
   return `<div class="prog"><div class="bar"><i style="width:${pct}%"></i></div><span><b>${done}</b> de ${all.length} contados</span></div>
-    <div class="search"><input id="q" type="search" placeholder="🔍 Buscar: nombre, sabor o SKU" value="${h(S.q)}" autocomplete="off">${S.q ? '<button class="clear" data-act="clearq" aria-label="Borrar búsqueda">✕</button>' : ''}</div>
+    <div class="search"><input id="q" type="search" placeholder="🔍 Buscar: nombre, sabor o SKU" value="${h(S.q)}" autocomplete="off">${S.q ? '<button class="clear" data-act="clearq" aria-label="Borrar búsqueda">✕</button>' : ''}<button class="b alt newbtn" data-act="newitem" title="Producto nuevo (no está en Zoho)">➕ Nuevo</button></div>
+    ${newItemBox()}
     <div class="chips">${[['pend', 'Sin contar'], ['hecho', 'Contados'], ['todo', 'Todos'], ...(S.me.role === 'owner' ? [['dif', 'Diferencias']] : [])]
       .map(([k, l]) => `<button data-filter="${k}" class="${S.filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="muted">${list.length} productos</div>
     <div class="list">${shown.length ? shown.map(i => { const t = tot.get(i.ref); return `<div class="item ${t === null ? '' : 'done'} ${S.open === i.ref ? 'sel' : ''}" data-open="${h(i.ref)}">
       <div class="n"><div>${i.new ? '<span class="newtag">NUEVO</span> ' : ''}${h(i.name)}</div><div class="muted">${h(i.sku || (i.new ? 'no está en Zoho' : ''))}${S.me.role === 'owner' && isDiff(i, t) ? ` · Zoho ${i.stock} · <b class="${t < i.stock ? 'neg' : 'pos'}">${t - i.stock > 0 ? '+' : ''}${t - i.stock}</b>` : ''}${t !== null && who.get(i.ref) ? ` · por ${h([...who.get(i.ref)].join(' y '))}` : ''}${recounted(ents, i.ref) ? ' · <b>↻ recontado</b>' : ''}</div></div>
       <div class="qty ${t === null ? 'none' : ''}">${t === null ? 'sin contar' : `✓ ${t}`}<small>${h(i.unit)}</small></div></div>`; }).join('')
-      : `<div class="card muted">${S.filter === 'pend' && !S.q ? '🎉 No quedan productos sin contar.' : 'No hay productos con esa búsqueda en esta lista.'}</div>`}
-      ${newItemBox()}
+      : `<div class="card muted">${S.filter === 'pend' && !S.q ? '🎉 No quedan productos sin contar.' : `No hay productos con esa búsqueda en esta lista.${S.q && !S.newItem ? ' Si no existe, toca <b>➕ Nuevo</b> arriba.' : ''}`}</div>`}
+
       ${S.filter !== 'todo' && S.q ? (() => { const n = countable().filter(i => matches(i, S.q)).length - list.length; return n > 0 ? `<button class="b alt" data-filter="todo">Ver también ${n} ${S.filter === 'pend' ? 'ya contados' : 'más'} con "${h(S.q)}"</button>` : ''; })() : ''}</div>`;
 }
 const UNITS = ['MC', 'CASE', 'DISPLAY', 'SACK', 'OTHER'];
 function newItemBox() {
-  if (!S.newItem) return `<button class="b alt newbtn" data-act="newitem">➕ Producto nuevo (no está en la lista)</button>`;
+  if (!S.newItem) return '';
   return `<div class="card confirm"><b>Producto nuevo</b> <span class="muted">· para los que no están en Zoho. Saldrá en el informe al jefe para crearlo en Zoho.</span>
     <label for="nname">Nombre (marca, producto, sabor, tamaño)</label><input id="nname" placeholder="Ej.: TANYA HOOKAH MINI RED" value="${h(S.newItem.name || '')}" autocomplete="off">
     <label for="nunit">¿En qué unidad lo cuentas?</label><select id="nunit">${UNITS.map(k => `<option value="${k}" ${S.newItem.unit === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
