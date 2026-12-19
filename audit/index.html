@@ -12,8 +12,8 @@
   header { background:#101828; color:#fff; padding:12px 16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
   header h1 { font-size:18px; margin:0; }
   header .st { font-size:13px; opacity:.8; margin-left:auto; }
-  nav { display:flex; gap:4px; padding:10px 16px 0; flex-wrap:wrap; }
-  nav button { border:1px solid var(--line); background:var(--card); padding:7px 11px; border-radius:999px; font-size:14px; cursor:pointer; }
+  nav { display:flex; flex-wrap:nowrap !important; overflow-x:auto; gap:4px; padding:10px 16px 0; flex-wrap:wrap; }
+  nav button { white-space:nowrap; flex:0 0 auto; border:1px solid var(--line); background:var(--card); padding:7px 10px; border-radius:999px; font-size:14px; cursor:pointer; }
   nav button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
   main { padding:12px 16px 40px; max-width:1100px; margin:0 auto; }
   .bar { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
@@ -56,6 +56,12 @@
   .btns3 button.sel { border:2px solid var(--ink); font-weight:600; }
   input.qn { width:70px; text-align:right; } input.cp { width:100%; }
   .bad { border-color:#fda29b; background:#fffbfa; }
+  .tiles { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .tile { display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; font:inherit; background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px; cursor:pointer; }
+  .tile .big { font-size:32px; font-weight:700; line-height:1.1; } .tile small { color:var(--mut); font-size:12px; }
+  .tile.bad { border-color:#fda29b; background:#fffbfa; } .tile.bad .big { color:var(--red); }
+  small.part { display:inline-block; font-size:11px; color:var(--amb); background:#fffaeb; border-radius:6px; padding:0 6px; margin-left:4px; }
+  @media print { header, nav, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } }
   @media (max-width:640px) { th.hide, td.hide { display:none; } }
 </style>
 </head>
@@ -67,6 +73,7 @@ import { CONFIG } from '../config.js';
 const SESSION = 'pi9.session';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const part = q => Number(q) % 1 ? ' <small class="part">parte de una caja</small>' : '';
 const fmt = n => n == null ? '' : (Number(n) > 0 ? '+' : '') + Number(n).toLocaleString('es-US');
 const when = t => t ? new Date(t).toLocaleString('es-US', { timeZone:'America/New_York', month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }) : '';
 const sess = () => { try { return JSON.parse(localStorage.getItem(SESSION)); } catch { return null; } };
@@ -124,9 +131,13 @@ const TIPOS = {
   factura_draft_vieja: 'Factura en Draft vieja',
   negativo: 'Saldo negativo',
 };
-let tab = 'despachos';
+let tab = 'hoy', docKind = null, listFilter = 'sin_marcar';
 const EST = { completo:'✅ Salió completo', falto:'⚠️ Faltó algo', cambio:'🔄 Se cambió un producto' };
-function openDoc(n) { tab='documento'; shell(); $('#q').value=n; $('#b').click(); }
+const ESTB = { completo:'✅ Llegó completo', falto:'⚠️ Faltó algo', cambio:'🔄 Llegó otro producto' };
+const estTxt = (k, e) => (k === 'bill' ? ESTB : EST)[e];
+const CASO = { abierto:'Abierto', avisado:'Avisado al jefe', corregido:'Corregido en Zoho', cerrado:'Cerrado' };
+function openDoc(n, kind) { tab='documento'; shell(); docKind = kind || null; $('#q').value=n; $('#b').click(); }
+function goTab(t, f) { tab = t; if (f !== undefined) listFilter = f; shell(); }
 function login(msg='') {
   $('#app').innerHTML = `<div id="login" class="card"><p class="t">Entra con tu usuario de Prime Inventory</p>
     <input id="em" type="email" placeholder="Correo" autocomplete="username">
@@ -135,10 +146,10 @@ function login(msg='') {
   $('#bt').onclick = async () => { try { await auth('password', { email:$('#em').value.trim(), password:$('#pw').value }); start(); } catch (e) { login(e.message); } };
 }
 function shell() {
-  $('#app').innerHTML = `<nav>${[['despachos','Despachos'],['alertas','Alertas'],['producto','Producto'],['documento','Documento']].map(([k,l]) =>
+  $('#app').innerHTML = `<nav>${[['hoy','Hoy'],['despachos','Despachos'],['llegadas','Llegadas'],['casos','Casos'],['documento','Buscar']].map(([k,l]) =>
     `<button data-t="${k}" class="${k===tab?'on':''}">${l}</button>`).join('')}</nav><main id="m"></main>`;
-  document.querySelectorAll('nav button').forEach(b => b.onclick = () => { tab = b.dataset.t; shell(); });
-  ({ despachos, alertas, producto, documento })[tab]();
+  document.querySelectorAll('nav button').forEach(b => b.onclick = () => goTab(b.dataset.t, 'sin_marcar'));
+  ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento })[tab]();
 }
 async function alertas() {
   $('#m').innerHTML = `<p class="help">Lo que puede descuadrar el inventario. "Cambio sin documento" significa que Zoho cambió la cantidad y no encontramos ninguna factura, Bill o ajuste que lo explique (por ejemplo, un documento borrado).</p>
@@ -156,31 +167,111 @@ async function alertas() {
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#ti').onchange = go; go();
 }
-function despachos() {
-  let filtro = 'sin_marcar';
-  $('#m').innerHTML = `<p class="help">Marca cómo salió cada factura. Si Zoho cambia después, la app te avisa.</p>
+function hoy() {
+  $('#m').innerHTML = `<div id="r">Cargando…</div>`;
+  (async () => {
+    try {
+      const s = await read('estado');
+      const tile = (n, label, sub, act, bad) => `<button class="tile ${bad && n ? 'bad' : ''}" data-a="${act}"><span class="big">${n ?? 0}</span><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</button>`;
+      $('#r').innerHTML = `<div class="tiles">
+          ${tile(s.sin_marcar, 'Facturas sin marcar', 'últimos 14 días', 'despachos:sin_marcar')}
+          ${tile(s.no_cuadra, 'No cuadran con Zoho', 'lo que salió o llegó ≠ Zoho', 'despachos:no_cuadra', true)}
+          ${tile(s.casos_abiertos, 'Casos abiertos', s.casos_corregidos_zoho ? `${s.casos_corregidos_zoho} ya cuadran en Zoho` : 'para avisar al jefe', 'casos:')}
+          ${tile(s.llegadas_sin_marcar, 'Llegadas sin marcar', 'Bills últimos 30 días', 'llegadas:sin_marcar')}
+        </div>
+        <div class="chips" style="margin-top:12px">
+          <button class="chip" data-a="alertas:">🔔 Alertas (${s.alertas_7d ?? 0} esta semana)</button>
+          <button class="chip" data-a="producto:">📦 Buscar producto</button>
+          <button class="chip" data-a="reporte:">📄 Reporte para el jefe</button>
+        </div>`;
+      document.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const [t, f] = b.dataset.a.split(':'); goTab(t, f || ''); });
+    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  })();
+}
+function despachos() { lista('inv'); }
+function llegadas() { lista('bill'); }
+function lista(kind) {
+  const bill = kind === 'bill';
+  let filtro = ['sin_marcar','no_cuadra',''].includes(listFilter) ? listFilter : 'sin_marcar';
+  $('#m').innerHTML = `<p class="help">${bill ? 'Marca lo que de verdad llegó de cada Bill.' : 'Marca cómo salió cada factura.'} Si Zoho no cuadra, la app te avisa.</p>
     <div class="chips" id="ch"></div>
-    <div class="bar"><input id="q" type="search" placeholder="Buscar factura o cliente"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>`;
+    <div class="bar"><input id="q" type="search" placeholder="Buscar ${bill ? 'Bill o proveedor' : 'factura o cliente'}"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>`;
   const chips = async () => {
     const s = await read('estado');
-    $('#ch').innerHTML = [['sin_marcar',`Sin marcar (${s.sin_marcar ?? 0})`],['no_cuadra',`No cuadran (${s.no_cuadra ?? 0})`],['','Todas']]
-      .map(([k,l]) => `<button class="chip ${k===filtro?'on':''} ${k==='no_cuadra'&&s.no_cuadra?'bad':''}" data-f="${k}">${l}</button>`).join('');
-    document.querySelectorAll('#ch .chip').forEach(b => b.onclick = () => { filtro = b.dataset.f; go(); });
+    const sm = bill ? s.llegadas_sin_marcar : s.sin_marcar;
+    $('#ch').innerHTML = [['sin_marcar',`Sin marcar (${sm ?? 0})`],['no_cuadra','No cuadran'],['','Todas']]
+      .map(([k,l]) => `<button class="chip ${k===filtro?'on':''}" data-f="${k}">${l}</button>`).join('');
+    document.querySelectorAll('#ch .chip').forEach(b => b.onclick = () => { filtro = listFilter = b.dataset.f; go(); });
   };
   const go = async () => {
     $('#r').textContent = 'Cargando…';
     try {
       chips();
-      const xs = await read('despachos', { q:$('#q').value, filtro });
+      const xs = await read('despachos', { q:$('#q').value, filtro, kind });
       $('#r').innerHTML = xs.length ? xs.map(x => `<div class="card row" data-n="${esc(x.number)}">
           <div><div class="t">${esc(x.number)} · ${esc(x.party)}</div><div class="m">${esc(x.doc_date)} · ${x.cajas ?? 0} cajas${x.fotos ? ` · 📷 ${x.fotos}` : ''}</div></div>
-          <div style="text-align:right"><span class="est ${esc(x.estado||'')}">${x.estado ? EST[x.estado] : 'Sin marcar'}</span>${x.no_cuadra ? '<div class="m err">No cuadra</div>' : ''}</div></div>`).join('')
-        : `<p class="help">${filtro==='sin_marcar' ? 'Todo marcado. 👍' : filtro==='no_cuadra' ? 'Ninguna factura con diferencias. 👍' : 'No hay facturas.'}</p>`;
-      document.querySelectorAll('[data-n]').forEach(c => c.onclick = () => openDoc(c.dataset.n));
+          <div style="text-align:right"><span class="est ${esc(x.estado||'')}">${x.estado ? estTxt(kind, x.estado) : 'Sin marcar'}</span>${x.no_cuadra ? '<div class="m err">No cuadra</div>' : ''}</div></div>`).join('')
+        : `<p class="help">${filtro==='sin_marcar' ? 'Todo marcado. 👍' : filtro==='no_cuadra' ? 'Nada con diferencias. 👍' : 'No hay documentos.'}</p>`;
+      document.querySelectorAll('[data-n]').forEach(c => c.onclick = () => openDoc(c.dataset.n, kind));
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
   go();
+}
+function casos() {
+  let filtro = '';
+  $('#m').innerHTML = `<p class="help">Cada error para avisar a tu jefe. Pasos: Abierto → Avisado al jefe → Corregido en Zoho → Cerrado.</p>
+    <div class="chips" id="ch"></div><div id="r">Cargando…</div>`;
+  const go = async () => {
+    $('#ch').innerHTML = [['','Abiertos'],['cerrado','Cerrados']].map(([k,l]) => `<button class="chip ${k===filtro?'on':''}" data-f="${k}">${l}</button>`).join('');
+    document.querySelectorAll('#ch .chip').forEach(b => b.onclick = () => { filtro = b.dataset.f; go(); });
+    $('#r').textContent = 'Cargando…';
+    try {
+      const xs = await read('casos', { filtro });
+      const next = { abierto:['avisado','📣 Ya le avisé al jefe'], avisado:['corregido','✔️ Lo corrigió en Zoho'], corregido:['cerrado','🔒 Cerrar caso'] };
+      $('#r').innerHTML = xs.length ? xs.map(c => `<div class="card ${c.zoho_ok ? '' : 'bad'}">
+          <div class="row" data-n="${esc(c.number)}" data-k="${esc(c.kind)}"><div class="t">Caso #${c.id} · ${c.kind==='bill'?'Bill':'Factura'} ${esc(c.number)} · ${esc(c.party)}</div><span class="est">${CASO[c.estado]}</span></div>
+          <div class="m">Abierto ${when(c.created_at)}${c.fotos ? ` · 📷 ${c.fotos}` : ''} · ${c.zoho_ok ? '<b class="pos">✓ Zoho ya cuadra</b>' : '<b class="neg">Zoho todavía no cuadra</b>'}</div>
+          ${c.lineas.map(v => `<div class="m">• ${esc(v.name)}: Zoho ${v.zoho_qty}, real ${v.salio}${v.cambio_por?` (cambiado por ${esc(v.cambio_por)})`:''}</div>`).join('')}
+          ${c.detalle ? `<div class="m">Nota: ${esc(c.detalle)}</div>` : ''}
+          ${next[c.estado] ? `<button class="go" data-id="${c.id}" data-to="${next[c.estado][0]}" style="width:100%;margin-top:8px">${next[c.estado][1]}</button>` : ''}
+        </div>`).join('') : `<p class="help">${filtro ? 'No hay casos cerrados.' : 'No hay casos abiertos. 👍'}</p>`;
+      document.querySelectorAll('[data-to]').forEach(b => b.onclick = async () => {
+        b.disabled = true;
+        try { await write('caso_estado', { id:b.dataset.id, estado:b.dataset.to }); go(); }
+        catch (e) { b.disabled = false; alertErr(e); }
+      });
+      document.querySelectorAll('.row[data-n]').forEach(r => r.onclick = () => openDoc(r.dataset.n, r.dataset.k));
+    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  };
+  go();
+}
+function alertErr(e) { const p = document.createElement('p'); p.className = 'err'; p.textContent = e.message; $('#m').prepend(p); }
+function reporte() {
+  $('#m').innerHTML = `<p class="help noprint">Reporte en inglés para tu jefe. Imprímelo o cópialo y pégalo en un correo.</p>
+    <div class="bar noprint"><button class="go" id="pr">🖨️ Imprimir</button><button class="go" id="cp" style="background:#475467">📋 Copiar texto</button></div>
+    <div id="r">Cargando…</div>`;
+  (async () => {
+    try {
+      const x = await read('reporte');
+      const d = new Date(x.generado).toLocaleDateString('en-US', { timeZone:'America/New_York', year:'numeric', month:'long', day:'numeric' });
+      const st = { abierto:'Open', avisado:'Reported', corregido:'Fixed in Zoho (to verify)' };
+      const rows = [];
+      x.casos.forEach(c => (c.lineas.length ? c.lineas : [{name:'—', zoho_qty:'', salio:''}]).forEach(v =>
+        rows.push([`#${c.id}`, `${c.kind==='bill'?'Bill':'Invoice'} ${c.number}`, c.party||'', v.name, v.zoho_qty, v.salio, v.zoho_qty===''?'':Number(v.zoho_qty)-Number(v.salio), st[c.estado]||c.estado, c.zoho_ok?'Yes':'No', c.fotos?`${c.fotos} photo(s)`:''])));
+      x.sin_caso.forEach(v => rows.push(['—', `${v.kind==='bill'?'Bill':'Invoice'} ${v.number}`, v.party||'', v.name, v.zoho_qty, v.salio, Number(v.zoho_qty)-Number(v.salio), 'No case yet', 'No', '']));
+      const head = ['Case','Document','Customer / Vendor','Item','Zoho qty','Actual qty','Difference','Status','Zoho OK','Evidence'];
+      $('#r').innerHTML = `<div class="card"><div class="t">Prime Hookah · Zoho vs Warehouse · Weekly Report</div>
+        <div class="m">${esc(d)} · Open cases: ${x.casos.length} · Differences without case: ${x.sin_caso.length} · Cases closed last 7 days: ${x.cerrados_7d}</div>
+        <div class="m">"Actual qty" is what physically left or arrived at the warehouse, checked by the warehouse team. Please correct Zoho where "Zoho OK" is No.</div></div>
+        ${rows.length ? `<div style="overflow-x:auto"><table><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map((c,i)=>`<td class="${i>=4&&i<=6?'n':''}">${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>` : '<p class="help">No open differences. Everything matches.</p>'}`;
+      $('#pr').onclick = () => window.print();
+      $('#cp').onclick = async () => {
+        const txt = [`Prime Hookah · Zoho vs Warehouse · Weekly Report · ${d}`, '', head.join('\t'), ...rows.map(r => r.join('\t'))].join('\n');
+        try { await navigator.clipboard.writeText(txt); $('#cp').textContent = '✓ Copiado'; } catch { $('#cp').textContent = 'No se pudo copiar'; }
+      };
+    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  })();
 }
 function producto() {
   $('#m').innerHTML = `<p class="help">Cada cambio de cantidad en Zoho de un producto y el documento que lo explica.</p>
@@ -207,23 +298,25 @@ function documento() {
     if (!$('#q').value.trim()) return;
     $('#r').textContent = 'Cargando…';
     try {
-      const x = await read('documento', { q:$('#q').value });
+      const x = await read('documento', { q:$('#q').value, kind:docKind });
       if (!x) { $('#r').innerHTML = '<p class="help">No lo tenemos. Solo se leen documentos modificados desde el 1 de diciembre.</p>'; return; }
       const d = x.doc, K = { inv:'Factura', bill:'Bill', adj:'Ajuste', pr:'Recepción' };
-      const ev = x.evidencias || [];
+      const ev = x.evidencias || []; docKind = d.kind;
+      const bill = d.kind === 'bill', V = bill ? 'llegó' : 'salió', nc = x.no_cuadra || [], caso = x.caso && x.caso.estado !== 'cerrado' ? x.caso : null;
       $('#r').innerHTML = `<div class="card"><div class="t">${K[d.kind]} ${esc(d.number)} · ${esc(d.party)}</div>
         <div class="m">Fecha ${esc(d.doc_date)} · Estado ${esc(d.status)} · Creado ${when(d.zoho_created)} · Última modificación ${when(d.zoho_modified)}</div></div>
-        ${d.kind==='inv' ? `<div class="card ${(x.no_cuadra||[]).length?'bad':''}"><div class="t">¿Cómo salió?</div>
-          <div class="m">${x.despacho ? `Marcado: <b>${EST[x.despacho.estado]}</b> · ${when(x.despacho.marked_at)}` : 'Todavía no está marcada.'}</div>
-          ${(x.no_cuadra||[]).length ? `<p class="err" style="margin:8px 0 4px"><b>No cuadra con Zoho:</b></p>${x.no_cuadra.map(v => `<div class="m">• ${esc(v.name)}: Zoho dice <b>${v.zoho_qty}</b>, salió <b>${v.salio}</b>${v.cambio_por?` (cambiado por ${esc(v.cambio_por)})`:''}</div>`).join('')}${x.no_cuadra.some(v=>v.editada_despues)?'<div class="m err">La factura se cambió en Zoho después de marcarla.</div>':''}` : ''}
-          <div class="btns3"><button data-e="completo">✅ Completo</button><button data-e="falto">⚠️ Faltó</button><button data-e="cambio">🔄 Cambio</button></div>
+        ${['inv','bill'].includes(d.kind) ? `<div class="card ${nc.length?'bad':''}"><div class="t">${bill ? '¿Qué llegó?' : '¿Cómo salió?'}</div>
+          <div class="m">${x.despacho ? `Marcado: <b>${estTxt(d.kind, x.despacho.estado)}</b> · ${when(x.despacho.marked_at)}` : 'Todavía no está marcado.'}</div>
+          ${nc.length ? `<p class="err" style="margin:8px 0 4px"><b>No cuadra con Zoho:</b></p>${nc.map(v => `<div class="m">• ${esc(v.name)}: Zoho dice <b>${v.zoho_qty}</b>, ${V} <b>${v.salio}</b>${v.cambio_por?` (cambiado por ${esc(v.cambio_por)})`:''}</div>`).join('')}${nc.some(v=>v.editada_despues)?'<div class="m err">Se cambió en Zoho después de marcarlo.</div>':''}
+            ${caso ? `<div class="m" style="margin-top:6px">📁 Caso #${caso.id}: <b>${CASO[caso.estado]}</b> <button class="link" id="vc">ver casos</button></div>` : `<button class="go" id="oc" style="width:100%;margin-top:8px;background:var(--red)">📁 Abrir caso para el jefe</button>`}` : ''}
+          <div class="btns3"><button data-e="completo">✅ Completo</button><button data-e="falto">⚠️ Faltó</button><button data-e="cambio">🔄 ${bill ? 'Otro' : 'Cambio'}</button></div>
           <div id="dl"></div><div id="dst" class="m"></div></div>` : ''}
         <div class="card"><div class="t">Papel firmado ${ev.length ? `(${ev.length} foto${ev.length>1?'s':''})` : ''}</div>
           <div class="m">${ev.length ? 'Toca una foto para verla grande.' : 'Todavía no hay foto. Toma una foto del papel firmado por el cliente.'}</div>
-          <label class="cam">📷 Tomar foto del papel firmado<input id="cam" type="file" accept="image/*" capture="environment"></label>
+          <label class="cam">📷 ${bill ? 'Tomar foto de lo que llegó' : 'Tomar foto del papel firmado'}<input id="cam" type="file" accept="image/*" capture="environment"></label>
           <div id="camst" class="m"></div>
           <div class="fotos">${ev.map(v => `<a target="_blank" rel="noopener" data-foto="${esc(v.path)}"><img alt="Foto"><span>${when(v.created_at)}</span></a>`).join('')}</div></div>
-        <table><tr><th>Producto</th><th>Cantidad</th><th>Efecto en Zoho</th></tr>${x.lineas.map(l => `<tr><td>${esc(l.name)}</td><td class="n">${l.qty}</td><td class="n">${fmt(l.effect)}</td></tr>`).join('')}</table>
+        <table><tr><th>Producto</th><th>Cantidad</th><th>Efecto en Zoho</th></tr>${x.lineas.map(l => `<tr><td>${esc(l.name)}${part(l.qty)}</td><td class="n">${l.qty}</td><td class="n">${fmt(l.effect)}</td></tr>`).join('')}</table>
         <p class="help" style="margin-top:14px">Historial en Zoho (quién la cambió y cuándo)</p>
         ${(x.historia||[]).length ? `<table><tr><th>Fecha</th><th>Quién</th><th>Qué pasó</th></tr>${x.historia.map(h => `<tr><td>${esc(h.fecha)} ${esc(h.hora||'')}</td><td>${esc(h.quien)}</td><td>${esc(h.texto)}</td></tr>`).join('')}</table>` : '<p class="help">Todavía no lo tenemos. Se carga solo en la próxima media hora.</p>'}
         <p class="help" style="margin-top:14px">Cambios de cantidad que vimos</p>
@@ -234,18 +327,21 @@ function documento() {
         document.querySelectorAll('[data-e]').forEach(z => z.classList.toggle('sel', z === bt));
         const save = async (lineas) => {
           $('#dst').textContent = 'Guardando…';
-          try { await write('despacho', { doc_id:d.doc_id, estado:est, lineas }); await go(); }
+          try { await write('despacho', { kind:d.kind, doc_id:d.doc_id, estado:est, lineas }); await go(); }
           catch (e) { $('#dst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
         };
         if (est === 'completo') { $('#dl').innerHTML = ''; return save([]); }
-        $('#dl').innerHTML = `<p class="help">${est==='falto' ? 'Escribe cuánto salió de verdad de cada producto.' : 'Escribe cuánto salió y por qué producto se cambió.'}</p>
-          <table><tr><th>Producto</th><th>Factura</th><th>Salió</th></tr>${x.lineas.map(l => `<tr><td>${esc(l.name)}${est==='cambio'?`<br><input class="cp" data-c="${esc(l.item_id)}" type="text" placeholder="Cambiado por… (opcional)">`:''}</td><td class="n">${l.qty}</td>
-          <td class="n"><input class="qn" data-s="${esc(l.item_id)}" type="number" inputmode="decimal" min="0" value="${l.qty}"></td></tr>`).join('')}</table>
+        $('#dl').innerHTML = `<p class="help">${est==='falto' ? `Escribe cuánto ${V} de verdad de cada producto.` : `Escribe cuánto ${V} y qué producto ${bill ? 'llegó en su lugar' : 'se mandó en su lugar'}.`}</p>
+          <table><tr><th>Producto</th><th>${bill ? 'Bill' : 'Factura'}</th><th>${bill ? 'Llegó' : 'Salió'}</th></tr>${x.lineas.map(l => `<tr><td>${esc(l.name)}${est==='cambio'?`<br><input class="cp" data-c="${esc(l.item_id)}" type="text" placeholder="Cambiado por… (opcional)">`:''}</td><td class="n">${l.qty}${part(l.qty)}</td>
+          <td class="n"><input class="qn" data-s="${esc(l.item_id)}" type="number" inputmode="decimal" min="0" step="any" value="${l.qty}"></td></tr>`).join('')}</table>
           <button class="go" id="dsave" style="width:100%;margin-top:8px">Guardar</button>`;
         $('#dsave').onclick = () => save(x.lineas.map(l => ({ item_id:l.item_id,
           salio: Number(document.querySelector(`[data-s="${CSS.escape(l.item_id)}"]`).value || 0),
           cambio_por: document.querySelector(`[data-c="${CSS.escape(l.item_id)}"]`)?.value || '' })));
       });
+      if ($('#oc')) $('#oc').onclick = async () => { $('#oc').disabled = true;
+        try { await write('caso_abrir', { kind:d.kind, doc_id:d.doc_id }); await go(); } catch (e) { $('#oc').disabled = false; $('#dst').innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
+      if ($('#vc')) $('#vc').onclick = () => goTab('casos');
       document.querySelectorAll('.fotos a').forEach(async a => { const u = await photoUrl(a.dataset.foto); if (u) { a.href = u; a.querySelector('img').src = u; } });
       $('#cam').onchange = async ev2 => {
         const f = ev2.target.files?.[0]; if (!f) return;
@@ -256,6 +352,7 @@ function documento() {
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
+  $('#q').oninput = () => { docKind = null; };
 }
 async function start() {
   if (!sess()) return login();
