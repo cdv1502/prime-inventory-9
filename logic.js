@@ -27,7 +27,9 @@ export function totalFor(entries, ref) {
   return live.reduce((s, l) => s + l.qty, 0);
 }
 
+export const NEWCAT = 'NEW ITEMS FOUND IN COUNT';
 export function category(row) {
+  if (row.zstatus === 'new_in_count' || row.new) return NEWCAT;
   if (row.kind === 'excluded' || row.kind === 'service') return 'EXCLUDED ITEMS';
   if (row.kind === 'not_in_catalog') return 'NEW ITEMS PENDING REVIEW';
   if (row.kind === 'review' || row.kind === 'pending_arrival') return 'UNRESOLVED';
@@ -37,7 +39,7 @@ export function category(row) {
   return row.counted < row.zoho ? 'SHORTAGE' : 'SURPLUS';
 }
 
-export const CATEGORIES = ['SHORTAGE', 'SURPLUS', 'MATCH', 'UNCOUNTED', 'UNRESOLVED',
+export const CATEGORIES = ['SHORTAGE', 'SURPLUS', 'MATCH', NEWCAT, 'UNCOUNTED', 'UNRESOLVED',
   'NEW ITEMS PENDING REVIEW', 'EXCLUDED ITEMS'];
 
 // Totales por unidad: nunca se suman unidades distintas.
