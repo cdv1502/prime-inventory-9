@@ -1,6 +1,6 @@
 // Prime Inventory 9 · página única. Pantallas en español; informes para la empresa en inglés.
 import { CONFIG } from './config.js';
-import { rpc, session, signIn, signOut } from './api.js';
+import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword } from './api.js';
 import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
 import { linesFor, totalFor, category, CATEGORIES, totalsByUnit, matches, checkEntry } from './logic.js';
 import { buildXlsx, STYLE } from './xlsx.js';
@@ -257,19 +257,36 @@ function viewAdmin() {
 }
 
 function viewLogin() {
-  return `<header><b>Prime Inventory 9</b></header><main>${notes()}<div class="card">
+  const devSel = `<label>Nombre de este equipo</label><select id="dev"><option>LAP</option><option>S25</option><option>S23</option><option>OTRO</option></select>`;
+  let body;
+  if (session()?.recovery) body = `<div class="card"><b>Elige tu contraseña nueva</b>
+    <p class="muted">Mínimo 8 caracteres. Guárdala tú; no la compartas.</p>
+    <label>Contraseña nueva</label><input id="pw1" type="password" autocomplete="new-password">
+    <label>Repítela</label><input id="pw2" type="password" autocomplete="new-password">${devSel}
+    <button class="b go" style="margin-top:12px;width:100%" data-act="setpw">Guardar contraseña y entrar</button>
+    <button class="b alt" style="margin-top:8px;width:100%" data-act="cancelrec">Cancelar</button></div>`;
+  else if (S.recover) body = `<div class="card"><b>Recuperar contraseña</b>
+    <ol class="steps"><li>Escribe tu correo y toca <b>Enviar correo</b>.</li>
+    <li>Abre el correo <b>una sola vez</b> y toca el enlace. Se abrirá una página de error (localhost). Es normal.</li>
+    <li>En esa página, copia la dirección completa de arriba (clic en la barra, Ctrl+A, Ctrl+C).</li>
+    <li>Vuelve aquí y pégala abajo.</li></ol>
+    <label>Correo</label><input id="remail" type="email" value="${h(S.remail || '')}"><button class="b alt" style="margin-top:8px;width:100%" data-act="sendrec">Enviar correo</button>
+    <label style="margin-top:12px">Dirección copiada de la página de error</label><textarea id="rlink" rows="3" placeholder="http://localhost:3000/#access_token=…"></textarea>
+    <button class="b go" style="margin-top:8px;width:100%" data-act="uselink">Continuar</button>
+    <button class="b alt" style="margin-top:8px;width:100%" data-act="cancelrec">Volver</button></div>`;
+  else body = `<div class="card">
     <label>Correo</label><input id="email" type="email" autocomplete="username">
-    <label>Contraseña</label><input id="pw" type="password" autocomplete="current-password">
-    <label>Nombre de este equipo</label><select id="dev"><option>LAP</option><option>S25</option><option>S23</option><option>OTRO</option></select>
-    <button class="b" style="margin-top:12px;width:100%" data-act="login">Entrar</button></div>
-    <p class="muted">Versión ${CONFIG.version}</p></main>`;
+    <label>Contraseña</label><input id="pw" type="password" autocomplete="current-password">${devSel}
+    <button class="b" style="margin-top:12px;width:100%" data-act="login">Entrar</button>
+    <button class="linkbtn" data-act="forgot">Olvidé mi contraseña</button></div>`;
+  return `<header><b>Prime Inventory 9</b></header><main>${notes()}${body}<p class="muted">Versión ${CONFIG.version}</p></main>`;
 }
 
 function render() {
   const root = $('#app');
   const focus = document.activeElement?.id, pos = document.activeElement?.selectionStart;
   const keep = {}; root.querySelectorAll('input[id],select[id],textarea[id]').forEach(el => { if (el.type !== 'checkbox' && el.type !== 'password') keep[el.id] = el.value; });
-  if (!session() || !S.me) { root.innerHTML = viewLogin(); return; }
+  if (!session() || !S.me || session()?.recovery) { root.innerHTML = viewLogin(); return; }
   const body = { count: viewCount, mine: viewMine, assign: viewAssign, progress: viewProgress, report: viewReport, admin: viewAdmin }[S.tab] || viewCount;
   root.innerHTML = `<div class="top">${header()}${nav()}</div>` + `<main class="${S.tab === 'count' && wide() ? 'wide' : ''}">${S.tab === 'count' && !S.open && !wide() ? notes() : ''}${body()}</main>`;
   for (const [id, v] of Object.entries(keep)) { const el = document.getElementById(id); if (el && id !== 'q' && el.value !== v && v !== '') el.value = v; }
@@ -346,6 +363,20 @@ document.addEventListener('click', async ev => {
       } catch (e) { S.err = /ACCESO/.test(e.message) ? 'Esta cuenta no tiene acceso a Prime Inventory 9.' : e.message; signOut(); render(); }
       return;
     }
+    case 'forgot': S.recover = true; S.err = null; S.msg = null; render(); return;
+    case 'cancelrec': S.recover = false; if (session()?.recovery) signOut(); S.err = null; S.msg = null; render(); return;
+    case 'sendrec': { const email = $('#remail').value.trim(); S.remail = email; if (!email) { S.err = 'Escribe tu correo'; render(); return; }
+      try { await sendRecovery(email); S.err = null; S.msg = 'Correo enviado. Ábrelo una sola vez y sigue el paso 2.'; } catch (e) { S.err = e.message; S.msg = null; } render(); return; }
+    case 'uselink': { const r = sessionFromLink($('#rlink').value.trim()); if (r.error) { S.err = r.error; S.msg = null; } else { S.err = null; S.msg = null; } render(); return; }
+    case 'setpw': { const a = $('#pw1').value, b = $('#pw2').value;
+      if (a.length < 8) { S.err = 'La contraseña debe tener al menos 8 caracteres'; render(); return; }
+      if (a !== b) { S.err = 'Las dos contraseñas no coinciden'; render(); return; }
+      try {
+        await setPassword(a); S.recover = false; S.device = $('#dev').value; await kvSet('device', S.device);
+        const me = await rpc('me'); S.me = { user: me.user, name: me.name, role: me.role }; await kvSet('me', S.me);
+        S.tab = 'count'; S.err = null; S.msg = 'Contraseña guardada.'; await askPersistent(); await sync({ full: true });
+      } catch (e) { S.err = /ACCESO/.test(e.message) ? 'Esta cuenta no tiene acceso a Prime Inventory 9.' : e.message; render(); }
+      return; }
     case 'logout': if (pending().length) return; signOut(); S.me = null; await kvSet('me', null); render(); return;
     case 'sync': sync(); return;
     case 'fullsync': sync({ full: true }); return;
@@ -412,6 +443,7 @@ setInterval(() => { if (pending().length || Date.now() - Date.parse(S.lastSync |
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 (async () => {
+  if (/access_token=|error_code=/.test(location.hash)) { const r = sessionFromLink(location.hash); if (r.error) S.err = r.error; history.replaceState(null, '', location.pathname); }
   await load();
   S.lastBackup = await kvGet('lastBackup');
   render();

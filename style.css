@@ -35,3 +35,5 @@ label{display:block;margin:6px 0 2px}.empty{text-align:center;color:#6b7785;padd
 .top{position:sticky;top:0;z-index:6}.top header,.top nav{position:static}
 input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}input[type=number]{-moz-appearance:textfield}
 @media (min-width:960px){.split .detail{top:120px}}
+.linkbtn{display:block;margin:12px auto 0;border:0;background:none;color:#0b6e70;text-decoration:underline;font:inherit;cursor:pointer;padding:8px}
+.steps{padding-left:20px;margin:8px 0}.steps li{margin:4px 0}textarea{resize:vertical}
