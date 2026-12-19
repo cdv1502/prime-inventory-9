@@ -204,7 +204,7 @@ function shell() {
   $('#app').innerHTML = `<nav>${[['hoy','Hoy'],['despachos','Despachos'],['llegadas','Llegadas'],['casos','Casos'],['documento','Buscar']].map(([k,l]) =>
     `<button data-t="${k}" class="${k===tab?'on':''}">${l}</button>`).join('')}</nav><main id="m"></main>`;
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => goTab(b.dataset.t, 'sin_marcar'));
-  ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento })[tab]();
+  ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo })[tab]();
 }
 async function alertas() {
   $('#m').innerHTML = `<p class="help">Lo que puede descuadrar el inventario. "Cambio sin documento" significa que Zoho cambió la cantidad y no encontramos ninguna factura, Bill o ajuste que lo explique (por ejemplo, un documento borrado).</p>
@@ -228,7 +228,11 @@ function hoy() {
     try {
       const s = await read('estado');
       const tile = (n, label, sub, act, bad) => `<button class="tile ${bad && n ? 'bad' : ''}" data-a="${act}"><span class="big">${n ?? 0}</span><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</button>`;
-      $('#r').innerHTML = `<div class="tiles">
+      const cc = await rpc('audit_conteo', { op:'estado', p:{} }).catch(() => null);
+      const conteoBox = cc?.campana && cc.campana.status !== 'closed' ? `<button class="card ${cc.pendientes ? 'bad' : ''}" data-a="conteo:" style="width:100%;text-align:left;font:inherit;cursor:pointer">
+          <div class="t">📦 Conteo «${esc(cc.campana.name)}» abierto</div>
+          <div class="m">${cc.productos.length ? `${cc.productos.length} producto${cc.productos.length>1?'s':''} se movieron en Zoho después del corte${cc.pendientes ? ` · <b>${cc.pendientes} por decidir</b>` : ''}.` : '✅ Nada se movió en Zoho desde el corte.'} Toca para ver.</div></button>` : '';
+      $('#r').innerHTML = conteoBox + `<div class="tiles">
           ${tile(s.sin_marcar, 'Facturas sin marcar', 'últimos 14 días', 'despachos:sin_marcar')}
           ${tile(s.no_cuadra, 'No cuadran con Zoho', 'lo que salió o llegó ≠ Zoho', 'despachos:no_cuadra', true)}
           ${tile(s.casos_abiertos, 'Casos abiertos', s.casos_corregidos_zoho ? `${s.casos_corregidos_zoho} ya cuadran en Zoho` : 'para avisar al jefe', 'casos:')}
@@ -238,10 +242,40 @@ function hoy() {
           <button class="chip" data-a="alertas:">🔔 Alertas (${s.alertas_7d ?? 0} esta semana)</button>
           <button class="chip" data-a="producto:">📦 Buscar producto</button>
           <button class="chip" data-a="reporte:">📄 Reporte para el jefe</button>
+          <button class="chip" data-a="conteo:">📦 Movimientos durante el conteo</button>
         </div>`;
       document.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const [t, f] = b.dataset.a.split(':'); goTab(t, f || ''); });
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   })();
+}
+async function conteo() {
+  $('#m').innerHTML = `<div id="r">Cargando…</div>`;
+  const pinta = async () => {
+    try {
+      const x = await rpc('audit_conteo', { op:'estado', p:{} });
+      if (!x?.campana) { $('#r').innerHTML = '<p class="help">Todavía no hay ningún conteo en Prime Inventory.</p>'; return; }
+      const c = x.campana, P = x.productos;
+      const verbo = d => d < 0 ? ['salió', 'Ya había salido cuando lo conté', 'Salió después de contarlo'] : ['entró', 'Ya había entrado cuando lo conté', 'Entró después de contarlo'];
+      $('#r').innerHTML = `<p class="help"><b>Conteo «${esc(c.name)}»</b> · ${c.status === 'closed' ? 'cerrado' : 'abierto'} · foto de Zoho tomada ${when(c.corte)}<br>
+        Si Zoho mueve un producto mientras cuentas, aquí lo ves. Dime si lo contaste antes o después del movimiento, y la app ajusta la comparación sola.</p>
+        ${P.length ? `<div class="cnt" style="margin:8px 0">${P.length} producto${P.length>1?'s':''} se movieron${x.pendientes ? ` · <span class="neg">${x.pendientes} por decidir</span>` : ''}</div>` : '<div class="card"><div class="t">✅ Nada se movió en Zoho desde la foto.</div><div class="m">Tu conteo se compara limpio contra Zoho.</div></div>'}
+        ${P.map(p => `<div class="card ${p.sin_decidir ? 'bad' : ''}"><div class="t">${esc(p.name)}</div>
+          <div class="m">Zoho en la foto: <b>${p.zoho_corte ?? '–'}</b> · Contado: <b>${p.contado ?? 'todavía no'}</b></div>
+          ${p.movs.map(m => { const [v, a, d] = verbo(m.delta); return `<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px">
+            <div class="m">${m.kind === 'inv' ? 'Factura' : m.kind === 'bill' ? 'Bill' : m.kind === 'adj' ? 'Ajuste' : 'Recepción'} <b>${esc(m.number)}</b> ${esc(m.party || '')}: ${v} <b>${Math.abs(m.delta)}</b> · ${when(m.t)}</div>
+            <div class="m">${m.contado_desde ? `Lo contaste ${when(m.contado_desde)}${m.contado_hasta && m.contado_hasta !== m.contado_desde ? ` a ${when(m.contado_hasta)}` : ''}` : 'Todavía no lo cuentas: cuando lo cuentes, ya habrá ' + v + '.'}
+              ${m.respuesta ? '' : m.sugerido === 'dudoso' ? ' <b class="neg">No se sabe: dime tú.</b>' : ` La app cree: <i>${m.sugerido === 'antes' ? a : d}</i>.`}</div>
+            <div class="btns3" style="grid-template-columns:1fr 1fr"><button data-ev="${m.event_id}" data-c="antes" class="${m.final === 'antes' ? 'sel' : ''}">${a}</button><button data-ev="${m.event_id}" data-c="despues" class="${m.final === 'despues' ? 'sel' : ''}">${d}</button></div></div>`; }).join('')}
+          <div class="m" style="margin-top:8px">Compara tu conteo con: <b>${p.zoho_comparable}</b>${p.contado != null ? ` → diferencia <b class="${p.diferencia ? 'neg' : 'pos'}">${p.diferencia > 0 ? '+' : ''}${p.diferencia}</b>${p.diferencia ? '' : ' ✓'}` : ''}</div></div>`).join('')}`;
+      document.querySelectorAll('[data-ev]').forEach(b => b.onclick = async () => {
+        b.disabled = true;
+        try { await rpc('audit_conteo', { op:'responder', p:{ event_id:Number(b.dataset.ev), cuando:b.dataset.c } }); await pinta(); }
+        catch (e) { b.disabled = false; alert2(e.message); }
+      });
+    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  };
+  const alert2 = m => { const r = $('#r'); r.insertAdjacentHTML('afterbegin', `<p class="err">${esc(m)}</p>`); };
+  pinta();
 }
 function despachos() { lista('inv'); }
 function llegadas() { lista('bill'); }
