@@ -17,7 +17,7 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
 (async () => {
   const br = await chromium.launch(); const ctx = await br.newContext({ ...devices['Galaxy S9+'] }); const pg = await ctx.newPage();
   const errs = []; pg.on('pageerror', e => errs.push(e.message));
-  const S = { up: [], ev: [], slip: 0, reg: 0 };
+  const S = { up: [], ev: [], slip: 0, reg: 0, desp: [] };
   await pg.route(U, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(G.doPost(r.request().postData())) }));
   await pg.route('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/*', r => r.fulfill({ status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: fs.readFileSync((process.env.PDFJS || __dirname + '/node_modules/') + 'pdfjs-dist/build/' + r.request().url().split('/').pop()) }));
   await pg.route('https://atjrwishikmvbjnvwnrs.supabase.co/**', async r => {
@@ -26,7 +26,7 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
     if (p === '/auth/v1/token') { const b = q.postDataJSON(); return b.password === 'pw' ? j({ access_token: b.email === 'owner@lab' ? 'tok-o' : 'tok-c', refresh_token: 'r', expires_at: Date.now() / 1000 + 3600, user: { email: b.email } }) : j({ error_description: 'Invalid login credentials' }, 400); }
     if (tok === 'tok-c') return j({ message: 'Solo el titular puede ver la auditoría' }, 400);
     if (p === '/rest/v1/rpc/audit_read') { const b = q.postDataJSON(); if (b.op === 'documento') return j(['INV-18846'].includes(b.p.q) ? { ...DOC, evidencias: S.ev } : null); return j(b.op === 'despachos' && b.p.kind === 'bill' ? FX.bills : FX[b.op] ?? []); }
-    if (p === '/rest/v1/rpc/audit_write') { const b = q.postDataJSON(); if (b.op === 'evidencia') { S.ev.push({ id: S.ev.length + 1, path: b.p.path, tipo: b.p.tipo }); return j({ ok: true }); } return j({ ok: true }); }
+    if (p === '/rest/v1/rpc/audit_write') { const b = q.postDataJSON(); if (b.op === 'despacho') S.desp.push(b.p); if (b.op === 'evidencia') { S.ev.push({ id: S.ev.length + 1, path: b.p.path, tipo: b.p.tipo }); return j({ ok: true }); } return j({ ok: true }); }
     if (p === '/rest/v1/rpc/audit_conteo') return j({ campana: { name: 'practica', status: 'open' }, productos: [], pendientes: 0 });
     if (p === '/rest/v1/rpc/audit_pallet_registrar') { S.reg++; return j(true); }
     if (p.startsWith('/storage/v1/object/sign/')) return j({ signedURL: '/object/sign/x?t=1' });
@@ -57,6 +57,12 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
   await pg.click('[data-a="despachos:sin_marcar"]'); await pg.waitForTimeout(1500);
   const t = await pg.textContent('#r');
   ok('Despachos: 🎥 1 de 2 en INV-18846 y "sin video" en la otra', /🎥 1 de 2/.test(t) && /sin video/.test(t), t.replace(/\s+/g, ' ').slice(0, 200));
+  // Marcar varias de un toque
+  await pg.click('#r [data-pick="d48"]'); ok('el check no abre la factura', !!(await pg.$('#multi:not([hidden])')) && /1 elegida/.test(await pg.textContent('#mn')));
+  await pg.click('#mall'); ok('Elegir todas → 2', /2 elegidas/.test(await pg.textContent('#mn')));
+  await pg.click('#mok'); await pg.waitForTimeout(1500);
+  ok('Salieron completas guarda 2 como completo', S.desp.length === 2 && S.desp.every(d => d.estado === 'completo' && d.kind === 'inv' && d.lineas.length === 0), JSON.stringify(S.desp));
+  await pg.screenshot({ path: require('os').tmpdir() + '/audit_multi.png' });
   // Purchase orders (P.O.): las que Zoho ya recibió salen marcadas solas
   ok('pestañas Invoices y P.O.', /Invoices/.test(await pg.textContent('nav')) && /P\.O\./.test(await pg.textContent('nav')) && !/Despachos|Llegadas/.test(await pg.textContent('nav')));
   await pg.click('nav button[data-t="llegadas"]'); await pg.waitForTimeout(1200);

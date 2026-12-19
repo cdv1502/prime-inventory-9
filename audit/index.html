@@ -50,6 +50,9 @@
   .fotos { display:flex; gap:8px; flex-wrap:wrap; }
   .fotos a { display:block; width:110px; } .fotos img { width:110px; height:140px; object-fit:cover; border-radius:8px; border:1px solid var(--line); background:#f2f4f7; }
   .fotos span { display:block; font-size:12px; color:var(--mut); }
+  .pk { width:24px; height:24px; margin:0 10px 0 0; flex:none; }
+  .multi { position:sticky; bottom:10px; display:flex; gap:10px; align-items:center; background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-top:10px; box-shadow:0 4px 14px rgba(0,0,0,.12); }
+  .multi #mn { flex:1; font-weight:600; } .multi[hidden] { display:none; }
   .tag.no_cuadra_con_despacho, .chip.bad { background:#fef3f2; color:var(--red); }
   .chips { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
   .chip { border:1px solid var(--line); background:#fff; border-radius:999px; padding:8px 14px; font:inherit; font-size:14px; cursor:pointer; }
@@ -430,10 +433,26 @@ function llegadas() { lista('bill'); }
 function lista(kind) {
   const bill = kind === 'bill';
   let filtro = ['sin_marcar','no_cuadra','por_recibir',''].includes(listFilter) ? listFilter : 'sin_marcar';
-  $('#m').innerHTML = `<p class="help">${bill ? '<b>Purchase orders (P.O.)</b>: lo que compramos. Si Zoho ya la recibió, sale marcada sola ✅. Marca las que faltan.' : '<b>Invoices</b>: marca cómo salió cada factura.'} Si Zoho no cuadra, la app te avisa.</p>
+  $('#m').innerHTML = `<p class="help">${bill ? '<b>Purchase orders (P.O.)</b>: lo que compramos. Si Zoho ya la recibió, sale marcada sola ✅. Marca las que faltan.' : '<b>Invoices</b>: marca cómo salió cada factura. Las que salieron bien: ☑️ elige varias y toca <b>Salieron completas</b>.'} Si Zoho no cuadra, la app te avisa.</p>
     ${bill ? '' : `<label class="cam" style="margin-bottom:10px">📄 Escanear papel nuevo <small>(la IA busca la factura sola)</small><input id="nuevo" type="file" accept="image/*" capture="environment"></label><div id="nst" class="m" style="margin-bottom:8px"></div>`}
     <div class="chips" id="ch"></div>
-    <div class="bar"><input id="q" type="search" placeholder="Buscar ${bill ? 'P.O., Bill o proveedor' : 'invoice, SO o cliente'}"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>`;
+    <div class="bar"><input id="q" type="search" placeholder="Buscar ${bill ? 'P.O., Bill o proveedor' : 'invoice, SO o cliente'}"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>
+    <div id="multi" class="multi" hidden><span id="mn"></span><button class="link" id="mall">Elegir todas</button><button class="go" id="mok">✅ ${bill ? 'Llegaron completas' : 'Salieron completas'}</button></div>`;
+  const sel = new Set();
+  const pintaSel = () => { const n = sel.size; $('#multi').hidden = !n; $('#mn').textContent = `${n} elegida${n > 1 ? 's' : ''}`; };
+  $('#mall').onclick = () => { document.querySelectorAll('#r [data-pick]').forEach(c => { c.checked = true; sel.add(c.dataset.pick); }); pintaSel(); };
+  $('#mok').onclick = async () => {
+    const ids = [...sel], b = $('#mok'); b.disabled = true; let hechas = 0;
+    for (const id of ids) {
+      b.textContent = `Guardando ${hechas + 1} de ${ids.length}…`;
+      try { await write('despacho', { kind, doc_id:id, estado:'completo', lineas:[] }); hechas++; sel.delete(id); }
+      catch (e) { alertErr(e); break; }
+    }
+    b.disabled = false; b.textContent = `✅ ${bill ? 'Llegaron completas' : 'Salieron completas'}`;
+    $('#r').insertAdjacentHTML('beforebegin', `<p class="help pos" id="mres">✓ ${hechas} marcada${hechas !== 1 ? 's' : ''} como completa${hechas !== 1 ? 's' : ''}.</p>`);
+    setTimeout(() => $('#mres')?.remove(), 4000);
+    pintaSel(); go();
+  };
   if ($('#nuevo')) conectarBoton($('#nuevo').parentElement, $('#nuevo'));
   if ($('#nuevo')) $('#nuevo').onchange = ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) papelNuevo(f); };
   const chips = async () => {
@@ -448,11 +467,15 @@ function lista(kind) {
     try {
       chips();
       const xs = await read('despachos', { q:$('#q').value, filtro, kind });
+      const pick = filtro === 'sin_marcar';
       $('#r').innerHTML = xs.length ? xs.map(x => `<div class="card row" data-n="${esc(x.number)}">
-          <div><div class="t">${bill && x.po ? `${esc(x.po)} · ` : ''}${esc(x.number)} · ${esc(x.party)}</div><div class="m">${esc(x.doc_date)}${!bill && x.refs ? ` · ${esc(x.refs)}` : ''}${bill && x.prs ? ` · ${esc(x.prs)}` : ''} · ${x.cajas ?? 0} cajas${x.fotos ? ` · 📷 ${x.fotos}` : ''}</div></div>
+          ${pick ? `<input type="checkbox" class="pk" data-pick="${esc(x.doc_id)}" ${sel.has(x.doc_id) ? 'checked' : ''} aria-label="Elegir ${esc(x.number)}">` : ''}<div style="flex:1"><div class="t">${bill && x.po ? `${esc(x.po)} · ` : ''}${esc(x.number)} · ${esc(x.party)}</div><div class="m">${esc(x.doc_date)}${!bill && x.refs ? ` · ${esc(x.refs)}` : ''}${bill && x.prs ? ` · ${esc(x.prs)}` : ''} · ${x.cajas ?? 0} cajas${x.fotos ? ` · 📷 ${x.fotos}` : ''}</div></div>
           <div style="text-align:right">${x.estado ? `<span class="est ${esc(x.estado)}">${estTxt(kind, x.estado)}</span>` : bill && x.zoho_rec ? `<span class="est ${x.zoho_rec === 'completo' ? 'completo' : 'falto'}">${REC[x.zoho_rec]}</span>` : '<span class="est">Sin marcar</span>'}${x.no_cuadra ? '<div class="m err">No cuadra</div>' : ''}</div></div>`).join('')
         : `<p class="help">${filtro==='sin_marcar' ? 'Todo marcado. 👍' : filtro==='por_recibir' ? 'Zoho ya recibió todas. 👍' : filtro==='no_cuadra' ? 'Nada con diferencias. 👍' : 'No hay documentos.'}</p>`;
       document.querySelectorAll('[data-n]').forEach(c => c.onclick = () => openDoc(c.dataset.n, kind));
+      document.querySelectorAll('#r [data-pick]').forEach(c => { c.onclick = ev => ev.stopPropagation();
+        c.onchange = () => { c.checked ? sel.add(c.dataset.pick) : sel.delete(c.dataset.pick); pintaSel(); }; });
+      if (!pick) sel.clear(); pintaSel();
       if (!bill && palCfg() && xs.length) palStatus(xs.slice(0, 80).map(x => palDoc(x.number, x.refs))).then(st => {
         document.querySelectorAll('[data-n]').forEach(c => { const m = c.querySelector('.m'); if (m && st[c.dataset.n]) m.insertAdjacentHTML('beforeend', ' · ' + palTag(st[c.dataset.n])); });
       }).catch(() => {});
