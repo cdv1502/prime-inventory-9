@@ -387,7 +387,7 @@ function hoy() {
           ${tile(s.llegadas_sin_marcar, 'P.O. sin marcar', s.po_por_recibir ? `${s.po_por_recibir} sin recibir en Zoho` : 'Purchase orders últimos 30 días', 'llegadas:sin_marcar')}
         </div>
         <div class="chips" style="margin-top:12px">
-          <button class="chip" data-a="alertas:">🔔 Alertas (${s.alertas_7d ?? 0} esta semana)</button>
+          <button class="chip" data-a="alertas:">🔔 Alertas: ${s.alertas_7d ?? 0} cambios esta semana · ${s.negativos ?? 0} en negativo</button>
           <button class="chip" data-a="producto:">📦 Buscar producto</button>
           <button class="chip" data-a="reporte:">📄 Reporte para el jefe</button>
           <button class="chip" data-a="conteo:">📦 Movimientos durante el conteo</button>
