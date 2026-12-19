@@ -3,7 +3,8 @@
 // Líneas efectivas de un producto a partir de registros confirmados y pendientes.
 // count / zero crean una línea. correct reemplaza la cantidad de su línea. void la anula.
 export function linesFor(entries, ref) {
-  const own = entries.filter(e => e.ref === ref);
+  // Lo que la central rechazó no cuenta (sigue visible como "rechazado" en Mi jornada).
+  const own = entries.filter(e => e.ref === ref && e.state !== 'rejected');
   const base = own.filter(e => e.op === 'count' || e.op === 'zero');
   // Orden de captura en el equipo; la secuencia de la central solo desempata.
   const order = (a, b) => String(a.at).localeCompare(String(b.at)) || (a.seq ?? Infinity) - (b.seq ?? Infinity);

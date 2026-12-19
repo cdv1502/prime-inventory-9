@@ -1,0 +1,41 @@
+const { chromium, devices } = require('playwright'); const fs = require('fs'); const { makeGas } = require('./gas.js');
+const KEY = 'k'.repeat(40), U = 'https://script.google.com/macros/s/LABTEST123/exec';
+const G = makeGas(fs.readFileSync(require('path').join(__dirname, '../../') + 'pallet/apps-script.gs', 'utf8'), KEY);
+const mes = new Date().toLocaleString('en-CA', { timeZone: 'America/New_York' }).slice(0, 7);
+const f1 = G.root.createFolder(mes).createFolder('18846'); f1.createFolder('videos'); f1.createFolder('invoice');
+const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
+(async () => {
+  const br = await chromium.launch(); const ctx = await br.newContext({ ...devices['Galaxy S9+'] }); const pg = await ctx.newPage();
+  const errs = []; pg.on('pageerror', e => errs.push(e.message));
+  let rn = 0;
+  await pg.route(U, r => { const pd = JSON.parse(r.request().postData()); const res = G.doPost(r.request().postData()); console.log('GAS', pd.a, pd.start ?? '', JSON.stringify(res).slice(0,120)); r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(res) }); }); if (0) await pg.route(U, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(G.doPost(r.request().postData())) }));
+  await pg.route('https://atjrwishikmvbjnvwnrs.supabase.co/functions/v1/read-number', r => { rn++; const b = r.request().postDataJSON();
+    r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(b.pallet?.k === KEY ? { factura: '18846', so: '09015', estimate: null, cliente: 'KING OUTLET', legible: true, verificacion: { tipo: 'factura', existe: true, cliente_ok: true, conflicto: false } } : { error: 'no' }) }); });
+  const link = 'http://localhost:8099/pallet/#c=' + Buffer.from(JSON.stringify({ u: U, k: KEY })).toString('base64').replace(/=+$/, '');
+  await pg.goto(link); await pg.waitForSelector('#num', { timeout: 10000 });
+  ok('enlace de conexión conecta solo', /Conectado/.test(await pg.textContent('body')));
+  ok('la clave no queda en la barra', !pg.url().includes('#c='));
+  await pg.click('summary'); await pg.waitForSelector('#qr svg', { timeout: 5000 }).catch(() => {});
+  ok('QR se genera en el equipo', (await pg.locator('#qr svg').count()) === 1);
+  ok('enlace del QR = enlace de conexión', (await pg.textContent('#lnk')) === link, await pg.textContent('#lnk'));
+  await pg.click('summary');
+  // scan paper -> AI number
+  await pg.setInputFiles('#foto', __dirname + '/paper.jpg'); await pg.waitForSelector('#scanv:not([hidden])', { timeout: 15000 });
+  await pg.click('#scok'); await pg.waitForFunction(() => /Leí|No pude|err/.test(document.querySelector('#iam').textContent), null, { timeout: 15000 });
+  ok('foto del papel → número 18846 comprobado', (await pg.inputValue('#num')) === '18846' && /comprobado/.test(await pg.textContent('#iam')), await pg.textContent('#iam'));
+  await pg.click('#seguir'); await pg.waitForSelector('#tot');
+  await pg.click('#mas'); // 2 pallets
+  const vid = require('os').tmpdir() + '/v.mp4'; fs.writeFileSync(vid, Buffer.alloc(5 * 1024 * 1024, 3));
+  await pg.setInputFiles('#fil', vid);
+  await pg.waitForFunction(() => /✅/.test(document.querySelector('#qs')?.textContent || ''), null, { timeout: 30000 }).catch(() => {});
+  await pg.waitForTimeout(8000); console.log('COLA:', await pg.textContent('#qs'));
+  const vids = Object.values(G.files).filter(f => f.mime.startsWith('video'));
+  ok('video 1 de 2 en pallets/mes/18846/videos', vids.length === 1 && G.folders[vids[0].parent].name === 'videos' && G.folders[G.folders[vids[0].parent].parent].name === '18846', vids.map(v => v.name).join());
+  ok('nombre del video dice "pallet 1 de 2"', /pallet 1 de 2/i.test(vids[0]?.name || ''));
+  const papers = Object.values(G.files).filter(f => f.mime === 'image/jpeg');
+  ok('foto del papel guardada en invoice', papers.length === 1 && G.folders[papers[0].parent].name === 'invoice', papers.map(p => p.name).join());
+  ok('pantalla pide pallet 2 de 2', /pallet 2 de 2/.test(await pg.textContent('#app')));
+  ok('sin errores JS', !errs.length, errs.join(' | '));
+  await pg.screenshot({ path: require('os').tmpdir() + '/pallet_end.png' });
+  await br.close();
+})().catch(e => { console.error('CRASH', e); process.exit(1); });

@@ -220,7 +220,7 @@ function viewItem() {
     ${S.me.role === 'owner' && i.stock !== undefined ? `<div class="muted">Zoho al corte: ${i.stock ?? '—'} ${h(i.zunit || '')}</div>` : ''}</div>
   ${notes()}
   ${S.saved === i.ref ? `<div class="okmsg big">✓ Guardado. ${nx ? `<button class="b go" data-open="${h(nx.ref)}">${S.filter === 'dif' ? 'Siguiente diferencia →' : 'Siguiente sin contar →'}</button><div class="muted">${h(nx.name)}</div>` : 'No quedan más sin contar en esta lista.'}</div>` : ''}
-  ${others.length ? `<div class="warnbox">⚠ Ya lo contó ${otherTxt}. Lo que agregues aquí se <b>suma</b>. Agrega solo si lo encontraste en <b>otro lugar</b>. Si quieres corregir el total, usa <b>Reconteo</b>${S.me.role === 'owner' ? '' : ' o avisa al titular'}.</div>` : ''}
+  ${others.length ? `<div class="warnbox">⚠ Ya lo contó ${otherTxt}. Lo que agregues aquí se <b>suma</b>. Agrega solo si lo encontraste en <b>otro lugar</b>. ${S.me.role === 'owner' ? 'Si quieres corregir el total, usa <b>Reconteo</b>.' : 'Si el total está mal, avisa al titular.'}</div>` : ''}
   ${S.me.role === 'owner' && t !== null ? `<div class="card recount"><b>Segundo conteo</b> <span class="muted">· reemplaza el total, no suma</span>
     ${cf?.op === 'recount' ? `<label for="rqty">Cantidad real que hay ahora (en ${h(i.unit)})</label><input id="rqty" type="number" inputmode="numeric" min="0" step="1" placeholder="0" enterkeyhint="done">
       <div class="muted">Se anularán ${live.length} registro(s) anteriores con el motivo "Reconteo" y quedará solo esta cantidad. Queda todo en el historial.</div>
@@ -236,7 +236,7 @@ function viewItem() {
     ${lines.map((l, n) => `<div class="line ${l.voided ? 'void' : ''}"><div style="flex:1">
       <b>${l.op === 'zero' ? '0 (cero verificado)' : `${l.qty} ${h(i.unit)}`}</b>${l.corrected ? ` <span class="muted">(antes ${l.original})</span>` : ''}
       <div class="muted">${h(l.by || '')} · ${h(l.device || '')} · ${fmtTime(l.at)} · <span class="st-${stateOf(l)}">${{ local: 'en este equipo', ok: 'confirmado', rejected: 'rechazado' }[stateOf(l)]}</span>${l.reason ? ` · ${h(l.reason)}` : ''}</div></div>
-      ${l.voided ? '' : `<button class="b alt" data-fix="${l.id}">Corregir</button><button class="b alt" data-void="${l.id}">Anular</button>`}</div>
+      ${l.voided || (S.me.role !== 'owner' && l.by && l.by !== S.me.name) ? '' : `<button class="b alt" data-fix="${l.id}">Corregir</button><button class="b alt" data-void="${l.id}">Anular</button>`}</div>
       ${cf && cf.target === l.id ? `<div class="confirm">${cf.op === 'correct' ? `<label>Cantidad correcta de este registro</label><input id="cqty" type="number" inputmode="numeric" min="0" value="${l.qty}">` : '<b>Anular este registro</b>'}
         <label>Motivo</label><input id="creason" placeholder="Ej.: eran 1 caja, no 2">
         <div class="grid2" style="margin-top:8px"><button class="b go" data-act="okfix">Guardar</button><button class="b alt" data-act="cancel">Cancelar</button></div></div>` : ''}`).join('')}
