@@ -138,10 +138,17 @@ function pedirOrden(aviso = '', err = '') {
     <button class="go" id="seguir">Seguir</button><p class="err" id="e">${esc(err)}</p></div>
     <div class="card" id="lista"${cola.length ? '' : ' hidden'}><div class="t">Subiendo a Drive</div><div id="qs"></div></div>
     <details class="m" style="margin-top:24px"><summary>⚙️ Conectar otro teléfono (solo Christian)</summary>
-      <p>Manda este enlace al otro teléfono y ábrelo ahí. Tiene la clave: no lo compartas con nadie más.</p>
+      <p><b>Con el otro teléfono:</b> abre la cámara y apunta a este código. Toca el enlace que sale. Listo.</p>
+      <div id="qr" style="background:#fff;padding:10px;border-radius:12px;text-align:center"></div>
+      <p>Este código tiene la clave: no dejes que otra persona le tome foto. También puedes copiar el enlace:</p>
       <code id="lnk"></code><button class="ghost" id="cp">📋 Copiar enlace</button><button class="ghost" id="wa">💬 Mandar por WhatsApp</button>
       <button class="ghost" id="desc" style="color:var(--red)">Desconectar este teléfono</button></details>`;
   const L = linkFor(getCfg()); $('#lnk').textContent = L;
+  // El código QR se hace aquí mismo, en el equipo (la clave no sale a ningún sitio).
+  $('details').ontoggle = () => { if (!$('details').open || $('#qr').firstChild) return;
+    const go = () => { const q = qrcode(0, 'M'); q.addData(L); q.make(); $('#qr').innerHTML = q.createSvgTag({ cellSize:5, margin:2, scalable:true }); $('#qr svg').style.maxWidth = '280px'; };
+    if (window.qrcode) return go();
+    const sc = document.createElement('script'); sc.src = 'qrcode.js'; sc.onload = go; document.head.appendChild(sc); };
   $('#cp').onclick = async () => { try { await navigator.clipboard.writeText(L); $('#cp').textContent = '✅ Copiado'; } catch { $('#cp').textContent = 'Mantén presionado el enlace para copiarlo'; } };
   $('#wa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(L), '_blank', 'noopener');
   $('#desc').onclick = () => { clearCfg(); setup(); };
