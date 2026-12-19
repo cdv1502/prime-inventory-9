@@ -61,6 +61,9 @@
   .tile .big { font-size:32px; font-weight:700; line-height:1.1; } .tile small { color:var(--mut); font-size:12px; }
   .tile.bad { border-color:#fda29b; background:#fffbfa; } .tile.bad .big { color:var(--red); }
   small.part { display:inline-block; font-size:11px; color:var(--amb); background:#fffaeb; border-radius:6px; padding:0 6px; margin-left:4px; }
+  .sub { margin-top:6px; } .sub .cp { width:100%; } .res { display:flex; flex-direction:column; gap:4px; margin-top:4px; max-height:220px; overflow:auto; }
+  .opt { text-align:left; font:inherit; font-size:14px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; cursor:pointer; }
+  .pick { margin-top:4px; font-size:14px; background:#eef2ff; border-radius:8px; padding:6px 8px; }
   @media print { header, nav, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } }
   @media (max-width:640px) { th.hide, td.hide { display:none; } }
 </style>
@@ -92,6 +95,12 @@ async function tok() {
 }
 async function read(op, p = {}) {
   const r = await fetch(`${CONFIG.url}/rest/v1/rpc/audit_read`, { method:'POST', headers:H(await tok()), body:JSON.stringify({ op, p }) });
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(j?.message || `Error ${r.status}`);
+  return j;
+}
+async function rpc(fn, body) {
+  const r = await fetch(`${CONFIG.url}/rest/v1/rpc/${fn}`, { method:'POST', headers:H(await tok()), body:JSON.stringify(body) });
   const j = await r.json().catch(() => null);
   if (!r.ok) throw new Error(j?.message || `Error ${r.status}`);
   return j;
@@ -332,12 +341,36 @@ function documento() {
         };
         if (est === 'completo') { $('#dl').innerHTML = ''; return save([]); }
         $('#dl').innerHTML = `<p class="help">${est==='falto' ? `Escribe cuánto ${V} de verdad de cada producto.` : `Escribe cuánto ${V} y qué producto ${bill ? 'llegó en su lugar' : 'se mandó en su lugar'}.`}</p>
-          <table><tr><th>Producto</th><th>${bill ? 'Bill' : 'Factura'}</th><th>${bill ? 'Llegó' : 'Salió'}</th></tr>${x.lineas.map(l => `<tr><td>${esc(l.name)}${est==='cambio'?`<br><input class="cp" data-c="${esc(l.item_id)}" type="text" placeholder="Cambiado por… (opcional)">`:''}</td><td class="n">${l.qty}${part(l.qty)}</td>
+          <table><tr><th>Producto</th><th>${bill ? 'Bill' : 'Factura'}</th><th>${bill ? 'Llegó' : 'Salió'}</th></tr>${x.lineas.map(l => `<tr><td>${esc(l.name)}${est==='cambio'?`<div class="sub" data-sub="${esc(l.item_id)}" data-fact="${l.qty}">
+            <input class="cp" type="search" placeholder="🔄 ${bill ? 'Llegó en su lugar' : 'Se mandó en su lugar'}… (busca)">
+            <div class="res"></div>
+            <div class="pick" hidden><span class="pn"></span> · cant. <input class="qn cq" type="number" inputmode="decimal" min="0" step="any"> <button class="link clr">quitar</button></div></div>`:''}</td><td class="n">${l.qty}${part(l.qty)}</td>
           <td class="n"><input class="qn" data-s="${esc(l.item_id)}" type="number" inputmode="decimal" min="0" step="any" value="${l.qty}"></td></tr>`).join('')}</table>
           <button class="go" id="dsave" style="width:100%;margin-top:8px">Guardar</button>`;
-        $('#dsave').onclick = () => save(x.lineas.map(l => ({ item_id:l.item_id,
-          salio: Number(document.querySelector(`[data-s="${CSS.escape(l.item_id)}"]`).value || 0),
-          cambio_por: document.querySelector(`[data-c="${CSS.escape(l.item_id)}"]`)?.value || '' })));
+        document.querySelectorAll('.sub').forEach(box => {
+          const inp = box.querySelector('.cp'), res = box.querySelector('.res'), pick = box.querySelector('.pick'), cq = box.querySelector('.cq');
+          const sal = document.querySelector(`[data-s="${CSS.escape(box.dataset.sub)}"]`), fact = Number(box.dataset.fact);
+          let t;
+          inp.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
+            const q = inp.value.trim(); if (q.length < 2) { res.innerHTML = ''; return; }
+            try {
+              const xs = await rpc('audit_items', { q });
+              res.innerHTML = xs.length ? xs.map(i => `<button class="opt" data-id="${esc(i.item_id)}" data-nm="${esc(i.name)}">${esc(i.name)}</button>`).join('') : '<div class="m">No encontrado</div>';
+              res.querySelectorAll('.opt').forEach(o => o.onclick = () => {
+                box.dataset.ci = o.dataset.id; box.dataset.cn = o.dataset.nm;
+                pick.querySelector('.pn').textContent = o.dataset.nm; pick.hidden = false; inp.hidden = true; res.innerHTML = '';
+                cq.value = fact; sal.value = 0; cq.focus();
+              });
+            } catch (e) { res.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+          }, 300); };
+          cq.oninput = () => { sal.value = Math.max(0, +(fact - Number(cq.value || 0)).toFixed(3)); };
+          box.querySelector('.clr').onclick = () => { delete box.dataset.ci; delete box.dataset.cn; pick.hidden = true; inp.hidden = false; inp.value = ''; sal.value = fact; };
+        });
+        $('#dsave').onclick = () => save(x.lineas.map(l => {
+          const box = document.querySelector(`[data-sub="${CSS.escape(l.item_id)}"]`);
+          return { item_id:l.item_id, salio: Number(document.querySelector(`[data-s="${CSS.escape(l.item_id)}"]`).value || 0),
+            cambio_item_id: box?.dataset.ci || '', cambio_por: box?.dataset.cn || '', cambio_qty: box?.dataset.ci ? Number(box.querySelector('.cq').value || 0) : '' };
+        }));
       });
       if ($('#oc')) $('#oc').onclick = async () => { $('#oc').disabled = true;
         try { await write('caso_abrir', { kind:d.kind, doc_id:d.doc_id }); await go(); } catch (e) { $('#oc').disabled = false; $('#dst').innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
