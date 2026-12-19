@@ -12,8 +12,8 @@
   header { background:#101828; color:#fff; padding:12px 16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
   header h1 { font-size:18px; margin:0; }
   header .st { font-size:13px; opacity:.8; margin-left:auto; }
-  nav { display:flex; gap:6px; padding:10px 16px 0; flex-wrap:wrap; }
-  nav button { border:1px solid var(--line); background:var(--card); padding:8px 14px; border-radius:999px; font-size:14px; cursor:pointer; }
+  nav { display:flex; gap:4px; padding:10px 16px 0; flex-wrap:wrap; }
+  nav button { border:1px solid var(--line); background:var(--card); padding:7px 11px; border-radius:999px; font-size:14px; cursor:pointer; }
   nav button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
   main { padding:12px 16px 40px; max-width:1100px; margin:0 auto; }
   .bar { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
@@ -44,6 +44,18 @@
   .fotos { display:flex; gap:8px; flex-wrap:wrap; }
   .fotos a { display:block; width:110px; } .fotos img { width:110px; height:140px; object-fit:cover; border-radius:8px; border:1px solid var(--line); background:#f2f4f7; }
   .fotos span { display:block; font-size:12px; color:var(--mut); }
+  .tag.no_cuadra_con_despacho, .chip.bad { background:#fef3f2; color:var(--red); }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .chip { border:1px solid var(--line); background:#fff; border-radius:999px; padding:8px 14px; font:inherit; font-size:14px; cursor:pointer; }
+  .chip.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .row { display:flex; justify-content:space-between; gap:8px; align-items:center; cursor:pointer; }
+  .est { font-size:13px; padding:2px 10px; border-radius:999px; white-space:nowrap; background:#f2f4f7; color:#344054; }
+  .est.completo { background:#ecfdf3; color:var(--grn); } .est.falto { background:#fffaeb; color:var(--amb); } .est.cambio { background:#eef2ff; color:#3538cd; }
+  .btns3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin:8px 0; }
+  .btns3 button { font:inherit; font-size:15px; padding:14px 6px; border-radius:10px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  .btns3 button.sel { border:2px solid var(--ink); font-weight:600; }
+  input.qn { width:70px; text-align:right; } input.cp { width:100%; }
+  .bad { border-color:#fda29b; background:#fffbfa; }
   @media (max-width:640px) { th.hide, td.hide { display:none; } }
 </style>
 </head>
@@ -105,13 +117,16 @@ async function photoUrl(path) {
   return j.signedURL ? `${CONFIG.url}/storage/v1${j.signedURL}` : '';
 }
 const TIPOS = {
+  no_cuadra_con_despacho: 'Factura no cuadra con lo que salió',
   cambio_sin_documento: 'Cambio sin documento',
   documento_editado: 'Documento editado o anulado',
   mismo_cliente_misma_cantidad_24h: 'Posible duplicado',
   factura_draft_vieja: 'Factura en Draft vieja',
   negativo: 'Saldo negativo',
 };
-let tab = 'alertas';
+let tab = 'despachos';
+const EST = { completo:'✅ Salió completo', falto:'⚠️ Faltó algo', cambio:'🔄 Se cambió un producto' };
+function openDoc(n) { tab='documento'; shell(); $('#q').value=n; $('#b').click(); }
 function login(msg='') {
   $('#app').innerHTML = `<div id="login" class="card"><p class="t">Entra con tu usuario de Prime Inventory</p>
     <input id="em" type="email" placeholder="Correo" autocomplete="username">
@@ -120,10 +135,10 @@ function login(msg='') {
   $('#bt').onclick = async () => { try { await auth('password', { email:$('#em').value.trim(), password:$('#pw').value }); start(); } catch (e) { login(e.message); } };
 }
 function shell() {
-  $('#app').innerHTML = `<nav>${[['alertas','Alertas'],['producto','Producto'],['documento','Documento']].map(([k,l]) =>
+  $('#app').innerHTML = `<nav>${[['despachos','Despachos'],['alertas','Alertas'],['producto','Producto'],['documento','Documento']].map(([k,l]) =>
     `<button data-t="${k}" class="${k===tab?'on':''}">${l}</button>`).join('')}</nav><main id="m"></main>`;
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => { tab = b.dataset.t; shell(); });
-  ({ alertas, producto, documento })[tab]();
+  ({ despachos, alertas, producto, documento })[tab]();
 }
 async function alertas() {
   $('#m').innerHTML = `<p class="help">Lo que puede descuadrar el inventario. "Cambio sin documento" significa que Zoho cambió la cantidad y no encontramos ninguna factura, Bill o ajuste que lo explique (por ejemplo, un documento borrado).</p>
@@ -141,6 +156,32 @@ async function alertas() {
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#ti').onchange = go; go();
 }
+function despachos() {
+  let filtro = 'sin_marcar';
+  $('#m').innerHTML = `<p class="help">Marca cómo salió cada factura. Si Zoho cambia después, la app te avisa.</p>
+    <div class="chips" id="ch"></div>
+    <div class="bar"><input id="q" type="search" placeholder="Buscar factura o cliente"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>`;
+  const chips = async () => {
+    const s = await read('estado');
+    $('#ch').innerHTML = [['sin_marcar',`Sin marcar (${s.sin_marcar ?? 0})`],['no_cuadra',`No cuadran (${s.no_cuadra ?? 0})`],['','Todas']]
+      .map(([k,l]) => `<button class="chip ${k===filtro?'on':''} ${k==='no_cuadra'&&s.no_cuadra?'bad':''}" data-f="${k}">${l}</button>`).join('');
+    document.querySelectorAll('#ch .chip').forEach(b => b.onclick = () => { filtro = b.dataset.f; go(); });
+  };
+  const go = async () => {
+    $('#r').textContent = 'Cargando…';
+    try {
+      chips();
+      const xs = await read('despachos', { q:$('#q').value, filtro });
+      $('#r').innerHTML = xs.length ? xs.map(x => `<div class="card row" data-n="${esc(x.number)}">
+          <div><div class="t">${esc(x.number)} · ${esc(x.party)}</div><div class="m">${esc(x.doc_date)} · ${x.cajas ?? 0} cajas${x.fotos ? ` · 📷 ${x.fotos}` : ''}</div></div>
+          <div style="text-align:right"><span class="est ${esc(x.estado||'')}">${x.estado ? EST[x.estado] : 'Sin marcar'}</span>${x.no_cuadra ? '<div class="m err">No cuadra</div>' : ''}</div></div>`).join('')
+        : `<p class="help">${filtro==='sin_marcar' ? 'Todo marcado. 👍' : filtro==='no_cuadra' ? 'Ninguna factura con diferencias. 👍' : 'No hay facturas.'}</p>`;
+      document.querySelectorAll('[data-n]').forEach(c => c.onclick = () => openDoc(c.dataset.n));
+    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  };
+  $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
+  go();
+}
 function producto() {
   $('#m').innerHTML = `<p class="help">Cada cambio de cantidad en Zoho de un producto y el documento que lo explica.</p>
     <div class="bar"><input id="q" type="search" placeholder="Nombre o SKU, ej. STARLIGHT SMALL"><button class="go" id="b">Buscar</button></div><div id="r"></div>`;
@@ -154,7 +195,7 @@ function producto() {
         <td class="n">${fmt(m.cambio)}</td><td class="n ${Number(m.sin_explicar)?'neg':''}">${Number(m.sin_explicar)?fmt(m.sin_explicar):'✓'}</td>
         <td>${(m.documentos||'').split('; ').filter(Boolean).map(d => `<button class="link" data-d="${esc(d.split(' ')[0])}">${esc(d)}</button>`).join('<br>')}</td></tr>`).join('')}</table>`
         : '<p class="help">Sin cambios registrados para ese producto desde el 4 de diciembre.</p>';
-      document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { tab='documento'; shell(); $('#q').value=b.dataset.d; $('#b').click(); });
+      document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { openDoc(b.dataset.d); });
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
@@ -172,6 +213,11 @@ function documento() {
       const ev = x.evidencias || [];
       $('#r').innerHTML = `<div class="card"><div class="t">${K[d.kind]} ${esc(d.number)} · ${esc(d.party)}</div>
         <div class="m">Fecha ${esc(d.doc_date)} · Estado ${esc(d.status)} · Creado ${when(d.zoho_created)} · Última modificación ${when(d.zoho_modified)}</div></div>
+        ${d.kind==='inv' ? `<div class="card ${(x.no_cuadra||[]).length?'bad':''}"><div class="t">¿Cómo salió?</div>
+          <div class="m">${x.despacho ? `Marcado: <b>${EST[x.despacho.estado]}</b> · ${when(x.despacho.marked_at)}` : 'Todavía no está marcada.'}</div>
+          ${(x.no_cuadra||[]).length ? `<p class="err" style="margin:8px 0 4px"><b>No cuadra con Zoho:</b></p>${x.no_cuadra.map(v => `<div class="m">• ${esc(v.name)}: Zoho dice <b>${v.zoho_qty}</b>, salió <b>${v.salio}</b>${v.cambio_por?` (cambiado por ${esc(v.cambio_por)})`:''}</div>`).join('')}${x.no_cuadra.some(v=>v.editada_despues)?'<div class="m err">La factura se cambió en Zoho después de marcarla.</div>':''}` : ''}
+          <div class="btns3"><button data-e="completo">✅ Completo</button><button data-e="falto">⚠️ Faltó</button><button data-e="cambio">🔄 Cambio</button></div>
+          <div id="dl"></div><div id="dst" class="m"></div></div>` : ''}
         <div class="card"><div class="t">Papel firmado ${ev.length ? `(${ev.length} foto${ev.length>1?'s':''})` : ''}</div>
           <div class="m">${ev.length ? 'Toca una foto para verla grande.' : 'Todavía no hay foto. Toma una foto del papel firmado por el cliente.'}</div>
           <label class="cam">📷 Tomar foto del papel firmado<input id="cam" type="file" accept="image/*" capture="environment"></label>
@@ -183,6 +229,23 @@ function documento() {
         <p class="help" style="margin-top:14px">Cambios de cantidad que vimos</p>
         <table><tr><th>Visto</th><th>Producto</th><th>Cambio</th><th>Cantidad</th><th>Efecto</th></tr>${x.eventos.map(e => `<tr><td>${when(e.observed_at)}</td><td>${esc(e.name)}</td>
         <td>${esc(e.change)} ${e.old_status?esc(e.old_status)+'→':''}${esc(e.new_status||'')}</td><td class="n">${e.old_qty??'–'} → ${e.new_qty??'–'}</td><td class="n">${fmt(e.delta)}</td></tr>`).join('')}</table>`;
+      document.querySelectorAll('[data-e]').forEach(bt => bt.onclick = async () => {
+        const est = bt.dataset.e;
+        document.querySelectorAll('[data-e]').forEach(z => z.classList.toggle('sel', z === bt));
+        const save = async (lineas) => {
+          $('#dst').textContent = 'Guardando…';
+          try { await write('despacho', { doc_id:d.doc_id, estado:est, lineas }); await go(); }
+          catch (e) { $('#dst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+        };
+        if (est === 'completo') { $('#dl').innerHTML = ''; return save([]); }
+        $('#dl').innerHTML = `<p class="help">${est==='falto' ? 'Escribe cuánto salió de verdad de cada producto.' : 'Escribe cuánto salió y por qué producto se cambió.'}</p>
+          <table><tr><th>Producto</th><th>Factura</th><th>Salió</th></tr>${x.lineas.map(l => `<tr><td>${esc(l.name)}${est==='cambio'?`<br><input class="cp" data-c="${esc(l.item_id)}" type="text" placeholder="Cambiado por… (opcional)">`:''}</td><td class="n">${l.qty}</td>
+          <td class="n"><input class="qn" data-s="${esc(l.item_id)}" type="number" inputmode="decimal" min="0" value="${l.qty}"></td></tr>`).join('')}</table>
+          <button class="go" id="dsave" style="width:100%;margin-top:8px">Guardar</button>`;
+        $('#dsave').onclick = () => save(x.lineas.map(l => ({ item_id:l.item_id,
+          salio: Number(document.querySelector(`[data-s="${CSS.escape(l.item_id)}"]`).value || 0),
+          cambio_por: document.querySelector(`[data-c="${CSS.escape(l.item_id)}"]`)?.value || '' })));
+      });
       document.querySelectorAll('.fotos a').forEach(async a => { const u = await photoUrl(a.dataset.foto); if (u) { a.href = u; a.querySelector('img').src = u; } });
       $('#cam').onchange = async ev2 => {
         const f = ev2.target.files?.[0]; if (!f) return;
