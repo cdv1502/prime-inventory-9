@@ -1,6 +1,6 @@
 // Prime Inventory 9 · página única. Pantallas en español; informes para la empresa en inglés.
 import { CONFIG } from './config.js';
-import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves, uploadPhoto, photoUrls } from './api.js';
+import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves, uploadPhoto, photoUrls, explainDiffs } from './api.js';
 import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
 import { linesFor, totalFor, category, CATEGORIES, NEWCAT, totalsByUnit, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual, readiness } from './logic.js';
 import { buildXlsx, STYLE } from './xlsx.js';
@@ -174,7 +174,7 @@ async function shrink(file) {
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   return new Promise(res => c.toBlob(res, 'image/jpeg', 0.72));
 }
-S.photoUrl = {};
+S.photoUrl = {}; S.explain = {};
 async function loadPhotos(paths) {
   const need = [...new Set(paths.filter(p => p && !S.photoUrl[p]))];
   if (!need.length || !navigator.onLine) return;
@@ -289,6 +289,12 @@ function viewProgress() {
     ${per.map(x => `<tr><td>${h(x.m.name)}</td><td class="num">${x.d}</td></tr>`).join('')}</table>`;
 }
 
+function explainRow(r) {
+  const x = S.explain[r.ref]; if (!x || !['SHORTAGE', 'SURPLUS'].includes(category(r))) return '';
+  const old = x.contado !== r.counted || x.zoho !== r.zoho;
+  return `<tr class="explain"><td colspan="7"><span class="conf conf-${h(x.confianza)}">${{ alta: 'Muy probable', media: 'Posible', baja: 'Sin explicación clara' }[x.confianza] || ''}</span>
+    💡 ${h(x.causa)}${x.documentos?.length ? ` <b>${x.documentos.map(h).join(', ')}</b>` : ''}<div class="muted">👉 ${h(x.revisar)}${old ? ' · (sugerencia de antes de un cambio en el conteo: vuelve a explicar)' : ''}</div></td></tr>`;
+}
 function viewReport() {
   if (!S.report) return `${notes()}<div class="card">El informe se calcula en la central con los conteos confirmados.<br><br><button class="b" data-act="loadreport">Calcular informe</button></div>`;
   const rows = S.report.rows.map(r => ({ ...r, cat: category(r) }));
@@ -303,8 +309,11 @@ function viewReport() {
     <div class="chips">${CATEGORIES.map(c => `<button data-rc="${c}" class="${S.rcat === c ? 'on' : ''}">${c} (${by(c).length})</button>`).join('')}</div>
     <div class="muted">Counted: ${u(tc)} · Zoho: ${u(tz)} · Difference: ${u(td)}</div>
     <table><tr><th>Product</th><th>SKU</th><th>Unit</th><th class="num">Zoho</th><th class="num">Counted</th><th class="num">Diff</th><th>By</th></tr>
+    ${['SHORTAGE', 'SURPLUS'].includes(S.rcat) && cur.length ? (() => { const all = [...by('SHORTAGE'), ...by('SURPLUS')]; const left = all.filter(r => !S.explain[r.ref]).length;
+      return `<div class="card explaincard"><b>🔎 ¿Por qué no cuadra?</b> <span class="muted">Revisa facturas, compras, despachos marcados y movimientos durante el conteo, y sugiere la causa con el número de documento. Solo sugiere: no cambia nada.</span>
+      <div class="grid2" style="margin-top:8px">${left ? `<button class="b" data-act="explain" ${S.explaining ? 'disabled' : ''}>Explicar ${left} diferencia${left > 1 ? 's' : ''}</button>` : '<span class="muted">Todas tienen sugerencia.</span>'}<button class="b alt" data-act="reexplain" ${S.explaining ? 'disabled' : ''}>Volver a explicar todas</button></div></div>`; })() : ''}
     ${S.rcat === NEWCAT ? '<p class="muted">Products found in the warehouse that do not exist in Zoho. They must be created in Zoho before their stock can be adjusted.</p>' : ''}
-    ${cur.slice(0, 500).map(r => `<tr><td>${h(r.name)}${r.note ? `<div class="muted">${h(r.note)}</div>` : ''}${r.photo && S.report.photoUrl?.[r.photo] ? `<a href="${S.report.photoUrl[r.photo]}" target="_blank" rel="noopener"><img class="thumb" src="${S.report.photoUrl[r.photo]}" alt="Photo"></a>` : ''}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td class="num">${r.zoho ?? ''}</td><td class="num">${r.counted ?? ''}</td><td class="num">${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>`).join('')}</table>`;
+    ${cur.slice(0, 500).map(r => `<tr><td>${h(r.name)}${r.note ? `<div class="muted">${h(r.note)}</div>` : ''}${r.photo && S.report.photoUrl?.[r.photo] ? `<a href="${S.report.photoUrl[r.photo]}" target="_blank" rel="noopener"><img class="thumb" src="${S.report.photoUrl[r.photo]}" alt="Photo"></a>` : ''}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td class="num">${r.zoho ?? ''}</td><td class="num">${r.counted ?? ''}</td><td class="num">${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>${explainRow(r)}`).join('')}</table>`;
 }
 
 function zohoCard() {
@@ -407,7 +416,8 @@ async function freshReport() {
   const r = await ownerCall(() => rpc('report'));
   if (r) { S.report = await withMoves(r);
     const ph = S.report.rows.map(x => x.photo).filter(Boolean);
-    try { S.report.photoUrl = ph.length ? await photoUrls(ph, 30 * 86400) : {}; } catch { S.report.photoUrl = {}; } }
+    try { S.report.photoUrl = ph.length ? await photoUrls(ph, 30 * 86400) : {}; } catch { S.report.photoUrl = {}; }
+    try { const l = await explainDiffs({ op: 'last' }); S.explain = l.items || {}; } catch { S.explain = S.explain || {}; } }
   return !!r;
 }
 // Une al informe lo que se movió en Zoho durante el conteo (Prime Audit). Solo lectura.
@@ -571,7 +581,22 @@ document.addEventListener('click', async ev => {
       for (const ref of S.sel) { const it = S.items.find(i => i.ref === ref);
         if (it && totalFor(ents, ref) === null) { await putEntry({ id: uuid(), campaign: S.campaign.id, device: S.device, at: new Date().toISOString(), by: S.me.name, state: 'local', ref, op: 'zero', qty: 0, unit: it.unit, reason }); n++; } }
       S.entries = await allEntries(); S.confirm = null; S.sel.clear(); S.msg = `${n} ceros guardados`; render(); sync(); return; }
-    case 'loadreport': { const r = await ownerCall(() => rpc('report')); S.report = r ? await withMoves(r) : r; render(); return; }
+    case 'loadreport': { await freshReport(); render(); return; }
+    case 'explain': case 'reexplain': {
+      if (S.explaining) return;
+      const rows = S.report.rows.map(r => ({ ...r, cat: category(r) })).filter(r => ['SHORTAGE', 'SURPLUS'].includes(r.cat));
+      const todo = rows.filter(r => d.act === 'reexplain' || !S.explain[r.ref]).map(r => r.ref);
+      if (!todo.length) return;
+      S.explaining = true; S.err = null;
+      try {
+        for (let k = 0; k < todo.length; k += 25) {
+          S.msg = `Buscando la causa… ${Math.min(k + 25, todo.length)} de ${todo.length}`; render();
+          const r = await explainDiffs({ refs: todo.slice(k, k + 25) });
+          for (const x of r.items || []) S.explain[x.ref] = x;
+        }
+        S.msg = 'Listo. Son sugerencias: confírmalas con el papel o recontando.';
+      } catch (e) { S.msg = null; S.err = `No se pudo explicar: ${e.message}`; }
+      S.explaining = false; render(); return; }
     case 'xlsx': if (!(await freshReport())) return; download(`Prime_Inventory_${S.report.campaign.mode}_${stamp()}.xlsx`, reportWorkbook(S.report), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); return;
     case 'print': if (!(await freshReport())) return; printReport(S.report); return;
     case 'bkey': S.confirm = { op: 'bkey' }; render(); return;
