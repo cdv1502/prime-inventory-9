@@ -1,5 +1,5 @@
 // Guarda la app en el equipo para abrirla sin red. Los datos van aparte (IndexedDB).
-const CACHE = 'pi9-9.0.0-lab.18';
+const CACHE = 'pi9-9.0.0-lab.19';
 const FILES = ['./', 'index.html', 'app.js', 'api.js', 'store.js', 'logic.js', 'config.js', 'xlsx.js',
   'style.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

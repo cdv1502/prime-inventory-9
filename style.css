@@ -77,3 +77,4 @@ table{background:var(--card)}th,td{border-bottom-color:var(--line)}th{background
 .linkbtn{color:#2F64A8}
 .devbtn{background:var(--accsoft);color:var(--accink)}
 .devbox{background:var(--card);color:var(--ink)}
+.listo{margin-top:6px}.listo .li{padding:5px 0;border-bottom:1px solid #eef1f4;font-size:14px}.listo .li.bad{color:#8a1010;font-weight:600}

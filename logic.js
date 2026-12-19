@@ -97,10 +97,45 @@ export function zohoAdjustmentCsv(rows) {
 }
 
 // Aviso de cantidad atípica antes de confirmar (no bloquea).
-export function unusual({ qty, total, stock }) {
+export function unusual({ qty, total, stock, lim }) {
   const out = [];
+  const t = (total ?? 0) + qty;
   if (qty >= 100) out.push(`${qty} es una cantidad alta. Revisa que sean cajas master (MC) y no unidades sueltas.`);
-  if (stock !== null && stock !== undefined && stock >= 0 && (total ?? 0) + qty > stock * 2 + 5)
-    out.push(`El total quedaría en ${(total ?? 0) + qty}, muy por encima de Zoho (${stock}).`);
+  if (stock !== null && stock !== undefined && stock >= 0 && t > stock * 2 + 5)
+    out.push(`El total quedaría en ${t}, muy por encima de Zoho (${stock}).`);
+  // Contador: no ve Zoho; solo un límite aproximado para atrapar errores de dedo (un cero de más).
+  else if ((stock === null || stock === undefined) && typeof lim === 'number' && t > lim)
+    out.push(`Es mucho más de lo que esperábamos para este producto. Cuenta otra vez antes de confirmar.`);
   return out;
 }
+
+// Revisión antes de empezar el conteo. d = respuesta de la central (op "listo"); loc = estado de este equipo.
+// Devuelve líneas [estado, texto]: ok / warn (revisar) / bad (arreglar antes de empezar).
+export function readiness(d, loc, fmt = String) {
+  const out = [], H = 3600e3, now = Date.parse(d.server_at) || Date.now();
+  const age = t => t ? (now - Date.parse(t)) / H : Infinity;
+  const c = d.campaign;
+  if (!navigator_online(loc)) out.push(['bad', 'Este equipo no tiene internet. Conéctalo para revisar.']);
+  if (!c) out.push(['warn', 'No hay campaña abierta. El día del conteo abre una campaña "Inventario oficial".']);
+  else if (c.mode !== 'official') out.push(['bad', `Está abierta la campaña de ENTRENAMIENTO "${c.name}". Ciérrala antes de abrir la oficial.`]);
+  else out.push(['ok', `Campaña oficial abierta: "${c.name}". Foto de Zoho del corte: ${fmt(c.cut_synced_at)}`]);
+  if (age(d.zoho_last_sync) <= 1) out.push(['ok', `Zoho se leyó hace ${Math.max(1, Math.round(age(d.zoho_last_sync) * 60))} min.`]);
+  else out.push([c?.mode === 'official' ? 'warn' : 'ok', `Zoho se leyó por última vez: ${fmt(d.zoho_last_sync)}. Zoho solo se lee de lunes a viernes, 9 am a 5:30 pm. Abre la campaña oficial en ese horario para que la foto esté al día.`]);
+  out.push(age(d.last_backup) <= 26 ? ['ok', `Respaldo en la central: ${fmt(d.last_backup)}`] : ['bad', `El respaldo de la central no corre desde ${fmt(d.last_backup)}, avísame`]);
+  out.push(age(d.drive_backup) <= 26 ? ['ok', `Respaldo en Drive: ${fmt(d.drive_backup)}`] : ['warn', `El respaldo en Drive no corre desde ${fmt(d.drive_backup)}, revisa el script "PI9 RESPALDO" en Google.`]);
+  const counters = (d.members || []).filter(m => m.role !== 'owner');
+  out.push(counters.length ? ['ok', `Equipo: ${(d.members || []).map(m => m.name).join(', ')}.`] : ['warn', 'No hay ningún contador activo.']);
+  if (c) {
+    if (counters.length && !d.assigned) out.push(['warn', `Todavía no asignaste productos a ${counters.map(m => m.name).join(', ')}.`]);
+    else if (d.eligible - d.assigned > 0) out.push(['ok', `${d.eligible - d.assigned} de ${d.eligible} productos sin asignar: esos los cuentas tú.`]);
+    if (d.unresolved) out.push(['warn', `${d.unresolved} ${d.unresolved > 1 ? 'productos están' : 'producto está'} "en revisión" y no se pueden contar en esta campaña.`]);
+    if (d.multi_person) out.push(['warn', `${d.multi_person} ${d.multi_person > 1 ? 'productos los contaron' : 'producto lo contaron'} 2 personas y se sumó. Revisa en Informe.`]);
+    if (d.counted) out.push(['ok', `Ya hay ${d.counted} productos con conteo.`]);
+  }
+  if (loc.pending) out.push(['bad', `Hay ${loc.pending} conteos solo en este equipo. Toca la barra de arriba para sincronizar.`]);
+  if (loc.updateReady) out.push(['warn', 'Hay una versión nueva de la app. Toca "Actualizar ahora".']);
+  if (loc.moves && loc.moves.pendientes) out.push(['warn', `Hay ${loc.moves.pendientes} movimiento(s) de Zoho sin decidir en Prime Audit.`]);
+  out.push(['warn', 'En el teléfono de cada contador: abre la app y mira que arriba diga "Confirmado" (0 pendientes).']);
+  return out;
+}
+const navigator_online = loc => loc.online !== false;
