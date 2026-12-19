@@ -478,7 +478,10 @@ function documento() {
     if (!$('#q').value.trim()) return;
     $('#r').textContent = 'Cargando…';
     try {
-      const x = await read('documento', { q:$('#q').value, kind:docKind });
+      const q0 = $('#q').value.trim();
+      let x = await read('documento', { q:q0, kind:docKind });
+      // Solo el número (ej. 18846): prueba como factura y como SO.
+      if (!x && /^\d{3,}$/.test(q0)) x = await read('documento', { q:'INV-' + q0, kind:'inv' }) || await read('documento', { q:'SO-' + q0.padStart(5, '0'), kind:'inv' });
       if (!x) { $('#r').innerHTML = '<p class="help">No lo tenemos. Solo se leen documentos modificados desde el 1 de diciembre.</p>'; return; }
       const d = x.doc, K = { inv:'Factura', bill:'Bill', adj:'Ajuste', pr:'Recepción' };
       const ev = x.evidencias || []; docKind = d.kind;

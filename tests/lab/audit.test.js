@@ -1,0 +1,64 @@
+const { chromium, devices } = require('playwright'); const fs = require('fs'); const { makeGas } = require('./gas.js');
+const KEY = 'k'.repeat(40), U = 'https://script.google.com/macros/s/LABTEST123/exec';
+const G = makeGas(fs.readFileSync(require('path').join(__dirname, '../../') + 'pallet/apps-script.gs', 'utf8'), KEY);
+const mes = new Date().toLocaleString('en-CA', { timeZone: 'America/New_York' }).slice(0, 7);
+const M = G.root.createFolder(mes); const f1 = M.createFolder('18846'); const v = f1.createFolder('videos'); const inv = f1.createFolder('invoice');
+G.File('18846 Pallet 1 de 2.mp4', v.getId(), 'video/mp4', Buffer.from('x'));
+G.File('Scanned_20261219.pdf', inv.getId(), 'application/pdf', fs.readFileSync(__dirname + '/scan.pdf'));
+const e1 = M.createFolder('est 678'); e1.createFolder('invoice'); G.File('Scanned_est.pdf', e1.getFoldersByName('invoice').next().getId(), 'application/pdf', fs.readFileSync(__dirname + '/scan.pdf'));
+const FX = { estado: { ultima: { fin: new Date().toISOString() }, alertas: 563, eventos: 3049, no_cuadra: 0, alertas_7d: 215, documentos: 173, sin_marcar: 53, casos_abiertos: 0, llegadas_sin_marcar: 23, casos_corregidos_zoho: 0 },
+  despachos: [{ kind: 'inv', refs: 'SO-09015 · VAN-864123', cajas: 2.32, fotos: 0, party: 'Hkahstore Set Store', doc_id: 'd48', number: 'INV-18848', doc_date: '2026-12-18' },
+    { kind: 'inv', refs: 'PH-13977404', cajas: 536, fotos: 8, party: 'KING OUTLET', doc_id: 'd46', number: 'INV-18846', doc_date: '2026-12-18' }] };
+const DOC = { doc: { kind: 'inv', doc_id: 'd46', number: 'INV-18846', party: 'KING OUTLET', refs: 'PH-13977404', doc_date: '2026-12-18', status: 'paid' },
+  lineas: [1, 2, 3].map(p => ({ pos: p, item_id: 'I' + p, name: 'ITEM ' + p, qty: 2, kind: 'inv', doc_id: 'd46' })), eventos: [], historia: [], evidencias: [], despacho: null, no_cuadra: [], caso: null };
+const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
+(async () => {
+  const br = await chromium.launch(); const ctx = await br.newContext({ ...devices['Galaxy S9+'] }); const pg = await ctx.newPage();
+  const errs = []; pg.on('pageerror', e => errs.push(e.message));
+  const S = { up: [], ev: [], slip: 0, reg: 0 };
+  await pg.route(U, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(G.doPost(r.request().postData())) }));
+  await pg.route('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/*', r => r.fulfill({ status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: fs.readFileSync((process.env.PDFJS || __dirname + '/node_modules/') + 'pdfjs-dist/build/' + r.request().url().split('/').pop()) }));
+  await pg.route('https://atjrwishikmvbjnvwnrs.supabase.co/**', async r => {
+    const q = r.request(), p = new URL(q.url()).pathname, j = (b, s = 200) => r.fulfill({ status: s, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(b) });
+    const tok = (q.headers().authorization || '').slice(7);
+    if (p === '/auth/v1/token') { const b = q.postDataJSON(); return b.password === 'pw' ? j({ access_token: b.email === 'owner@lab' ? 'tok-o' : 'tok-c', refresh_token: 'r', expires_at: Date.now() / 1000 + 3600, user: { email: b.email } }) : j({ error_description: 'Invalid login credentials' }, 400); }
+    if (tok === 'tok-c') return j({ message: 'Solo el titular puede ver la auditoría' }, 400);
+    if (p === '/rest/v1/rpc/audit_read') { const b = q.postDataJSON(); if (b.op === 'documento') return j(['INV-18846'].includes(b.p.q) ? { ...DOC, evidencias: S.ev } : null); return j(FX[b.op] ?? []); }
+    if (p === '/rest/v1/rpc/audit_write') { const b = q.postDataJSON(); if (b.op === 'evidencia') { S.ev.push({ id: S.ev.length + 1, path: b.p.path, tipo: b.p.tipo }); return j({ ok: true }); } return j({ ok: true }); }
+    if (p === '/rest/v1/rpc/audit_conteo') return j({ campana: { name: 'practica', status: 'open' }, productos: [], pendientes: 0 });
+    if (p === '/rest/v1/rpc/audit_pallet_registrar') { S.reg++; return j(true); }
+    if (p.startsWith('/storage/v1/object/sign/')) return j({ signedURL: '/object/sign/x?t=1' });
+    if (p.startsWith('/storage/v1/object/audit-evidence/')) { S.up.push(p); return j({ Key: p }); }
+    if (p === '/functions/v1/audit-read-slip') { S.slip++; return j({ lineas: DOC.lineas.map(l => ({ pos: l.pos, item_id: l.item_id, name: l.name, facturado: 2, estado: l.pos === 2 ? 'sin_check' : 'check', salio: l.pos === 2 ? 0 : 2, nota: '' })), comentario: 'Línea 2 sin check.', paginas: 2, costo_usd: 0.001 }); }
+    return j({ message: 'no mock ' + p }, 404);
+  });
+  await pg.goto('http://localhost:8099/pallet/'); await pg.evaluate(([u, k]) => { localStorage.setItem('pi9.session', JSON.stringify({ access: 'tok-o', exp: 9e9 })); localStorage.setItem('pallet.cfg', JSON.stringify({ u, k })); }, [U, KEY]);
+  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('#em');
+  ok('sesión de PI9 no abre Audit (login separado)', true);
+  await pg.fill('#em', 'counter@lab'); await pg.fill('#pw', 'pw'); await pg.click('#bt'); await pg.waitForTimeout(800);
+  ok('contador no entra a Audit', /titular|no tiene acceso/.test(await pg.textContent('#app')), (await pg.textContent('#app')).slice(0, 80));
+  await pg.click('#salir'); await pg.fill('#em', 'owner@lab'); await pg.fill('#pw', 'pw'); await pg.click('#bt');
+  await pg.waitForSelector('.tiles', { timeout: 10000 });
+  ok('Hoy: cuadros con números', /53/.test(await pg.textContent('.tiles')));
+  ok('registra el script de Pallet', S.reg === 1);
+  await pg.waitForSelector('[data-rev]', { timeout: 60000 }).catch(() => {});
+  ok('Hoy trae solo el papel de Drive (PDF 2 págs.)', S.up.length === 2 && /INV-18846/.test(await pg.textContent('#drv')), `subidas ${S.up.length} · ${await pg.textContent('#drv')}`);
+  const pdfFile = Object.values(G.files).find(f => f.name === 'Scanned_20261219.pdf');
+  ok('PDF marcado en Drive (no se vuelve a traer)', /^Prime Audit ✓/.test(pdfFile.desc));
+  const estF = Object.values(G.files).find(f => f.name === 'Scanned_est.pdf');
+  ok('papel de estimate se deja (no hay factura)', !estF.desc);
+  await pg.click('[data-rev="INV-18846"]'); await pg.waitForTimeout(3000);
+  ok('Revisar abre la factura y la IA lee sola', S.slip === 1, 'llamadas IA ' + S.slip);
+  ok('muestra lo que faltó (línea 2)', /ITEM 2/.test(await pg.textContent('#m')));
+  // Despachos 🎥
+  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.tiles');
+  await pg.click('[data-a="despachos:sin_marcar"]'); await pg.waitForTimeout(1500);
+  const t = await pg.textContent('#r');
+  ok('Despachos: 🎥 1 de 2 en INV-18846 y "sin video" en la otra', /🎥 1 de 2/.test(t) && /sin video/.test(t), t.replace(/\s+/g, ' ').slice(0, 200));
+  // Buscar solo con número
+  await pg.click('nav button:has-text("Buscar")'); await pg.fill('#q', '18846'); await pg.click('#b'); await pg.waitForTimeout(1200);
+  ok('Buscar con solo el número (18846) encuentra INV-18846', /KING OUTLET/.test(await pg.textContent('#r')), (await pg.textContent('#r')).slice(0, 80));
+  ok('sin errores JS', !errs.length, errs.join(' | '));
+  await pg.screenshot({ path: require('os').tmpdir() + '/audit_end.png', fullPage: true });
+  await br.close();
+})().catch(e => { console.error('CRASH', e); process.exit(1); });
