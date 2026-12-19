@@ -1,6 +1,6 @@
 // Prime Inventory 9 · página única. Pantallas en español; informes para la empresa en inglés.
 import { CONFIG } from './config.js';
-import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es } from './api.js';
+import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey } from './api.js';
 import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
 import { linesFor, totalFor, category, CATEGORIES, totalsByUnit, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual } from './logic.js';
 import { buildXlsx, STYLE } from './xlsx.js';
@@ -290,6 +290,12 @@ function viewAdmin() {
     <input id="closecode"><button class="b danger" style="margin-top:8px" data-act="close">Cerrar campaña</button></details>`
   : `<label>Nombre</label><input id="cname" placeholder="Ej.: Práctica 22 dic"><label>Tipo</label><select id="cmode"><option value="training">Entrenamiento</option><option value="official">Inventario oficial</option></select>
     <button class="b" style="margin-top:8px" data-act="opencamp">Abrir campaña (congela la lectura actual de Zoho)</button>`}</div>
+  <div class="card"><b>Respaldo automático en Drive</b>
+    <div class="muted">La central guarda una copia completa cada noche. El script de Google en tu Drive baja una copia diaria a la carpeta "Respaldos PI9". Para conectarlo necesita una clave: créala aquí y pégala en el script (instrucciones en Drive).</div>
+    ${S.bkey ? `<div class="warnbox">Copia esta clave ahora y pégala en el script. No se vuelve a mostrar. No la mandes por chat ni correo.</div>
+      <input id="bkey" readonly value="${h(S.bkey)}"><div class="grid2" style="margin-top:8px"><button class="b go" data-act="copybkey">Copiar clave</button><button class="b alt" data-act="hidebkey">Listo, ocultar</button></div>`
+    : S.confirm?.op === 'bkey' ? `<div class="confirm">Se creará una clave nueva y la anterior dejará de funcionar.<div class="grid2" style="margin-top:8px"><button class="b go" data-act="okbkey">Crear clave</button><button class="b alt" data-act="cancel">Cancelar</button></div></div>`
+    : `<button class="b alt" style="margin-top:8px" data-act="bkey">Crear clave para el script de Drive</button>`}</div>
   <div class="card"><b>Personas</b>${S.members.map(m => `<div class="line"><div style="flex:1">${h(m.name)} <span class="muted">${m.role === 'owner' ? 'titular' : 'contador'}${m.active ? '' : ' · inactivo'}</span></div></div>`).join('')}
     <p class="muted">Para agregar al compañero: crea primero su usuario en Supabase (Authentication → Add user) y luego escribe aquí su correo.</p>
     <input id="memail" placeholder="correo del compañero"><input id="mname" placeholder="Nombre visible" style="margin-top:6px">
@@ -468,6 +474,10 @@ document.addEventListener('click', async ev => {
     case 'loadreport': S.report = await ownerCall(() => rpc('report')); render(); return;
     case 'xlsx': download(`Prime_Inventory_${S.report.campaign.mode}_${stamp()}.xlsx`, reportWorkbook(S.report), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); return;
     case 'print': printReport(S.report); return;
+    case 'bkey': S.confirm = { op: 'bkey' }; render(); return;
+    case 'okbkey': { S.confirm = null; const r = await ownerCall(() => newBackupKey()); if (r?.key) S.bkey = r.key; render(); return; }
+    case 'copybkey': { const el = $('#bkey'); el.select(); try { await navigator.clipboard.writeText(el.value); S.msg = 'Clave copiada. Pégala en el script de Drive.'; } catch { S.msg = 'Mantén presionada la clave para copiarla.'; } render(); return; }
+    case 'hidebkey': S.bkey = null; S.msg = null; render(); return;
     case 'godiff': S.tab = 'count'; S.filter = 'dif'; S.q = ''; S.open = null; render(); return;
     case 'zohocsv': {
       const rep = S.report, official = rep.campaign.mode === 'official', date = new Date().toLocaleDateString('en-CA');

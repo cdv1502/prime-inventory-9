@@ -71,3 +71,11 @@ export async function setPassword(password) {
   if (!r.ok) throw new Error(es(j.msg || j.error_description || `Error ${r.status}`));
   const s = session(); if (s) { delete s.recovery; s.email = j.email; save(s); }
 }
+
+// Titular: clave para el script de respaldo en Google Drive (se muestra una sola vez).
+export async function newBackupKey() {
+  const r = await fetch(`${CONFIG.url}/rest/v1/rpc/pi9_backup_key`, { method: 'POST', headers: headers(await fresh()), body: '{}' });
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(j?.message || `Error ${r.status}`);
+  return j;
+}
