@@ -45,4 +45,36 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 .recount{border-left:4px solid #1f5fa8}
 .stalebox{background:#fde8e8;border:1px solid #d33;color:#7a1010;border-radius:8px;padding:6px 8px;margin-top:6px;font-size:13px}
 .updbox{background:#e6f4ea;border:1px solid #1f7a3a;color:#123;border-radius:8px;padding:6px 8px;margin-top:6px;font-size:13px}.updbox .b{padding:4px 10px;margin-left:6px;width:auto;display:inline-block}
+
+/* Diseño "Niebla fría" (azul pastel, fondo calmado, letra Outfit) · elegido por Christian 2026-12-19 */
+:root{--bg:#EDF1F5;--card:#F7F9FB;--ink:#14213A;--mut:#4C5A70;--line:#E3E8EE;--acc:#9DC1EC;--accink:#0F2540;--accsoft:#DCE8F7;--bar:#5B8FD1;--warnbg:#FBF1DA;--warnline:#DDAE52;--bad:#B42318;--good:#04704F}
+body{font-family:'Outfit',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--bg);color:var(--ink);border-bottom:1px solid var(--line)}
+header .muted{color:var(--mut)!important}
+.sync{background:var(--accsoft);color:var(--accink)}.sync.ok{background:#D6EFE3;color:var(--good)}.sync.warn{background:var(--warnbg);color:#7A4B00}
+nav{background:var(--bg);border-bottom:1px solid var(--line)}
+nav button{color:var(--mut)}nav button.on{color:var(--ink);border-bottom-color:var(--bar)}
+input,select,textarea{border-color:#CBD4DF;border-radius:12px;background:#FBFCFD;color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--bar);outline-offset:1px}
+button.b{background:var(--acc);color:var(--accink);border-radius:12px}
+button.b.alt{background:var(--accsoft);color:var(--accink)}
+button.b.go{background:#BFE3CF;color:#0B3D27}
+button.b.danger{background:#F6CFCB;color:#7A1A12}
+.chips button{background:var(--card);border-color:var(--line);color:var(--ink)}
+.chips button.on{background:var(--acc);color:var(--accink);border-color:var(--acc)}
+.item,.card,.stat div{background:var(--card);border-color:var(--line);border-radius:16px}
+.item{border-left-color:var(--warnline)}.item.done{border-left-color:var(--good)}
+.item.sel{outline-color:var(--bar);background:var(--accsoft)}
+.item:active{background:var(--accsoft)}
+@media (hover:hover){.item:hover{background:#EEF3F9}}
+.muted,.qty small,.empty{color:var(--mut)}
+.unit{color:#2F64A8}
+.line{border-top-color:var(--line)}
+.confirm,.warnbox{background:var(--warnbg);border-color:var(--warnline)}
+table{background:var(--card)}th,td{border-bottom-color:var(--line)}th{background:#E6ECF3}
+.prog .bar{background:var(--line)}.prog .bar i{background:var(--bar)}
+.item.done .qty,.st-ok,.pos{color:var(--good)}.st-rejected,.neg{color:var(--bad)}
+.linkbtn{color:#2F64A8}
+.devbtn{background:var(--accsoft);color:var(--accink)}
+.devbox{background:var(--card);color:var(--ink)}
 .listo{margin-top:6px}.listo .li{padding:5px 0;border-bottom:1px solid #eef1f4;font-size:14px}.listo .li.bad{color:#8a1010;font-weight:600}
