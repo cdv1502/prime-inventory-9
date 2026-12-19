@@ -285,6 +285,7 @@ function viewAdmin() {
   <div class="card"><b>Campaña</b><br>${c ? `${h(c.name)} · ${c.mode === 'official' ? 'OFICIAL' : 'ENTRENAMIENTO'} · corte Zoho ${fmtTime(c.cut_synced_at)}` : 'No hay campaña abierta.'}
   ${c ? `<div class="grid2" style="margin-top:8px"><button class="b" data-act="backup">Descargar respaldo</button><button class="b alt" data-act="laterread">Guardar lectura nueva de Zoho</button></div>
     <div class="muted">Último respaldo descargado en este equipo: ${fmtTime(S.lastBackup)}</div>
+    <div class="muted" style="margin-top:6px">ℹ El corte de Zoho queda <b>fijo</b> mientras la campaña esté abierta, para comparar siempre contra la misma foto. Zoho se lee solo cada 30 min, de lunes a viernes de 9 am a 5:30 pm. "Guardar lectura nueva" no cambia el corte: guarda aparte cuánto cambió Zoho desde entonces (sale en el informe).</div>
     <details style="margin-top:10px"><summary>Cerrar campaña</summary><p class="muted">Después de cerrar no se aceptan más conteos. Escribe el código <b>${c.id.slice(0, 8)}</b> para confirmar.</p>
     <input id="closecode"><button class="b danger" style="margin-top:8px" data-act="close">Cerrar campaña</button></details>`
   : `<label>Nombre</label><input id="cname" placeholder="Ej.: Práctica 22 dic"><label>Tipo</label><select id="cmode"><option value="training">Entrenamiento</option><option value="official">Inventario oficial</option></select>
