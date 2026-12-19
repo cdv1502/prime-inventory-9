@@ -80,7 +80,7 @@ export const ZOHO_HEADERS = ['Date', 'Status', 'Reference Number', 'Reason', 'De
 
 // Solo diferencias (SHORTAGE / SURPLUS) de productos contables con ID de Zoho.
 // New Quantity on Hand = contado. Quantity Adjusted = contado − Zoho al corte.
-export function zohoAdjustmentRows(rep, { date, reference, account = 'Cost of Goods Sold' }) {
+export function zohoAdjustmentRows(rep, { date, reference, account = 'Inventory Adjustment' }) {
   const official = rep.campaign.mode === 'official';
   return rep.rows.filter(r => r.zoho_id && r.kind === 'eligible' && ['SHORTAGE', 'SURPLUS'].includes(category(r)))
     .map(r => [date, 'Draft', reference, official ? 'Physical inventory count' : 'TRAINING - DO NOT IMPORT',
