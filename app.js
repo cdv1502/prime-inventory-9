@@ -90,7 +90,7 @@ async function record(e) {
 function header() {
   const p = pending().length, rej = campaignEntries().filter(e => e.state === 'rejected').length;
   const st = S.syncing ? ['', 'Sincronizando…'] : rej ? ['warn', `${rej} rechazados`] :
-    p ? ['warn', `${p} solo en este equipo`] : ['ok', `Confirmado ${S.lastSync ? new Date(S.lastSync).toLocaleTimeString('es-US', { timeStyle: 'short' }) : ''}`];
+    p ? ['warn', `${p} solo en este equipo`] : !navigator.onLine ? ['', 'nada pendiente'] : ['ok', `Confirmado ${S.lastSync ? new Date(S.lastSync).toLocaleTimeString('es-US', { timeStyle: 'short' }) : ''}`];
   const c = S.campaign;
   return `<header><div class="row"><b>Prime Inventory 9</b>
     ${c ? `<span class="badge ${c.mode === 'official' ? 'official' : 'train'}">${c.mode === 'official' ? 'OFICIAL' : 'ENTRENAMIENTO'}</span>` : ''}
