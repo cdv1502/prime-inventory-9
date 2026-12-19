@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prime Audit</title>
+<link rel="icon" href="../icon-192.png">
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2430; --mut:#667085; --line:#e4e7ec; --acc:#1f5eff; --red:#c4320a; --grn:#067647; --amb:#b54708; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:#101828; color:#fff; padding:12px 16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; }
+  header .st { font-size:13px; opacity:.8; margin-left:auto; }
+  nav { display:flex; gap:6px; padding:10px 16px 0; flex-wrap:wrap; }
+  nav button { border:1px solid var(--line); background:var(--card); padding:8px 14px; border-radius:999px; font-size:14px; cursor:pointer; }
+  nav button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
+  main { padding:12px 16px 40px; max-width:1100px; margin:0 auto; }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  input, select { font:inherit; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; min-width:0; }
+  input[type=search], input[type=text] { flex:1 1 220px; }
+  button.go { font:inherit; padding:9px 16px; border:0; border-radius:8px; background:var(--acc); color:#fff; cursor:pointer; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
+  .card .t { font-weight:600; }
+  .card .m { color:var(--mut); font-size:13px; }
+  .tag { display:inline-block; font-size:12px; padding:1px 8px; border-radius:999px; background:#eef2ff; color:#3538cd; margin-right:6px; }
+  .tag.cambio_sin_documento { background:#fef3f2; color:var(--red); }
+  .tag.documento_editado { background:#fffaeb; color:var(--amb); }
+  .tag.negativo { background:#f2f4f7; color:#344054; }
+  .tag.mismo_cliente_misma_cantidad_24h { background:#fdf2fa; color:#c11574; }
+  .num { font-variant-numeric:tabular-nums; font-weight:600; }
+  .neg { color:var(--red); } .pos { color:var(--grn); }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); font-size:14px; vertical-align:top; }
+  th { background:#f9fafb; font-weight:600; font-size:13px; color:var(--mut); }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .help { color:var(--mut); font-size:13px; margin:4px 0 12px; }
+  .err { color:var(--red); }
+  #login { max-width:360px; margin:40px auto; }
+  #login input { width:100%; margin-bottom:8px; }
+  .link { background:none; border:0; color:var(--acc); cursor:pointer; padding:0; font:inherit; text-decoration:underline; }
+  @media (max-width:640px) { th.hide, td.hide { display:none; } }
+</style>
+</head>
+<body>
+<header><h1>Prime Audit</h1><span class="st" id="st">Solo lectura de Zoho</span></header>
+<div id="app"></div>
+<script type="module">
+import { CONFIG } from '../config.js';
+const SESSION = 'pi9.session';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt = n => n == null ? '' : (Number(n) > 0 ? '+' : '') + Number(n).toLocaleString('es-US');
+const when = t => t ? new Date(t).toLocaleString('es-US', { timeZone:'America/New_York', month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }) : '';
+const sess = () => { try { return JSON.parse(localStorage.getItem(SESSION)); } catch { return null; } };
+const H = t => ({ apikey: CONFIG.key, 'Content-Type':'application/json', Authorization:`Bearer ${t || CONFIG.key}` });
+async function auth(grant, body) {
+  const r = await fetch(`${CONFIG.url}/auth/v1/token?grant_type=${grant}`, { method:'POST', headers:H(), body:JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(/invalid login/i.test(j.error_description||j.msg||'') ? 'Correo o contraseña incorrectos.' : (j.error_description || j.msg || 'No se pudo entrar'));
+  const s = { access:j.access_token, refresh:j.refresh_token, exp:j.expires_at, email:j.user?.email };
+  localStorage.setItem(SESSION, JSON.stringify(s)); return s;
+}
+async function tok() {
+  let s = sess(); if (!s) throw new Error('SIN_SESION');
+  if (!s.exp || s.exp*1000 - Date.now() < 120000) s = await auth('refresh_token', { refresh_token:s.refresh });
+  return s.access;
+}
+async function read(op, p = {}) {
+  const r = await fetch(`${CONFIG.url}/rest/v1/rpc/audit_read`, { method:'POST', headers:H(await tok()), body:JSON.stringify({ op, p }) });
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(j?.message || `Error ${r.status}`);
+  return j;
+}
+const TIPOS = {
+  cambio_sin_documento: 'Cambio sin documento',
+  documento_editado: 'Documento editado o anulado',
+  mismo_cliente_misma_cantidad_24h: 'Posible duplicado',
+  factura_draft_vieja: 'Factura en Draft vieja',
+  negativo: 'Saldo negativo',
+};
+let tab = 'alertas';
+function login(msg='') {
+  $('#app').innerHTML = `<div id="login" class="card"><p class="t">Entra con tu usuario de Prime Inventory</p>
+    <input id="em" type="email" placeholder="Correo" autocomplete="username">
+    <input id="pw" type="password" placeholder="Contraseña" autocomplete="current-password">
+    <button class="go" id="bt" style="width:100%">Entrar</button><p class="err">${esc(msg)}</p></div>`;
+  $('#bt').onclick = async () => { try { await auth('password', { email:$('#em').value.trim(), password:$('#pw').value }); start(); } catch (e) { login(e.message); } };
+}
+function shell() {
+  $('#app').innerHTML = `<nav>${[['alertas','Alertas'],['producto','Producto'],['documento','Documento']].map(([k,l]) =>
+    `<button data-t="${k}" class="${k===tab?'on':''}">${l}</button>`).join('')}</nav><main id="m"></main>`;
+  document.querySelectorAll('nav button').forEach(b => b.onclick = () => { tab = b.dataset.t; shell(); });
+  ({ alertas, producto, documento })[tab]();
+}
+async function alertas() {
+  $('#m').innerHTML = `<p class="help">Lo que puede descuadrar el inventario. "Cambio sin documento" significa que Zoho cambió la cantidad y no encontramos ninguna factura, Bill o ajuste que lo explique (por ejemplo, un documento borrado).</p>
+    <div class="bar"><select id="ti"><option value="">Todas</option>${Object.entries(TIPOS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
+    <input id="q" type="search" placeholder="Buscar producto o documento"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>`;
+  const go = async () => {
+    try {
+      const rows = await read('alertas', { q:$('#q').value, ...( $('#ti').value ? { tipo:$('#ti').value } : {}) });
+      $('#r').innerHTML = rows.length ? rows.map(a => `<div class="card"><span class="tag ${a.tipo}">${TIPOS[a.tipo]||a.tipo}</span>
+        <span class="m">${when(a.cuando)}</span><div class="t">${a.producto ? `<button class="link" data-p="${esc(a.producto)}">${esc(a.producto)}</button>` : ''}
+        ${a.cantidad!=null ? ` <span class="num ${a.cantidad<0?'neg':'pos'}">${fmt(a.cantidad)}</span>`:''}</div><div class="m">${esc(a.detalle)}</div></div>`).join('')
+        : '<p class="help">No hay alertas con ese filtro.</p>';
+      document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { tab='producto'; shell(); $('#q').value=b.dataset.p; $('#b').click(); });
+    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  };
+  $('#b').onclick = go; $('#q').onkeydown = e => e.key==='Enter' && go(); $('#ti').onchange = go; go();
+}
+function producto() {
+  $('#m').innerHTML = `<p class="help">Cada cambio de cantidad en Zoho de un producto y el documento que lo explica.</p>
+    <div class="bar"><input id="q" type="search" placeholder="Nombre o SKU, ej. STARLIGHT SMALL"><button class="go" id="b">Buscar</button></div><div id="r"></div>`;
+  const go = async () => {
+    if (!$('#q').value.trim()) return;
+    $('#r').textContent = 'Cargando…';
+    try {
+      const rows = await read('movimientos', { q:$('#q').value });
+      $('#r').innerHTML = rows.length ? `<table><tr><th>Cuándo</th><th>Producto</th><th class="hide">Zoho</th><th>Cambio</th><th>Sin explicar</th><th>Documentos</th></tr>${rows.map(m => `<tr>
+        <td>${when(m.observed_at)}</td><td>${esc(m.name)}</td><td class="n hide">${m.antes} → ${m.despues}</td>
+        <td class="n">${fmt(m.cambio)}</td><td class="n ${Number(m.sin_explicar)?'neg':''}">${Number(m.sin_explicar)?fmt(m.sin_explicar):'✓'}</td>
+        <td>${(m.documentos||'').split('; ').filter(Boolean).map(d => `<button class="link" data-d="${esc(d.split(' ')[0])}">${esc(d)}</button>`).join('<br>')}</td></tr>`).join('')}</table>`
+        : '<p class="help">Sin cambios registrados para ese producto desde el 4 de diciembre.</p>';
+      document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { tab='documento'; shell(); $('#q').value=b.dataset.d; $('#b').click(); });
+    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  };
+  $('#b').onclick = go; $('#q').onkeydown = e => e.key==='Enter' && go();
+}
+function documento() {
+  $('#m').innerHTML = `<p class="help">Busca una factura, Bill, ajuste o recepción por su número y mira cada versión que vimos.</p>
+    <div class="bar"><input id="q" type="text" placeholder="Ej. INV-18809"><button class="go" id="b">Buscar</button></div><div id="r"></div>`;
+  const go = async () => {
+    if (!$('#q').value.trim()) return;
+    $('#r').textContent = 'Cargando…';
+    try {
+      const x = await read('documento', { q:$('#q').value });
+      if (!x) { $('#r').innerHTML = '<p class="help">No lo tenemos. Solo se leen documentos modificados desde el 1 de diciembre.</p>'; return; }
+      const d = x.doc, K = { inv:'Factura', bill:'Bill', adj:'Ajuste', pr:'Recepción' };
+      $('#r').innerHTML = `<div class="card"><div class="t">${K[d.kind]} ${esc(d.number)} · ${esc(d.party)}</div>
+        <div class="m">Fecha ${esc(d.doc_date)} · Estado ${esc(d.status)} · Creado ${when(d.zoho_created)} · Última modificación ${when(d.zoho_modified)}</div></div>
+        <table><tr><th>Producto</th><th>Cantidad</th><th>Efecto en Zoho</th></tr>${x.lineas.map(l => `<tr><td>${esc(l.name)}</td><td class="n">${l.qty}</td><td class="n">${fmt(l.effect)}</td></tr>`).join('')}</table>
+        <p class="help" style="margin-top:14px">Historial de cambios vistos</p>
+        <table><tr><th>Visto</th><th>Producto</th><th>Cambio</th><th>Cantidad</th><th>Efecto</th></tr>${x.eventos.map(e => `<tr><td>${when(e.observed_at)}</td><td>${esc(e.name)}</td>
+        <td>${esc(e.change)} ${e.old_status?esc(e.old_status)+'→':''}${esc(e.new_status||'')}</td><td class="n">${e.old_qty??'–'} → ${e.new_qty??'–'}</td><td class="n">${fmt(e.delta)}</td></tr>`).join('')}</table>`;
+    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  };
+  $('#b').onclick = go; $('#q').onkeydown = e => e.key==='Enter' && go();
+}
+async function start() {
+  if (!sess()) return login();
+  try {
+    const s = await read('estado');
+    $('#st').textContent = `${s.documentos} documentos · ${s.alertas} alertas · actualizado ${when(s.ultima?.fin)}`;
+    shell();
+  } catch (e) { if (/SIN_SESION|JWT|refresh/i.test(e.message)) { localStorage.removeItem(SESSION); login(); } else { $('#app').innerHTML = `<main><p class="err">${esc(e.message)}</p></main>`; } }
+}
+start();
+</script>
+</body>
+</html>
