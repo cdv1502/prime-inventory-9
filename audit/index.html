@@ -280,16 +280,42 @@ async function alertas() {
 // ---- Limpiar alertas: ocultar productos administrativos o que ya no vuelven ----
 const MOTIVO = { administrativo:'Administrativo (no es físico)', no_vuelve:'Ya no vuelve' };
 async function depurar() {
-  $('#m').innerHTML = `<p class="help">Marca los productos que <b>no</b> deben dar alertas. Si un producto está en negativo pero lo van a volver a traer, <b>déjalo sin marcar</b>.</p>
+  $('#m').innerHTML = `<p class="help">Oculta una <b>marca entera</b> con un toque. Si una marca tiene productos que <b>sí van a volver</b>, toca «Ver uno por uno».</p>
     <div class="bar"><input id="q" type="search" placeholder="Buscar (ej. LIG, NERD, ELF)"><button class="go" id="b">Buscar</button><button class="chip" id="vol">← Alertas</button></div>
-    <div class="bar"><button class="chip" data-f="">Todos</button><button class="chip" data-f="fuera">No están en PI9</button><button class="chip" data-f="neg">Solo negativos</button><button class="chip" id="todos">☑️ Marcar todos los de la lista</button></div>
+    <div class="bar"><button class="chip" data-f="marca">Por marca</button><button class="chip" data-f="">Uno por uno</button><button class="chip" data-f="fuera">No están en PI9</button><button class="chip" data-f="neg">Solo negativos</button><button class="chip" id="todos">☑️ Marcar todos los de la lista</button></div>
     <div id="r">Cargando…</div>
     <div id="acc" style="position:sticky;bottom:0;padding:10px 0;background:var(--bg,#fff);display:none">
       <p class="help" id="nsel" style="margin:0 0 6px"></p>
       <div class="bar"><button class="go" data-m="administrativo">Administrativo</button><button class="go" data-m="no_vuelve">Ya no vuelve</button></div></div>`;
-  let rows = [], filtro = '', sel = new Set();
+  let rows = [], filtro = 'marca', sel = new Set(), hid = [];
+  const fam = n => { const w = String(n||'').trim().split(/\s+/)[0].toUpperCase(); return w.replace(/\d.*$/, '') || w; };
   const PI9 = { eligible:'en PI9', excluded:'excluido en PI9', service:'servicio', review:'en revisión PI9', pending_arrival:'por llegar' };
   const pinta = () => {
+    $('#todos').style.display = filtro === 'marca' ? 'none' : '';
+    if (filtro === 'marca') {
+      document.querySelectorAll('[data-f]').forEach(b => b.classList.toggle('on', b.dataset.f === filtro));
+      const G = {};
+      rows.filter(x => x.pi9 !== 'eligible').forEach(x => { const k = fam(x.name); (G[k] ||= { k, L:[] }).L.push(x); });
+      const ya = {}; hid.forEach(o => { const k = fam(o.name); ya[k] = (ya[k] || 0) + 1; });
+      const lista = Object.values(G).sort((a, b) => (ya[b.k] ? 1 : 0) - (ya[a.k] ? 1 : 0) || b.L.length - a.L.length);
+      const enPi9 = rows.filter(x => x.pi9 === 'eligible').length;
+      $('#acc').style.display = 'none';
+      $('#r').innerHTML = (lista.length ? `<p class="help">${lista.length} marcas con productos fuera de PI9. Las primeras son marcas donde ya ocultaste algo.</p>` + lista.map(g => {
+          const uv = g.L.map(x => x.ultima_venta).filter(Boolean).sort().pop();
+          return `<div class="card"><div class="t">${esc(g.k)} · ${g.L.length} producto${g.L.length>1?'s':''}</div>
+          <div class="m">${ya[g.k] ? `<b>Ya ocultaste ${ya[g.k]} de esta marca.</b> ` : ''}Última venta: ${uv || 'ninguna leída'}</div>
+          <div class="m" style="margin:4px 0 8px">${esc(g.L.slice(0, 4).map(x => x.name).join(' · '))}${g.L.length > 4 ? ' …' : ''}</div>
+          <div class="bar"><button class="go" data-g="${esc(g.k)}" data-m="no_vuelve">Ya no vuelve (${g.L.length})</button><button class="chip" data-g="${esc(g.k)}" data-m="administrativo">Administrativo</button><button class="link" data-v="${esc(g.k)}">Ver uno por uno</button></div></div>`; }).join('')
+        : '<p class="help">No quedan marcas fuera de PI9 con alertas.</p>')
+        + (enPi9 ? `<p class="help">Hay ${enPi9} productos de PI9 con alertas. Esos son productos que se cuentan, por eso no salen aquí. Si quieres ver uno, toca «Uno por uno».</p>` : '');
+      $('#r').querySelectorAll('[data-g]').forEach(b => b.onclick = async () => {
+        const ids = G[b.dataset.g].L.map(x => x.item_id);
+        if (!confirm(`Ocultar los ${ids.length} productos de ${b.dataset.g} como «${MOTIVO[b.dataset.m]}»?\n\nPuedes deshacerlo en «Ocultos».`)) return;
+        try { await write('ocultar', { items:ids, motivo:b.dataset.m }); go(); } catch (e) { alert(e.message); }
+      });
+      $('#r').querySelectorAll('[data-v]').forEach(b => b.onclick = () => { filtro = ''; $('#q').value = b.dataset.v; go(); });
+      return;
+    }
     const L = rows.filter(x => filtro === 'fuera' ? !x.pi9 : filtro === 'neg' ? (x.saldo ?? 0) < 0 : true);
     document.querySelectorAll('[data-f]').forEach(b => b.classList.toggle('on', b.dataset.f === filtro));
     $('#r').innerHTML = L.length ? `<p class="help">${L.length} producto${L.length>1?'s':''} con alertas</p>` + L.map(x => `<label class="card" style="display:flex;gap:10px;align-items:flex-start;cursor:pointer">
@@ -302,7 +328,7 @@ async function depurar() {
     cuenta();
   };
   const cuenta = () => { $('#acc').style.display = sel.size ? '' : 'none'; $('#nsel').textContent = `${sel.size} marcado${sel.size>1?'s':''}. ¿Por qué no deben dar alertas?`; };
-  const go = async () => { try { rows = await read('depurar', { q:$('#q').value }); sel = new Set([...sel].filter(id => rows.some(x => x.item_id === id))); pinta(); }
+  const go = async () => { try { [rows, hid] = await Promise.all([read('depurar', { q:$('#q').value }), read('ocultos', {}).then(h => h.filter(o => !o.desde_pi9)).catch(() => [])]); sel = new Set([...sel].filter(id => rows.some(x => x.item_id === id))); pinta(); }
     catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; } };
   document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filtro = b.dataset.f; pinta(); });
   document.querySelectorAll('[data-m]').forEach(b => b.onclick = async () => {
