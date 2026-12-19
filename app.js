@@ -1,6 +1,6 @@
 // Prime Inventory 9 · página única. Pantallas en español; informes para la empresa en inglés.
 import { CONFIG } from './config.js';
-import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves } from './api.js';
+import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves, uploadPhoto, photoUrls } from './api.js';
 import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
 import { linesFor, totalFor, category, CATEGORIES, NEWCAT, totalsByUnit, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual, readiness } from './logic.js';
 import { buildXlsx, STYLE } from './xlsx.js';
@@ -166,6 +166,21 @@ function listPane() {
 
       ${S.filter !== 'todo' && S.q ? (() => { const n = countable().filter(i => matches(i, S.q)).length - list.length; return n > 0 ? `<button class="b alt" data-filter="todo">Ver también ${n} ${S.filter === 'pend' ? 'ya contados' : 'más'} con "${h(S.q)}"</button>` : ''; })() : ''}</div>`;
 }
+// Foto: reduce a 1280 px JPG (~150 KB) para que suba rápido con poca señal.
+async function shrink(file) {
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(res, 'image/jpeg', 0.72));
+}
+S.photoUrl = {};
+async function loadPhotos(paths) {
+  const need = [...new Set(paths.filter(p => p && !S.photoUrl[p]))];
+  if (!need.length || !navigator.onLine) return;
+  try { Object.assign(S.photoUrl, await photoUrls(need)); render(); } catch {}
+}
+const photoBtn = (id, label) => `<label class="b alt photobtn">📷 ${label}<input type="file" accept="image/*" capture="environment" id="${id}" hidden></label>`;
 const UNITS = ['MC', 'CASE', 'DISPLAY', 'SACK', 'OTHER'];
 function newItemBox() {
   if (!S.newItem) return '';
@@ -173,6 +188,8 @@ function newItemBox() {
     <label for="nname">Nombre (marca, producto, sabor, tamaño)</label><input id="nname" placeholder="Ej.: TANYA HOOKAH MINI RED" value="${h(S.newItem.name || '')}" autocomplete="off">
     <label for="nunit">¿En qué unidad lo cuentas?</label><select id="nunit">${UNITS.map(k => `<option value="${k}" ${S.newItem.unit === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
     <label for="nnote">Nota (opcional)</label><input id="nnote" placeholder="Ej.: llegó sin factura, está en la entrada" value="${h(S.newItem.note || '')}">
+    <label>Foto (ayuda al jefe a crearlo en Zoho)</label>
+    <div class="photorow">${S.newItem.preview ? `<img class="thumb" src="${S.newItem.preview}" alt="Foto">` : ''}${photoBtn('nphoto', S.newItem.preview ? 'Cambiar foto' : 'Tomar foto')}</div>
     <div class="muted">Necesita internet. Revisa antes en la búsqueda que no exista con otro nombre.</div>
     <div class="grid2" style="margin-top:8px"><button class="b go" data-act="oknew">Crear y contar</button><button class="b alt" data-act="cancelnew">Cancelar</button></div></div>`;
 }
@@ -184,6 +201,7 @@ function viewCount() {
 
 function viewItem() {
   const i = S.items.find(x => x.ref === S.open);
+  if (i.photo && !S.photoUrl[i.photo]) setTimeout(() => loadPhotos([i.photo]));
   const lines = linesFor(campaignEntries(), i.ref);
   const t = totalFor(campaignEntries(), i.ref);
   const cf = S.confirm;
@@ -197,6 +215,7 @@ function viewItem() {
   const warn = cf?.op === 'count' ? unusual({ qty: cf.qty, total: t, stock: S.me.role === 'owner' ? i.stock : null, lim: i.lim }) : [];
   return `${wide() ? '' : '<button class="b alt" data-act="back">← Volver a la lista</button>'}
   <div class="card"><div class="iname">${i.new ? '<span class="newtag">NUEVO</span> ' : ''}${h(i.name)}</div><div class="muted">${i.new ? `No está en Zoho${i.note ? ` · ${h(i.note)}` : ''}` : `SKU ${h(i.sku || '—')}`}</div>
+    ${i.new ? `<div class="photorow">${i.photo ? (S.photoUrl[i.photo] ? `<a href="${S.photoUrl[i.photo]}" target="_blank" rel="noopener"><img class="thumb" src="${S.photoUrl[i.photo]}" alt="Foto"></a>` : '<span class="muted">Cargando foto…</span>') : '<span class="muted">Sin foto</span>'}${photoBtn('iphoto', i.photo ? 'Cambiar foto' : 'Agregar foto')}</div>` : ''}
     <div class="unit">${h(i.unit)}</div><div>Total: <b>${t === null ? 'sin contar' : `${t} ${h(i.unit)}`}</b></div>
     ${S.me.role === 'owner' && i.stock !== undefined ? `<div class="muted">Zoho al corte: ${i.stock ?? '—'} ${h(i.zunit || '')}</div>` : ''}</div>
   ${notes()}
@@ -285,7 +304,7 @@ function viewReport() {
     <div class="muted">Counted: ${u(tc)} · Zoho: ${u(tz)} · Difference: ${u(td)}</div>
     <table><tr><th>Product</th><th>SKU</th><th>Unit</th><th class="num">Zoho</th><th class="num">Counted</th><th class="num">Diff</th><th>By</th></tr>
     ${S.rcat === NEWCAT ? '<p class="muted">Products found in the warehouse that do not exist in Zoho. They must be created in Zoho before their stock can be adjusted.</p>' : ''}
-    ${cur.slice(0, 500).map(r => `<tr><td>${h(r.name)}${r.note ? `<div class="muted">${h(r.note)}</div>` : ''}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td class="num">${r.zoho ?? ''}</td><td class="num">${r.counted ?? ''}</td><td class="num">${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>`).join('')}</table>`;
+    ${cur.slice(0, 500).map(r => `<tr><td>${h(r.name)}${r.note ? `<div class="muted">${h(r.note)}</div>` : ''}${r.photo && S.report.photoUrl?.[r.photo] ? `<a href="${S.report.photoUrl[r.photo]}" target="_blank" rel="noopener"><img class="thumb" src="${S.report.photoUrl[r.photo]}" alt="Photo"></a>` : ''}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td class="num">${r.zoho ?? ''}</td><td class="num">${r.counted ?? ''}</td><td class="num">${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>`).join('')}</table>`;
 }
 
 function zohoCard() {
@@ -366,7 +385,7 @@ function viewLogin() {
 function render() {
   const root = $('#app');
   const focus = document.activeElement?.id, pos = document.activeElement?.selectionStart;
-  const keep = {}; root.querySelectorAll('input[id],select[id],textarea[id]').forEach(el => { if (el.type !== 'checkbox' && el.type !== 'password') keep[el.id] = el.value; });
+  const keep = {}; root.querySelectorAll('input[id],select[id],textarea[id]').forEach(el => { if (el.type !== 'checkbox' && el.type !== 'password' && el.type !== 'file') keep[el.id] = el.value; });
   if (!session() || !S.me || session()?.recovery) root.innerHTML = viewLogin();
   else {
     const body = { count: viewCount, mine: viewMine, assign: viewAssign, progress: viewProgress, report: viewReport, admin: viewAdmin }[S.tab] || viewCount;
@@ -386,7 +405,9 @@ async function ownerCall(fn, okText) {
 async function freshReport() {
   if (pending().length) await sync();
   const r = await ownerCall(() => rpc('report'));
-  if (r) S.report = await withMoves(r);
+  if (r) { S.report = await withMoves(r);
+    const ph = S.report.rows.map(x => x.photo).filter(Boolean);
+    try { S.report.photoUrl = ph.length ? await photoUrls(ph, 30 * 86400) : {}; } catch { S.report.photoUrl = {}; } }
   return !!r;
 }
 // Une al informe lo que se movió en Zoho durante el conteo (Prime Audit). Solo lectura.
@@ -416,7 +437,7 @@ function reportWorkbook(rep) {
       return { cells: [c, g.length, f(totalsByUnit(g, 'counted')), f(totalsByUnit(g, 'zoho')), f(totalsByUnit(g, 'diff'))] }; })] };
   const sheets = CATEGORIES.map(c => ({ name: c.slice(0, 31), headerRow: 2, widths: [42, 18, 10, 10, 12, 12, 12, 14, 20, 22],
     rows: [{ cells: [meta[0]], style: STYLE.bold }, { cells: [c] , style: STYLE.bold }, { cells: head, style: STYLE.header },
-      ...rows.filter(r => r.cat === c).map(r => ({ cells: [r.note ? `${r.name} (${r.note})` : r.name, r.sku, r.unit, r.zunit, r.zoho, r.counted, r.diff, r.zoho_now, r.by, r.zoho_id || (r.zstatus === 'new_in_count' ? `NOT IN ZOHO · added by ${r.added_by || '?'}` : '')] }))],
+      ...rows.filter(r => r.cat === c).map(r => ({ cells: [r.note ? `${r.name} (${r.note})` : r.name, r.sku, r.unit, r.zunit, r.zoho, r.counted, r.diff, r.zoho_now, r.by, r.zoho_id || (r.zstatus === 'new_in_count' ? `NOT IN ZOHO · added by ${r.added_by || '?'}${r.photo && rep.photoUrl?.[r.photo] ? ` · photo (link valid 30 days): ${rep.photoUrl[r.photo]}` : ''}` : '')] }))],
     print: { orientation: 'landscape', fitToWidth: 1, fitToHeight: 0, repeatRows: '$1:$3' } }));
   return buildXlsx([summary, ...sheets], { title: `Prime Inventory ${rep.campaign.name}`, creator: 'Prime Inventory 9' });
 }
@@ -425,7 +446,7 @@ function printReport(rep) {
   const rows = rep.rows.map(r => ({ ...r, cat: category(r) }));
   const w = window.open('', '_blank');
   const sec = CATEGORIES.filter(c => c !== 'EXCLUDED ITEMS' || true).map(c => { const g = rows.filter(r => r.cat === c); if (!g.length) return '';
-    return `<h2>${c} (${g.length})</h2>${c === NEWCAT ? '<p>Found in the warehouse but not in Zoho. Please create them in Zoho; their counted quantity is listed below.</p>' : ''}<table><tr><th>Product</th><th>SKU</th><th>Unit</th><th>Zoho</th><th>Counted</th><th>Diff</th><th>By</th></tr>${g.map(r => `<tr><td>${h(r.name)}${r.note ? ` (${h(r.note)})` : ''}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td>${r.zoho ?? ''}</td><td>${r.counted ?? ''}</td><td>${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>`).join('')}</table>`; }).join('');
+    return `<h2>${c} (${g.length})</h2>${c === NEWCAT ? '<p>Found in the warehouse but not in Zoho. Please create them in Zoho; their counted quantity is listed below.</p>' : ''}<table><tr><th>Product</th><th>SKU</th><th>Unit</th><th>Zoho</th><th>Counted</th><th>Diff</th><th>By</th></tr>${g.map(r => `<tr><td>${h(r.name)}${r.note ? ` (${h(r.note)})` : ''}${r.photo && rep.photoUrl?.[r.photo] ? `<br><img src="${rep.photoUrl[r.photo]}" style="max-width:220px;max-height:160px;margin-top:3px">` : ''}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td>${r.zoho ?? ''}</td><td>${r.counted ?? ''}</td><td>${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>`).join('')}</table>`; }).join('');
   w.document.write(`<!doctype html><title>Inventory report</title><style>@page{size:letter landscape;margin:.4in}body{font:10px Arial}h1{font-size:15px}h2{font-size:12px;margin:12px 0 4px;page-break-after:avoid}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:2px 4px}th{background:#eee}</style>
     <h1>Prime Hookah Inc. · Irvington, NJ — Physical Inventory Report · ${h(rep.campaign.name)} (${rep.campaign.mode === 'official' ? 'OFFICIAL' : 'TRAINING'})</h1>
     <div>Zoho cut: ${h(rep.campaign.cut_synced_at)} · Generated: ${h(rep.generated_at)}</div>${sec}`);
@@ -435,7 +456,22 @@ function printReport(rep) {
 document.addEventListener('input', ev => {
   if (ev.target.id === 'q') { S.q = ev.target.value; render(); }
 });
-document.addEventListener('change', ev => {
+document.addEventListener('change', async ev => {
+  if ((ev.target.id === 'nphoto' || ev.target.id === 'iphoto') && ev.target.files?.[0]) {
+    let blob; try { blob = await shrink(ev.target.files[0]); } catch { S.err = 'No se pudo leer la foto. Intenta otra vez.'; render(); return; }
+    if (ev.target.id === 'nphoto') {
+      const keepTxt = { name: $('#nname')?.value || '', unit: $('#nunit')?.value || 'MC', note: $('#nnote')?.value || '' };
+      if (S.newItem?.preview) URL.revokeObjectURL(S.newItem.preview);
+      S.newItem = { ...S.newItem, ...keepTxt, blob, preview: URL.createObjectURL(blob) }; render(); return;
+    }
+    if (!navigator.onLine) { S.err = 'Para subir la foto necesitas internet.'; render(); return; }
+    try { S.err = null; S.msg = 'Subiendo foto…'; render();
+      const path = await uploadPhoto(blob); await rpc('set_photo', { ref: S.open, photo: path });
+      const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items);
+      S.photoUrl[path] = URL.createObjectURL(blob); S.msg = 'Foto guardada.';
+    } catch (e) { S.msg = null; S.err = `No se pudo subir la foto: ${e.message}`; }
+    render(); return;
+  }
   const r = ev.target.dataset.sel; if (r === undefined) return;
   ev.target.checked ? S.sel.add(r) : S.sel.delete(r); render();
 });
@@ -493,14 +529,18 @@ document.addEventListener('click', async ev => {
     case 'cancelnew': S.newItem = null; render(); return;
     case 'oknew': {
       const name = $('#nname').value.trim(), unit = $('#nunit').value, note = $('#nnote').value.trim();
-      S.newItem = { name, unit, note };
+      S.newItem = { ...S.newItem, name, unit, note };
       if (name.length < 3) { S.err = 'Escribe el nombre del producto (marca, producto, sabor).'; render(); return; }
       if (!navigator.onLine) { S.err = 'Para crear un producto nuevo necesitas internet.'; render(); return; }
       try {
-        S.err = null; const r = await rpc('new_item', { name, unit, note });
+        S.err = null; let photo = null;
+        if (S.newItem.blob) { S.msg = 'Subiendo foto…'; render(); photo = await uploadPhoto(S.newItem.blob); }
+        const r = await rpc('new_item', { name, unit, note, photo });
+        if (photo) S.photoUrl[photo] = S.newItem.preview;
         const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items);
         S.newItem = null; S.q = ''; S.open = r.ref; S.saved = null; S.confirm = null; S.msg = 'Producto nuevo creado. Ahora cuéntalo.';
       } catch (e) {
+        S.msg = null;
         S.err = /YA_EXISTE/.test(e.message) ? 'Ya existe un producto con ese nombre. Búscalo en la lista.'
           : /NOMBRE/.test(e.message) ? 'Escribe el nombre del producto.' : /SIN_CAMPANA/.test(e.message) ? 'No hay campaña abierta.'
           : `No se pudo crear: ${e.message}`;
