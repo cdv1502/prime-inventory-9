@@ -78,3 +78,6 @@ table{background:var(--card)}th,td{border-bottom-color:var(--line)}th{background
 .devbtn{background:var(--accsoft);color:var(--accink)}
 .devbox{background:var(--card);color:var(--ink)}
 .listo{margin-top:6px}.listo .li{padding:5px 0;border-bottom:1px solid #eef1f4;font-size:14px}.listo .li.bad{color:#8a1010;font-weight:600}
+
+.newtag{display:inline-block;background:#7c3aed;color:#fff;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;vertical-align:middle}
+.newbtn{width:100%;margin-top:10px}

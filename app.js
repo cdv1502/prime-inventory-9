@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves } from './api.js';
 import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
-import { linesFor, totalFor, category, CATEGORIES, totalsByUnit, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual, readiness } from './logic.js';
+import { linesFor, totalFor, category, CATEGORIES, NEWCAT, totalsByUnit, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual, readiness } from './logic.js';
 import { buildXlsx, STYLE } from './xlsx.js';
 
 const $ = s => document.querySelector(s);
@@ -46,8 +46,8 @@ async function sync({ full = false } = {}) {
         const r = await rpc('push', { entries: batch });
         await markConfirmed(r.ok, r.rejected);
       }
-      if (changed || full || !S.items.length) {
-        const t = await rpc('tasks'); S.items = t.items; await kvSet('items', S.items);
+      if (changed || full || !S.items.length || Date.now() - (S.tasksAt || 0) > 10 * 60000) {
+        const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items);
       }
       const key = `seq:${S.campaign.id}`;
       let since = full ? 0 : ((await kvGet(key)) || 0);
@@ -60,6 +60,8 @@ async function sync({ full = false } = {}) {
       }
     }
     S.entries = await allEntries();
+    if (S.campaign) { const known = new Set(S.items.map(i => i.ref));
+      if (campaignEntries().some(e => !known.has(e.ref))) { const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items); } }
     // Titular: cada 5 min mira en Prime Audit si Zoho se movió desde el corte (órdenes o llegadas durante el conteo).
     if (S.me?.role === 'owner' && S.campaign && (full || Date.now() - (S.liveAt || 0) > 5 * 60000)) {
       S.liveAt = Date.now(); const m = await conteoMoves(S.campaign.id);
@@ -149,18 +151,29 @@ function listPane() {
   const done = all.filter(i => totalFor(ents, i.ref) !== null).length;
   const pct = all.length ? Math.round(done * 100 / all.length) : 0;
   const { list, tot } = visibleList();
-  const shown = list.slice(0, 200);
+  const shown = list;
   const who = new Map(shown.map(i => [i.ref, new Set(linesFor(ents, i.ref).filter(l => !l.voided && l.by).map(l => l.by))]));
   return `<div class="prog"><div class="bar"><i style="width:${pct}%"></i></div><span><b>${done}</b> de ${all.length} contados</span></div>
     <div class="search"><input id="q" type="search" placeholder="🔍 Buscar: nombre, sabor o SKU" value="${h(S.q)}" autocomplete="off">${S.q ? '<button class="clear" data-act="clearq" aria-label="Borrar búsqueda">✕</button>' : ''}</div>
     <div class="chips">${[['pend', 'Sin contar'], ['hecho', 'Contados'], ['todo', 'Todos'], ...(S.me.role === 'owner' ? [['dif', 'Diferencias']] : [])]
       .map(([k, l]) => `<button data-filter="${k}" class="${S.filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <div class="muted">${list.length} productos${list.length > 200 ? ' (se muestran 200, escribe más para afinar)' : ''}</div>
+    <div class="muted">${list.length} productos</div>
     <div class="list">${shown.length ? shown.map(i => { const t = tot.get(i.ref); return `<div class="item ${t === null ? '' : 'done'} ${S.open === i.ref ? 'sel' : ''}" data-open="${h(i.ref)}">
-      <div class="n"><div>${h(i.name)}</div><div class="muted">${h(i.sku || '')}${S.me.role === 'owner' && isDiff(i, t) ? ` · Zoho ${i.stock} · <b class="${t < i.stock ? 'neg' : 'pos'}">${t - i.stock > 0 ? '+' : ''}${t - i.stock}</b>` : ''}${t !== null && who.get(i.ref) ? ` · por ${h([...who.get(i.ref)].join(' y '))}` : ''}${recounted(ents, i.ref) ? ' · <b>↻ recontado</b>' : ''}</div></div>
+      <div class="n"><div>${i.new ? '<span class="newtag">NUEVO</span> ' : ''}${h(i.name)}</div><div class="muted">${h(i.sku || (i.new ? 'no está en Zoho' : ''))}${S.me.role === 'owner' && isDiff(i, t) ? ` · Zoho ${i.stock} · <b class="${t < i.stock ? 'neg' : 'pos'}">${t - i.stock > 0 ? '+' : ''}${t - i.stock}</b>` : ''}${t !== null && who.get(i.ref) ? ` · por ${h([...who.get(i.ref)].join(' y '))}` : ''}${recounted(ents, i.ref) ? ' · <b>↻ recontado</b>' : ''}</div></div>
       <div class="qty ${t === null ? 'none' : ''}">${t === null ? 'sin contar' : `✓ ${t}`}<small>${h(i.unit)}</small></div></div>`; }).join('')
       : `<div class="card muted">${S.filter === 'pend' && !S.q ? '🎉 No quedan productos sin contar.' : 'No hay productos con esa búsqueda en esta lista.'}</div>`}
+      ${newItemBox()}
       ${S.filter !== 'todo' && S.q ? (() => { const n = countable().filter(i => matches(i, S.q)).length - list.length; return n > 0 ? `<button class="b alt" data-filter="todo">Ver también ${n} ${S.filter === 'pend' ? 'ya contados' : 'más'} con "${h(S.q)}"</button>` : ''; })() : ''}</div>`;
+}
+const UNITS = ['MC', 'CASE', 'DISPLAY', 'SACK', 'OTHER'];
+function newItemBox() {
+  if (!S.newItem) return `<button class="b alt newbtn" data-act="newitem">➕ Producto nuevo (no está en la lista)</button>`;
+  return `<div class="card confirm"><b>Producto nuevo</b> <span class="muted">· para los que no están en Zoho. Saldrá en el informe al jefe para crearlo en Zoho.</span>
+    <label for="nname">Nombre (marca, producto, sabor, tamaño)</label><input id="nname" placeholder="Ej.: TANYA HOOKAH MINI RED" value="${h(S.newItem.name || '')}" autocomplete="off">
+    <label for="nunit">¿En qué unidad lo cuentas?</label><select id="nunit">${UNITS.map(k => `<option value="${k}" ${S.newItem.unit === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
+    <label for="nnote">Nota (opcional)</label><input id="nnote" placeholder="Ej.: llegó sin factura, está en la entrada" value="${h(S.newItem.note || '')}">
+    <div class="muted">Necesita internet. Revisa antes en la búsqueda que no exista con otro nombre.</div>
+    <div class="grid2" style="margin-top:8px"><button class="b go" data-act="oknew">Crear y contar</button><button class="b alt" data-act="cancelnew">Cancelar</button></div></div>`;
 }
 function viewCount() {
   if (!S.campaign) return `<div class="card">No hay campaña abierta. ${S.me?.role === 'owner' ? 'Ábrela en la pestaña Central.' : 'Espera a que el titular la abra.'}</div>`;
@@ -182,7 +195,7 @@ function viewItem() {
   const otherTxt = [...byOther].map(([b, q]) => `<b>${h(b)}</b> (${q} ${h(i.unit)})`).join(' y ');
   const warn = cf?.op === 'count' ? unusual({ qty: cf.qty, total: t, stock: S.me.role === 'owner' ? i.stock : null, lim: i.lim }) : [];
   return `${wide() ? '' : '<button class="b alt" data-act="back">← Volver a la lista</button>'}
-  <div class="card"><div class="iname">${h(i.name)}</div><div class="muted">SKU ${h(i.sku || '—')}</div>
+  <div class="card"><div class="iname">${i.new ? '<span class="newtag">NUEVO</span> ' : ''}${h(i.name)}</div><div class="muted">${i.new ? `No está en Zoho${i.note ? ` · ${h(i.note)}` : ''}` : `SKU ${h(i.sku || '—')}`}</div>
     <div class="unit">${h(i.unit)}</div><div>Total: <b>${t === null ? 'sin contar' : `${t} ${h(i.unit)}`}</b></div>
     ${S.me.role === 'owner' && i.stock !== undefined ? `<div class="muted">Zoho al corte: ${i.stock ?? '—'} ${h(i.zunit || '')}</div>` : ''}</div>
   ${notes()}
@@ -270,7 +283,8 @@ function viewReport() {
     <div class="chips">${CATEGORIES.map(c => `<button data-rc="${c}" class="${S.rcat === c ? 'on' : ''}">${c} (${by(c).length})</button>`).join('')}</div>
     <div class="muted">Counted: ${u(tc)} · Zoho: ${u(tz)} · Difference: ${u(td)}</div>
     <table><tr><th>Product</th><th>SKU</th><th>Unit</th><th class="num">Zoho</th><th class="num">Counted</th><th class="num">Diff</th><th>By</th></tr>
-    ${cur.slice(0, 500).map(r => `<tr><td>${h(r.name)}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td class="num">${r.zoho ?? ''}</td><td class="num">${r.counted ?? ''}</td><td class="num">${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>`).join('')}</table>`;
+    ${S.rcat === NEWCAT ? '<p class="muted">Products found in the warehouse that do not exist in Zoho. They must be created in Zoho before their stock can be adjusted.</p>' : ''}
+    ${cur.slice(0, 500).map(r => `<tr><td>${h(r.name)}${r.note ? `<div class="muted">${h(r.note)}</div>` : ''}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td class="num">${r.zoho ?? ''}</td><td class="num">${r.counted ?? ''}</td><td class="num">${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>`).join('')}</table>`;
 }
 
 function zohoCard() {
@@ -401,7 +415,7 @@ function reportWorkbook(rep) {
       return { cells: [c, g.length, f(totalsByUnit(g, 'counted')), f(totalsByUnit(g, 'zoho')), f(totalsByUnit(g, 'diff'))] }; })] };
   const sheets = CATEGORIES.map(c => ({ name: c.slice(0, 31), headerRow: 2, widths: [42, 18, 10, 10, 12, 12, 12, 14, 20, 22],
     rows: [{ cells: [meta[0]], style: STYLE.bold }, { cells: [c] , style: STYLE.bold }, { cells: head, style: STYLE.header },
-      ...rows.filter(r => r.cat === c).map(r => ({ cells: [r.name, r.sku, r.unit, r.zunit, r.zoho, r.counted, r.diff, r.zoho_now, r.by, r.zoho_id] }))],
+      ...rows.filter(r => r.cat === c).map(r => ({ cells: [r.note ? `${r.name} (${r.note})` : r.name, r.sku, r.unit, r.zunit, r.zoho, r.counted, r.diff, r.zoho_now, r.by, r.zoho_id || (r.zstatus === 'new_in_count' ? `NOT IN ZOHO · added by ${r.added_by || '?'}` : '')] }))],
     print: { orientation: 'landscape', fitToWidth: 1, fitToHeight: 0, repeatRows: '$1:$3' } }));
   return buildXlsx([summary, ...sheets], { title: `Prime Inventory ${rep.campaign.name}`, creator: 'Prime Inventory 9' });
 }
@@ -410,7 +424,7 @@ function printReport(rep) {
   const rows = rep.rows.map(r => ({ ...r, cat: category(r) }));
   const w = window.open('', '_blank');
   const sec = CATEGORIES.filter(c => c !== 'EXCLUDED ITEMS' || true).map(c => { const g = rows.filter(r => r.cat === c); if (!g.length) return '';
-    return `<h2>${c} (${g.length})</h2><table><tr><th>Product</th><th>SKU</th><th>Unit</th><th>Zoho</th><th>Counted</th><th>Diff</th><th>By</th></tr>${g.map(r => `<tr><td>${h(r.name)}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td>${r.zoho ?? ''}</td><td>${r.counted ?? ''}</td><td>${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>`).join('')}</table>`; }).join('');
+    return `<h2>${c} (${g.length})</h2>${c === NEWCAT ? '<p>Found in the warehouse but not in Zoho. Please create them in Zoho; their counted quantity is listed below.</p>' : ''}<table><tr><th>Product</th><th>SKU</th><th>Unit</th><th>Zoho</th><th>Counted</th><th>Diff</th><th>By</th></tr>${g.map(r => `<tr><td>${h(r.name)}${r.note ? ` (${h(r.note)})` : ''}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td>${r.zoho ?? ''}</td><td>${r.counted ?? ''}</td><td>${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>`).join('')}</table>`; }).join('');
   w.document.write(`<!doctype html><title>Inventory report</title><style>@page{size:letter landscape;margin:.4in}body{font:10px Arial}h1{font-size:15px}h2{font-size:12px;margin:12px 0 4px;page-break-after:avoid}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:2px 4px}th{background:#eee}</style>
     <h1>Prime Hookah Inc. · Irvington, NJ — Physical Inventory Report · ${h(rep.campaign.name)} (${rep.campaign.mode === 'official' ? 'OFFICIAL' : 'TRAINING'})</h1>
     <div>Zoho cut: ${h(rep.campaign.cut_synced_at)} · Generated: ${h(rep.generated_at)}</div>${sec}`);
@@ -474,6 +488,23 @@ document.addEventListener('click', async ev => {
     case 'fullsync': sync({ full: true }); return;
     case 'back': S.open = null; S.confirm = null; S.saved = null; render(); return;
     case 'clearq': S.q = ''; render(); $('#q')?.focus(); return;
+    case 'newitem': S.newItem = { name: S.q.toUpperCase(), unit: 'MC', note: '' }; render(); $('#nname')?.focus(); return;
+    case 'cancelnew': S.newItem = null; render(); return;
+    case 'oknew': {
+      const name = $('#nname').value.trim(), unit = $('#nunit').value, note = $('#nnote').value.trim();
+      S.newItem = { name, unit, note };
+      if (name.length < 3) { S.err = 'Escribe el nombre del producto (marca, producto, sabor).'; render(); return; }
+      if (!navigator.onLine) { S.err = 'Para crear un producto nuevo necesitas internet.'; render(); return; }
+      try {
+        S.err = null; const r = await rpc('new_item', { name, unit, note });
+        const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items);
+        S.newItem = null; S.q = ''; S.open = r.ref; S.saved = null; S.confirm = null; S.msg = 'Producto nuevo creado. Ahora cuéntalo.';
+      } catch (e) {
+        S.err = /YA_EXISTE/.test(e.message) ? 'Ya existe un producto con ese nombre. Búscalo en la lista.'
+          : /NOMBRE/.test(e.message) ? 'Escribe el nombre del producto.' : /SIN_CAMPANA/.test(e.message) ? 'No hay campaña abierta.'
+          : `No se pudo crear: ${e.message}`;
+      }
+      render(); return; }
     case 'plus': case 'minus': { const el = $('#qty'); const v = Math.max(0, (Number(el.value) || 0) + (d.act === 'plus' ? 1 : -1)); el.value = v || ''; return; }
     case 'cancel': S.confirm = null; render(); return;
     case 'add': { S.saved = null; const q = Number($('#qty').value); if (!Number.isInteger(q) || q <= 0) { S.err = 'Escribe una cantidad entera mayor que 0'; render(); return; }
