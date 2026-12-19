@@ -117,25 +117,63 @@ async function write(op, p = {}) {
   return j;
 }
 // Shrink the photo on the phone before sending (max 1600 px, JPEG) so it uploads fast and uses little space.
-async function shrink(file) {
-  const img = await createImageBitmap(file);
-  const k = Math.min(1, 1600 / Math.max(img.width, img.height));
-  const c = document.createElement('canvas'); c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
-  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  return await new Promise(res => c.toBlob(res, 'image/jpeg', 0.8));
-}
-async function uploadPhoto(d, file, tipo) {
-  const blob = await shrink(file);
-  const path = `${d.kind}/${d.doc_id}/${Date.now()}.jpg`;
-  const r = await fetch(`${CONFIG.url}/storage/v1/object/audit-evidence/${path}`, { method:'POST',
-    headers:{ apikey:CONFIG.key, Authorization:`Bearer ${await tok()}`, 'Content-Type':'image/jpeg', 'x-upsert':'false' }, body:blob });
-  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error('No se pudo subir la foto: ' + (j.message || r.status)); }
-  return write('evidencia', { kind:d.kind, doc_id:d.doc_id, path, tipo });
-}
 async function photoUrl(path) {
   const r = await fetch(`${CONFIG.url}/storage/v1/object/sign/audit-evidence/${path}`, { method:'POST', headers:H(await tok()), body:JSON.stringify({ expiresIn:3600 }) });
   const j = await r.json().catch(() => ({}));
   return j.signedURL ? `${CONFIG.url}/storage/v1${j.signedURL}` : '';
+}
+// ---- Escáner de papel (todo en el teléfono, gratis) ----
+function grayOf(c) { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, g = new Uint8Array(c.width*c.height);
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (d[i]*299 + d[i+1]*587 + d[i+2]*114) / 1000; return g; }
+function otsu(g) { const h = new Array(256).fill(0); g.forEach(v => h[v]++); let sum = 0; for (let i = 0; i < 256; i++) sum += i*h[i];
+  let sb = 0, wb = 0, best = 0, t = 128; for (let i = 0; i < 256; i++) { wb += h[i]; if (!wb) continue; const wf = g.length - wb; if (!wf) break;
+    sb += i*h[i]; const mb = sb/wb, mf = (sum-sb)/wf, v = wb*wf*(mb-mf)*(mb-mf); if (v > best) { best = v; t = i; } } return t; }
+function analyze(bmp) {
+  // Busca el papel (zona clara) y cuánto está torcido. Trabaja en una copia pequeña.
+  const k = Math.min(1, 500 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+  c.width = Math.round(bmp.width*k); c.height = Math.round(bmp.height*k); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  const W = c.width, Hh = c.height, g = grayOf(c), t = otsu(g);
+  const rowOk = y => { let n = 0; for (let x = 0; x < W; x++) if (g[y*W+x] > t) n++; return n > W*0.45; };
+  const colOk = x => { let n = 0; for (let y = 0; y < Hh; y++) if (g[y*W+x] > t) n++; return n > Hh*0.45; };
+  let y0 = 0, y1 = Hh-1, x0 = 0, x1 = W-1;
+  while (y0 < Hh-1 && !rowOk(y0)) y0++; while (y1 > y0 && !rowOk(y1)) y1--;
+  while (x0 < W-1 && !colOk(x0)) x0++; while (x1 > x0 && !colOk(x1)) x1--;
+  if ((x1-x0)*(y1-y0) < W*Hh*0.3) { x0 = 0; y0 = 0; x1 = W-1; y1 = Hh-1; }
+  // Ángulo: el que deja las líneas de texto más "rectas" (proyección horizontal más marcada).
+  const pts = []; const dk = t*0.75;
+  for (let y = y0+3; y < y1-3; y++) for (let x = x0+3; x < x1-3; x++) if (g[y*W+x] < dk) pts.push(x, y);
+  let ang = 0, bestS = -1;
+  if (pts.length > 200) for (let a = -6; a <= 6.001; a += 0.5) {
+    const tn = Math.tan(a*Math.PI/180), bins = new Float64Array(Hh*2+W);
+    for (let i = 0; i < pts.length; i += 2) bins[Math.round(pts[i+1] - pts[i]*tn + W)]++;
+    let sq = 0; for (const b of bins) sq += b*b; if (sq > bestS) { bestS = sq; ang = a; } }
+  return { x0:x0/k, y0:y0/k, w:(x1-x0+1)/k, h:(y1-y0+1)/k, ang };
+}
+function renderScan(bmp, a, rot, clean) {
+  const k = Math.min(1, 2000 / Math.max(a.w, a.h)), turn = ((rot % 4) + 4) % 4, side = turn % 2 === 1;
+  const c = document.createElement('canvas'); c.width = Math.round((side ? a.h : a.w)*k); c.height = Math.round((side ? a.w : a.h)*k);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.translate(c.width/2, c.height/2); x.rotate(turn*Math.PI/2 - a.ang*Math.PI/180); x.scale(k, k);
+  x.drawImage(bmp, -(a.x0 + a.w/2), -(a.y0 + a.h/2)); x.setTransform(1, 0, 0, 1, 0, 0);
+  if (!clean) return c;
+  // Blanco y negro de alto contraste: quita sombras dividiendo por el fondo y oscurece la tinta.
+  const s = document.createElement('canvas'); s.width = Math.max(1, Math.round(c.width/24)); s.height = Math.max(1, Math.round(c.height/24));
+  const sx = s.getContext('2d'); sx.filter = 'blur(2px)'; sx.drawImage(c, 0, 0, s.width, s.height);
+  const b = document.createElement('canvas'); b.width = c.width; b.height = c.height; const bx = b.getContext('2d');
+  bx.imageSmoothingEnabled = true; bx.drawImage(s, 0, 0, c.width, c.height);
+  const im = x.getImageData(0, 0, c.width, c.height), d = im.data, bg = bx.getImageData(0, 0, c.width, c.height).data;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = (d[i]*299 + d[i+1]*587 + d[i+2]*114)/1000, w = Math.max(40, (bg[i]*299 + bg[i+1]*587 + bg[i+2]*114)/1000);
+    let n = Math.min(1, v / w); n = n > 0.88 ? 1 : Math.pow(Math.max(0, (n - 0.25) / 0.63), 1.6);
+    d[i] = d[i+1] = d[i+2] = Math.round(n*255); }
+  x.putImageData(im, 0, 0); return c;
+}
+async function uploadBlob(d, blob, tipo) {
+  const path = `${d.kind}/${d.doc_id}/${Date.now()}.jpg`;
+  const r = await fetch(`${CONFIG.url}/storage/v1/object/audit-evidence/${path}`, { method:'POST',
+    headers:{ apikey:CONFIG.key, Authorization:`Bearer ${await tok()}`, 'Content-Type':'image/jpeg', 'x-upsert':'false' }, body:blob });
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error('No se pudo subir: ' + (j.message || r.status)); }
+  return write('evidencia', { kind:d.kind, doc_id:d.doc_id, path, tipo });
 }
 const TIPOS = {
   no_cuadra_con_despacho: 'Factura no cuadra con lo que salió',
@@ -325,11 +363,14 @@ function documento() {
             ${caso ? `<div class="m" style="margin-top:6px">📁 Caso #${caso.id}: <b>${CASO[caso.estado]}</b> <button class="link" id="vc">ver casos</button></div>` : `<button class="go" id="oc" style="width:100%;margin-top:8px;background:var(--red)">📁 Abrir caso para el jefe</button>`}` : ''}
           <div class="btns3"><button data-e="completo">✅ Completo</button><button data-e="falto">⚠️ Faltó</button><button data-e="cambio">🔄 ${bill ? 'Otro' : 'Cambio'}</button></div>
           <div id="dl"></div><div id="dst" class="m"></div></div>` : ''}
-        <div class="card"><div class="t">Papel firmado ${ev.length ? `(${ev.length} foto${ev.length>1?'s':''})` : ''}</div>
-          <div class="m">${ev.length ? 'Toca una foto para verla grande.' : 'Todavía no hay foto. Toma una foto del papel firmado por el cliente.'}</div>
-          <label class="cam">📷 ${bill ? 'Tomar foto de lo que llegó' : 'Tomar foto del papel firmado'}<input id="cam" type="file" accept="image/*" capture="environment"></label>
+        <div class="card"><div class="t">Papel ${bill ? 'de lo que llegó' : 'firmado'} ${ev.length ? `(${ev.length} página${ev.length>1?'s':''})` : ''}</div>
+          <div class="m">${ev.length ? 'Toca una página para verla grande. Si el papel tiene más hojas, escanea la siguiente.' : 'Todavía no hay papel. Pon la hoja sobre una mesa oscura y escanéala.'}</div>
+          <label class="cam">📄 ${ev.length ? `Escanear página ${ev.length+1}` : 'Escanear papel'}<input id="cam" type="file" accept="image/*" capture="environment"></label>
+          <div id="scanv" hidden><img id="scimg" alt="Vista previa" style="width:100%;border:1px solid var(--line);border-radius:8px;background:#fff">
+            <div class="btns3"><button id="scok" style="background:var(--grn);color:#fff">✅ Guardar</button><button id="scrot">↻ Girar</button><button id="scmode">🎨 Original</button></div>
+            <button class="link" id="scno">Repetir foto</button></div>
           <div id="camst" class="m"></div>
-          <div class="fotos">${ev.map(v => `<a target="_blank" rel="noopener" data-foto="${esc(v.path)}"><img alt="Foto"><span>${when(v.created_at)}</span></a>`).join('')}</div></div>
+          <div class="fotos">${ev.map((v,i) => `<a target="_blank" rel="noopener" data-foto="${esc(v.path)}"><img alt="Página ${i+1}"><span>Pág. ${i+1} · ${when(v.created_at)}</span></a>`).join('')}</div></div>
         <table><tr><th>Producto</th><th>Cantidad</th><th>Efecto en Zoho</th></tr>${x.lineas.map(l => `<tr><td>${esc(l.name)}${part(l.qty)}</td><td class="n">${l.qty}</td><td class="n">${fmt(l.effect)}</td></tr>`).join('')}</table>
         <p class="help" style="margin-top:14px">Historial en Zoho (quién la cambió y cuándo)</p>
         ${(x.historia||[]).length ? `<table><tr><th>Fecha</th><th>Quién</th><th>Qué pasó</th></tr>${x.historia.map(h => `<tr><td>${esc(h.fecha)} ${esc(h.hora||'')}</td><td>${esc(h.quien)}</td><td>${esc(h.texto)}</td></tr>`).join('')}</table>` : '<p class="help">Todavía no lo tenemos. Se carga solo en la próxima media hora.</p>'}
@@ -404,11 +445,27 @@ function documento() {
         try { await write('caso_abrir', { kind:d.kind, doc_id:d.doc_id }); await go(); } catch (e) { $('#oc').disabled = false; $('#dst').innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
       if ($('#vc')) $('#vc').onclick = () => goTab('casos');
       document.querySelectorAll('.fotos a').forEach(async a => { const u = await photoUrl(a.dataset.foto); if (u) { a.href = u; a.querySelector('img').src = u; } });
+      let sc = null;
+      const pinta = () => { const c = renderScan(sc.bmp, sc.a, sc.rot, sc.clean); sc.c = c; $('#scimg').src = c.toDataURL('image/jpeg', 0.7);
+        $('#scmode').textContent = sc.clean ? '🎨 Original' : '📄 Escaneado'; };
       $('#cam').onchange = async ev2 => {
         const f = ev2.target.files?.[0]; if (!f) return;
-        $('#camst').textContent = 'Subiendo foto…';
-        try { await uploadPhoto(d, f, 'firmado'); $('#camst').textContent = 'Foto guardada ✓'; await go(); }
-        catch (e) { $('#camst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+        $('#camst').textContent = 'Arreglando la foto…';
+        try {
+          const bmp = await createImageBitmap(f);
+          sc = { bmp, a:analyze(bmp), rot:0, clean:true }; pinta();
+          $('#scanv').hidden = false; $('#camst').textContent = 'Revisa que se lea bien. Si está de lado, toca Girar.';
+        } catch (e) { $('#camst').innerHTML = `<span class="err">No se pudo leer la foto: ${esc(e.message)}</span>`; }
+        ev2.target.value = '';
+      };
+      $('#scrot').onclick = () => { sc.rot++; pinta(); };
+      $('#scmode').onclick = () => { sc.clean = !sc.clean; pinta(); };
+      $('#scno').onclick = () => { sc = null; $('#scanv').hidden = true; $('#camst').textContent = ''; $('#cam').click(); };
+      $('#scok').onclick = async () => {
+        $('#scok').disabled = true; $('#camst').textContent = 'Guardando página…';
+        try { const blob = await new Promise(r => sc.c.toBlob(r, 'image/jpeg', 0.85)); await uploadBlob(d, blob, sc.clean ? 'escaneo' : 'firmado');
+          $('#camst').textContent = 'Página guardada ✓'; await go(); }
+        catch (e) { $('#scok').disabled = false; $('#camst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
       };
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
