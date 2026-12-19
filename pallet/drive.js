@@ -1,0 +1,67 @@
+// Conexión con el script de Google (Apps Script) que guarda archivos en la carpeta "pallets" de Drive.
+// Lo usan la página Pallet y Prime Audit (mismo sitio → la conexión se guarda una vez por teléfono).
+const CFG = 'pallet.cfg';
+
+export function getCfg() { try { const c = JSON.parse(localStorage.getItem(CFG)); return c?.u && c?.k ? c : null; } catch { return null; } }
+export function setCfg(c) { localStorage.setItem(CFG, JSON.stringify({ u: c.u, k: c.k })); }
+export function clearCfg() { localStorage.removeItem(CFG); }
+export const linkFor = c => `${location.origin}${location.pathname.replace(/\/(audit|pallet)\/.*$/, '/')}pallet/#c=${btoa(JSON.stringify({ u: c.u, k: c.k })).replace(/=+$/, '')}`;
+export function readLinkHash() {
+  const m = location.hash.match(/[#&]c=([A-Za-z0-9+/_-]+)/); if (!m) return null;
+  try { const c = JSON.parse(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))); return c.u && c.k ? c : null; } catch { return null; }
+}
+export const validUrl = u => /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/.test(String(u || '').trim());
+
+const MSG = {
+  CLAVE: 'La clave no es correcta. Vuelve a abrir el enlace de conexión.',
+  NUMERO: 'Ese número no sirve. Escribe solo el número, por ejemplo 18846.',
+  SESION: 'SESION', TIPO: 'Ese tipo de archivo no se puede subir.', TAMANO: 'El archivo es demasiado grande.',
+};
+export async function call(body, cfg = getCfg(), timeout = 120000) {
+  if (!cfg) throw new Error('SIN_CONEXION');
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), timeout);
+  try {
+    // Sin cabeceras extra: así Google no pide permiso CORS y la respuesta llega bien.
+    const r = await fetch(cfg.u, { method: 'POST', body: JSON.stringify({ ...body, key: cfg.k }), signal: ctl.signal, redirect: 'follow' });
+    const j = await r.json().catch(() => null);
+    if (!j) throw new Error(r.ok ? 'Respuesta rara de Google.' : `Google respondió ${r.status}`);
+    if (!j.ok) throw new Error(MSG[j.error] || j.error || 'Error');
+    return j;
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('Google tardó demasiado. Se reintenta.');
+    if (e instanceof TypeError) throw new Error('Sin internet o Google no responde.');
+    throw e;
+  } finally { clearTimeout(t); }
+}
+
+const b64 = blob => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => bad(r.error); r.readAsDataURL(blob); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Sube un archivo por pedazos de 4 MB. Si se corta el internet, pregunta a Google cuánto llegó y sigue desde ahí.
+// st = { id, next } se puede guardar para seguir después (onState). onProgress(bytesSubidos, total).
+export async function upload(blob, meta, { st = null, onState = () => {}, onProgress = () => {}, cfg = getCfg() } = {}) {
+  const total = blob.size, mime = meta.mime || blob.type || 'application/octet-stream';
+  let s = st?.id ? { ...st } : null, fails = 0;
+  const begin = async () => { const j = await call({ a: 'start', doc: meta.doc, alt: meta.alt || [], sub: meta.sub, name: meta.name, mime, size: total }, cfg); s = { id: j.id, next: 0, chunk: j.chunk, url: j.url, folder: j.folder }; onState(s); };
+  for (;;) {
+    try {
+      if (!s) await begin();
+      if (s.resync) { const j = await call({ a: 'offset', id: s.id }, cfg); if (j.done) return { ...s, fileId: j.fileId }; s = { ...s, next: j.next, resync: false }; onState(s); }
+      const size = s.chunk || 4 * 1024 * 1024, end = Math.min(total, s.next + size);
+      onProgress(s.next, total);
+      const j = await call({ a: 'chunk', id: s.id, start: s.next, data: await b64(blob.slice(s.next, end)) }, cfg, 180000);
+      fails = 0;
+      if (j.done) { onProgress(total, total); return { ...s, fileId: j.fileId }; }
+      s = { ...s, next: j.next }; onState(s);
+    } catch (e) {
+      if (e.message === 'SESION') { s = null; onState(null); continue; }
+      if (/clave|no sirve|tipo de archivo|demasiado grande|SIN_CONEXION/i.test(e.message)) throw e;
+      if (++fails > 6) throw e;
+      if (s) s = { ...s, resync: true };
+      await sleep(Math.min(30000, 2000 * fails));
+    }
+  }
+}
+
+// Video de pallets de varias órdenes de una vez: [{id:'INV-18846', alt:['SO-08927']}] → {...}
+export const status = (docs, cfg = getCfg()) => call({ a: 'status', docs }, cfg, 60000).then(j => j.docs || {});
