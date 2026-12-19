@@ -37,3 +37,5 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 @media (min-width:960px){.split .detail{top:120px}}
 .linkbtn{display:block;margin:12px auto 0;border:0;background:none;color:#0b6e70;text-decoration:underline;font:inherit;cursor:pointer;padding:8px}
 .steps{padding-left:20px;margin:8px 0}.steps li{margin:4px 0}textarea{resize:vertical}
+.devbtn{background:#2b3d55;color:#fff;border:0;border-radius:8px;padding:3px 8px;font:inherit;font-size:13px;cursor:pointer}
+.devbox{background:#fff;color:#142438;border-radius:10px;padding:10px;margin-top:8px;max-width:420px}

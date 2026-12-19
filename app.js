@@ -69,6 +69,7 @@ async function sync({ full = false } = {}) {
 }
 function renderHeader() {
   const el = document.querySelector('header');
+  if (S.chdev) return;
   if (el && session() && S.me) el.outerHTML = header(); else render();
 }
 
@@ -94,7 +95,8 @@ function header() {
   return `<header><div class="row"><b>Prime Inventory 9</b>
     ${c ? `<span class="badge ${c.mode === 'official' ? 'official' : 'train'}">${c.mode === 'official' ? 'OFICIAL' : 'ENTRENAMIENTO'}</span>` : ''}
     <span class="sync ${st[0]}" data-act="sync">${navigator.onLine ? '' : 'Sin red · '}${h(st[1])}</span></div>
-    <div class="muted" style="color:#cfd8e3">${h(S.me?.name)} · ${h(S.device)} · ${c ? h(c.name) : 'Sin campaña abierta'}</div></header>`;
+    <div class="muted" style="color:#cfd8e3">${h(S.me?.name)} · <button class="devbtn" data-act="chdev" title="Cambiar equipo">📱 ${h(S.device)} ✎</button> · ${c ? h(c.name) : 'Sin campaña abierta'}</div>
+    ${S.chdev ? `<div class="devbox">${devSelect(S.device)}<div class="grid2" style="margin-top:6px"><button class="b go" data-act="savedev">Guardar</button><button class="b alt" data-act="nodev">Cancelar</button></div></div>` : ''}</header>`;
 }
 function nav() {
   const tabs = [['count', 'Contar']];
@@ -256,8 +258,13 @@ function viewAdmin() {
     <button class="b danger" style="margin-top:8px" data-act="logout" ${pending().length ? 'disabled' : ''}>Cerrar sesión</button></div>`;
 }
 
+const isPhone = () => /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+function devSelect(cur) {
+  const v = cur ?? S.device ?? (isPhone() ? '' : 'LAP');
+  return `<label>¿Qué equipo es este?</label><select id="dev">${v ? '' : '<option value="" selected>Elige: S25, S23…</option>'}${['LAP', 'S25', 'S23', 'OTRO'].map(d => `<option ${d === v ? 'selected' : ''}>${d}</option>`).join('')}</select>`;
+}
 function viewLogin() {
-  const devSel = `<label>Nombre de este equipo</label><select id="dev"><option>LAP</option><option>S25</option><option>S23</option><option>OTRO</option></select>`;
+  const devSel = devSelect();
   let body;
   if (session()?.recovery) body = `<div class="card"><b>Elige tu contraseña nueva</b>
     <p class="muted">Mínimo 8 caracteres. Guárdala tú; no la compartas.</p>
@@ -360,6 +367,7 @@ document.addEventListener('click', async ev => {
       try {
         const em = $('#email').value.trim(), pw = $('#pw').value;
         if (!em || !pw) { S.err = !em ? 'Escribe tu correo.' : 'Escribe tu contraseña.'; render(); return; }
+        if (!$('#dev').value) { S.err = 'Elige qué equipo es este (S25, S23…).'; render(); return; }
         S.err = null; await signIn(em, pw);
         S.device = $('#dev').value; await kvSet('device', S.device);
         const me = await rpc('me'); S.me = { user: me.user, name: me.name, role: me.role }; await kvSet('me', S.me);
@@ -375,12 +383,16 @@ document.addEventListener('click', async ev => {
     case 'setpw': { const a = $('#pw1').value, b = $('#pw2').value;
       if (a.length < 8) { S.err = 'La contraseña debe tener al menos 8 caracteres'; render(); return; }
       if (a !== b) { S.err = 'Las dos contraseñas no coinciden'; render(); return; }
+      if (!$('#dev').value) { S.err = 'Elige qué equipo es este (S25, S23…).'; render(); return; }
       try {
         await setPassword(a); S.recover = false; S.device = $('#dev').value; await kvSet('device', S.device);
         const me = await rpc('me'); S.me = { user: me.user, name: me.name, role: me.role }; await kvSet('me', S.me);
         S.tab = 'count'; S.err = null; S.msg = 'Contraseña guardada.'; await askPersistent(); await sync({ full: true });
       } catch (e) { S.err = /ACCESO/.test(e.message) ? 'Esta cuenta no tiene acceso a Prime Inventory 9.' : e.message; render(); }
       return; }
+    case 'chdev': S.chdev = !S.chdev; render(); return;
+    case 'nodev': S.chdev = false; render(); return;
+    case 'savedev': { const v = $('#dev').value; if (v) { S.device = v; await kvSet('device', v); S.msg = `Este equipo ahora es ${v}. Los conteos nuevos saldrán como ${v}.`; } S.chdev = false; render(); return; }
     case 'logout': if (pending().length) return; signOut(); S.me = null; await kvSet('me', null); render(); return;
     case 'sync': sync(); return;
     case 'fullsync': sync({ full: true }); return;
