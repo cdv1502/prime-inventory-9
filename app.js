@@ -12,7 +12,7 @@ const uuid = () => crypto.randomUUID();
 
 const S = {
   me: null, campaign: null, items: [], entries: [], device: null,
-  tab: 'count', q: '', filter: 'todo', open: null, confirm: null, msg: null, err: null,
+  tab: 'count', q: '', filter: 'pend', saved: null, focusQty: false, open: null, confirm: null, msg: null, err: null,
   sel: new Set(), afilter: 'sin', report: null, rcat: 'SHORTAGE', members: [], syncing: false, lastSync: null,
 };
 
@@ -106,23 +106,44 @@ const notes = () => (S.err ? `<div class="err">${h(S.err)}</div>` : '') + (S.msg
 
 function countable() { return S.items.filter(i => i.kind === 'eligible' && (S.me.role === 'owner' ? true : true)); }
 
-function viewCount() {
-  if (!S.campaign) return `<div class="card">No hay campaña abierta. ${S.me?.role === 'owner' ? 'Ábrela en la pestaña Central.' : 'Espera a que el titular la abra.'}</div>`;
-  if (S.open) return viewItem();
+const wide = () => matchMedia('(min-width: 960px)').matches;
+function visibleList() {
   const ents = campaignEntries();
   let list = countable().filter(i => matches(i, S.q));
   const tot = new Map(list.map(i => [i.ref, totalFor(ents, i.ref)]));
   if (S.filter === 'pend') list = list.filter(i => tot.get(i.ref) === null);
   if (S.filter === 'hecho') list = list.filter(i => tot.get(i.ref) !== null);
   if (S.me.role === 'owner' && S.filter === 'mio') list = list.filter(i => i.to === S.me.user);
+  return { list, tot };
+}
+function nextUncounted() {
+  const ents = campaignEntries();
+  const { list } = visibleList();
+  const at = list.findIndex(i => i.ref === S.open);
+  const order = [...list.slice(at + 1), ...list.slice(0, Math.max(at, 0))];
+  return order.find(i => i.ref !== S.open && totalFor(ents, i.ref) === null);
+}
+function listPane() {
+  const ents = campaignEntries(), all = countable();
+  const done = all.filter(i => totalFor(ents, i.ref) !== null).length;
+  const pct = all.length ? Math.round(done * 100 / all.length) : 0;
+  const { list, tot } = visibleList();
   const shown = list.slice(0, 200);
-  return `<input id="q" placeholder="Buscar: nombre, sabor, SKU…" value="${h(S.q)}" autocomplete="off">
-    <div class="chips">${[['todo', 'Todos'], ['pend', 'Sin contar'], ['hecho', 'Contados'], ...(S.me.role === 'owner' ? [['mio', 'Asignados a mí']] : [])]
+  return `<div class="prog"><div class="bar"><i style="width:${pct}%"></i></div><span><b>${done}</b> de ${all.length} contados</span></div>
+    <div class="search"><input id="q" type="search" placeholder="🔍 Buscar: nombre, sabor o SKU" value="${h(S.q)}" autocomplete="off">${S.q ? '<button class="clear" data-act="clearq" aria-label="Borrar búsqueda">✕</button>' : ''}</div>
+    <div class="chips">${[['pend', 'Sin contar'], ['hecho', 'Contados'], ['todo', 'Todos'], ...(S.me.role === 'owner' ? [['mio', 'Asignados a mí']] : [])]
       .map(([k, l]) => `<button data-filter="${k}" class="${S.filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <div class="muted">${list.length} productos${list.length > 200 ? ' (se muestran 200, afina la búsqueda)' : ''}</div>
-    <div class="list">${shown.map(i => { const t = tot.get(i.ref); return `<div class="item" data-open="${h(i.ref)}">
-      <div class="n"><div>${h(i.name)}</div><div class="muted">${h(i.sku || '')} · ${h(i.unit)}</div></div>
-      <div class="qty ${t === null ? 'none' : ''}">${t === null ? 'sin contar' : `${t} ${h(i.unit)}`}</div></div>`; }).join('')}</div>`;
+    <div class="muted">${list.length} productos${list.length > 200 ? ' (se muestran 200, escribe más para afinar)' : ''}</div>
+    <div class="list">${shown.length ? shown.map(i => { const t = tot.get(i.ref); return `<div class="item ${t === null ? '' : 'done'} ${S.open === i.ref ? 'sel' : ''}" data-open="${h(i.ref)}">
+      <div class="n"><div>${h(i.name)}</div><div class="muted">${h(i.sku || '')}</div></div>
+      <div class="qty ${t === null ? 'none' : ''}">${t === null ? 'sin contar' : `✓ ${t}`}<small>${h(i.unit)}</small></div></div>`; }).join('')
+      : `<div class="card muted">${S.filter === 'pend' && !S.q ? '🎉 No quedan productos sin contar.' : 'No hay productos con esa búsqueda en esta lista.'}</div>`}
+      ${S.filter !== 'todo' && S.q ? (() => { const n = countable().filter(i => matches(i, S.q)).length - list.length; return n > 0 ? `<button class="b alt" data-filter="todo">Ver también ${n} ${S.filter === 'pend' ? 'ya contados' : 'más'} con "${h(S.q)}"</button>` : ''; })() : ''}</div>`;
+}
+function viewCount() {
+  if (!S.campaign) return `<div class="card">No hay campaña abierta. ${S.me?.role === 'owner' ? 'Ábrela en la pestaña Central.' : 'Espera a que el titular la abra.'}</div>`;
+  if (wide()) return `<div class="split"><div class="pane">${listPane()}</div><div class="pane detail">${S.open ? viewItem() : `${notes()}<div class="card empty">← Elige un producto de la lista para contarlo.</div>`}</div></div>`;
+  return S.open ? viewItem() : listPane();
 }
 
 function viewItem() {
@@ -131,15 +152,17 @@ function viewItem() {
   const t = totalFor(campaignEntries(), i.ref);
   const cf = S.confirm;
   const stateOf = l => { const e = S.entries.find(x => x.id === l.id); return e?.state || 'ok'; };
-  return `<button class="b alt" data-act="back">← Volver</button>
-  <div class="card"><div style="font-size:19px;font-weight:700">${h(i.name)}</div><div class="muted">SKU ${h(i.sku || '—')}</div>
+  const nx = S.saved === i.ref ? nextUncounted() : null;
+  return `${wide() ? '' : '<button class="b alt" data-act="back">← Volver a la lista</button>'}
+  <div class="card"><div class="iname">${h(i.name)}</div><div class="muted">SKU ${h(i.sku || '—')}</div>
     <div class="unit">${h(i.unit)}</div><div>Total: <b>${t === null ? 'sin contar' : `${t} ${h(i.unit)}`}</b></div>
     ${S.me.role === 'owner' && i.stock !== undefined ? `<div class="muted">Zoho al corte: ${i.stock ?? '—'} ${h(i.zunit || '')}</div>` : ''}</div>
   ${notes()}
-  <div class="card"><label>Cantidad encontrada (${h(i.unit)})</label>
-    <input id="qty" type="number" inputmode="numeric" min="1" step="1" placeholder="0">
-    <div class="grid2" style="margin-top:8px"><button class="b go" data-act="add">Sumar</button><button class="b alt" data-act="zero">Cero verificado</button></div>
-    ${cf && (cf.op === 'count' || cf.op === 'zero') ? `<div class="confirm">${cf.op === 'zero' ? `¿Confirmas que buscaste y <b>no hay ninguno</b> de este producto?` : `¿Agregar <b>${cf.qty} ${h(i.unit)}</b>? El total pasará a <b>${(t ?? 0) + cf.qty} ${h(i.unit)}</b>.`}
+  ${S.saved === i.ref ? `<div class="okmsg big">✓ Guardado. ${nx ? `<button class="b go" data-open="${h(nx.ref)}">Siguiente sin contar →</button><div class="muted">${h(nx.name)}</div>` : 'No quedan más sin contar en esta lista.'}</div>` : ''}
+  <div class="card"><label for="qty"><b>¿Cuántos encontraste?</b> <span class="muted">en ${h(i.unit)}${t !== null ? ' · se suma al total' : ''}</span></label>
+    <div class="stepper"><button class="b alt" data-act="minus" aria-label="Menos">−</button><input id="qty" type="number" inputmode="numeric" min="1" step="1" placeholder="0" enterkeyhint="done"><button class="b alt" data-act="plus" aria-label="Más">+</button></div>
+    <div class="grid2" style="margin-top:8px"><button class="b go" data-act="add">Agregar</button><button class="b alt" data-act="zero">No hay ninguno (0)</button></div>
+    ${cf && (cf.op === 'count' || cf.op === 'zero') ? `<div class="confirm">${cf.op === 'zero' ? `¿Confirmas que buscaste y <b>no hay ninguno</b> de este producto?` : `¿Agregar <b>${cf.qty} ${h(i.unit)}</b>? El total pasará a <b>${(t ?? 0) + cf.qty} ${h(i.unit)}</b>.`}<div class="muted">Enter = Confirmar · Esc = Cancelar</div>
       <div class="grid2" style="margin-top:8px"><button class="b go" data-act="ok">Confirmar</button><button class="b alt" data-act="cancel">Cancelar</button></div></div>` : ''}
   </div>
   <div class="card"><b>Registros</b>${lines.length ? '' : '<div class="muted">Todavía no hay registros.</div>'}
@@ -248,9 +271,10 @@ function render() {
   const keep = {}; root.querySelectorAll('input[id],select[id],textarea[id]').forEach(el => { if (el.type !== 'checkbox' && el.type !== 'password') keep[el.id] = el.value; });
   if (!session() || !S.me) { root.innerHTML = viewLogin(); return; }
   const body = { count: viewCount, mine: viewMine, assign: viewAssign, progress: viewProgress, report: viewReport, admin: viewAdmin }[S.tab] || viewCount;
-  root.innerHTML = header() + nav() + `<main>${S.tab === 'count' && !S.open ? notes() : ''}${body()}</main>`;
+  root.innerHTML = `<div class="top">${header()}${nav()}</div>` + `<main class="${S.tab === 'count' && wide() ? 'wide' : ''}">${S.tab === 'count' && !S.open && !wide() ? notes() : ''}${body()}</main>`;
   for (const [id, v] of Object.entries(keep)) { const el = document.getElementById(id); if (el && id !== 'q' && el.value !== v && v !== '') el.value = v; }
-  if (focus && $('#' + focus)) { const el = $('#' + focus); el.focus(); try { el.setSelectionRange(pos, pos); } catch {} }
+  if (S.focusQty && $('#qty')) { S.focusQty = false; $('#qty').focus(); }
+  else if (focus && $('#' + focus)) { const el = $('#' + focus); el.focus(); try { el.setSelectionRange(pos, pos); } catch {} }
 }
 
 // ---------- Acciones ----------
@@ -308,7 +332,7 @@ document.addEventListener('click', async ev => {
   if (d.filter) { S.filter = d.filter; render(); return; }
   if (d.af) { S.afilter = d.af; render(); return; }
   if (d.rc) { S.rcat = d.rc; render(); return; }
-  if (d.open) { S.open = d.open; S.confirm = null; S.err = null; render(); scrollTo(0, 0); return; }
+  if (d.open) { S.open = d.open; S.confirm = null; S.err = null; S.msg = null; S.saved = null; S.focusQty = true; render(); if (!wide()) scrollTo(0, 0); return; }
   if (d.fix) { S.confirm = { op: 'correct', target: d.fix }; render(); return; }
   if (d.void) { S.confirm = { op: 'void', target: d.void }; render(); return; }
   const item = S.items.find(i => i.ref === S.open);
@@ -325,13 +349,16 @@ document.addEventListener('click', async ev => {
     case 'logout': if (pending().length) return; signOut(); S.me = null; await kvSet('me', null); render(); return;
     case 'sync': sync(); return;
     case 'fullsync': sync({ full: true }); return;
-    case 'back': S.open = null; S.confirm = null; render(); return;
+    case 'back': S.open = null; S.confirm = null; S.saved = null; render(); return;
+    case 'clearq': S.q = ''; render(); $('#q')?.focus(); return;
+    case 'plus': case 'minus': { const el = $('#qty'); const v = Math.max(0, (Number(el.value) || 0) + (d.act === 'plus' ? 1 : -1)); el.value = v || ''; return; }
     case 'cancel': S.confirm = null; render(); return;
-    case 'add': { const q = Number($('#qty').value); if (!Number.isInteger(q) || q <= 0) { S.err = 'Escribe una cantidad entera mayor que 0'; render(); return; }
+    case 'add': { S.saved = null; const q = Number($('#qty').value); if (!Number.isInteger(q) || q <= 0) { S.err = 'Escribe una cantidad entera mayor que 0'; render(); return; }
       S.confirm = { op: 'count', qty: q }; S.err = null; render(); return; }
-    case 'zero': S.confirm = { op: 'zero', qty: 0 }; render(); return;
+    case 'zero': S.saved = null; S.confirm = { op: 'zero', qty: 0 }; render(); return;
     case 'ok': { const c = S.confirm; S.confirm = null; if ($('#qty')) $('#qty').value = '';
-      await record({ ref: item.ref, op: c.op, qty: c.qty, unit: item.unit }); return; }
+      if (await record({ ref: item.ref, op: c.op, qty: c.qty, unit: item.unit })) { S.saved = item.ref; render(); }
+      return; }
     case 'okfix': { const c = S.confirm; const reason = $('#creason').value.trim();
       const qty = c.op === 'correct' ? Number($('#cqty').value) : null;
       if (await record({ ref: item.ref, op: c.op, qty, target: c.target, reason })) { S.confirm = null; render(); }
@@ -366,6 +393,19 @@ document.addEventListener('click', async ev => {
   }
 });
 
+document.addEventListener('keydown', ev => {
+  if (S.tab !== 'count' || !S.me) return;
+  const tag = ev.target.tagName, click = sel => { const b = $(sel); if (b) { ev.preventDefault(); b.click(); } };
+  if (ev.key === 'Enter') {
+    if (ev.target.id === 'q') { const first = document.querySelector('.list [data-open]'); if (first) { ev.preventDefault(); first.click(); } return; }
+    if (S.confirm && ['count', 'zero'].includes(S.confirm.op)) return click('[data-act=ok]');
+    if (ev.target.id === 'qty') return click('[data-act=add]');
+  }
+  if (ev.key === 'Escape') { if (S.confirm) return click('[data-act=cancel]'); if (S.open) { S.open = null; S.saved = null; render(); } return; }
+  if (ev.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA') { ev.preventDefault(); $('#q')?.focus(); }
+});
+let wasWide = wide();
+window.addEventListener('resize', () => { if (wide() !== wasWide) { wasWide = wide(); render(); } });
 window.addEventListener('online', () => sync());
 window.addEventListener('offline', render);
 setInterval(() => { if (pending().length || Date.now() - Date.parse(S.lastSync || 0) > 60000) sync(); }, 15000);
