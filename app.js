@@ -216,12 +216,19 @@ function viewProgress() {
   const ents = campaignEntries();
   const el = S.items.filter(i => i.kind === 'eligible');
   const done = el.filter(i => totalFor(ents, i.ref) !== null);
-  const per = S.members.map(m => { const a = el.filter(i => i.to === m.user); return { m, a: a.length, d: a.filter(i => totalFor(ents, i.ref) !== null).length }; });
+  const live = ents.filter(e => e.op === 'count' || e.op === 'zero');
+  const byWho = (ref, name) => live.some(e => e.ref === ref && e.by === name);
+  const per = S.members.map(m => { const a = el.filter(i => i.to === m.user);
+    const mine = a.filter(i => byWho(i.ref, m.name)).length;
+    const others = a.filter(i => !byWho(i.ref, m.name) && totalFor(ents, i.ref) !== null).length;
+    return { m, a: a.length, d: mine, o: others }; });
+  const nc = S.items.filter(i => i.kind !== 'eligible'), rev = nc.filter(i => i.kind === 'review').length, arr = nc.filter(i => i.kind === 'pending_arrival').length;
   const pct = el.length ? Math.round(done.length * 1000 / el.length) / 10 : 0;
   return `${notes()}<div class="stat"><div>Productos a contar<b>${el.length}</b></div><div>Contados<b>${done.length}</b></div><div>Sin contar<b>${el.length - done.length}</b></div><div>Avance<b>${pct}%</b></div>
-    <div>Sin asignar<b>${el.filter(i => !i.to).length}</b></div><div>No contables<b>${S.items.filter(i => i.kind !== 'eligible').length}</b></div></div>
-    <table style="margin-top:10px"><tr><th>Operador</th><th class="num">Asignados</th><th class="num">Contados</th><th class="num">Faltan</th></tr>
-    ${per.map(x => `<tr><td>${h(x.m.name)}</td><td class="num">${x.a}</td><td class="num">${x.d}</td><td class="num">${x.a - x.d}</td></tr>`).join('')}</table>`;
+    <div>Sin asignar<b>${el.filter(i => !i.to).length}</b></div><div>Fuera del conteo<b>${nc.length}</b><span class="muted">${rev} en revisión · ${arr} por llegar${nc.length - rev - arr ? ` · ${nc.length - rev - arr} otros` : ''}</span></div></div>
+    <table style="margin-top:10px"><tr><th>Operador</th><th class="num">Asignados</th><th class="num">Contados por él</th><th class="num">Contados por otro</th><th class="num">Faltan</th></tr>
+    ${per.map(x => `<tr><td>${h(x.m.name)}</td><td class="num">${x.a}</td><td class="num">${x.d}</td><td class="num">${x.o ? `<span class="st-local">${x.o}</span>` : 0}</td><td class="num">${x.a - x.d - x.o}</td></tr>`).join('')}</table>
+    ${per.some(x => x.o) ? '<p class="muted">"Contados por otro": productos asignados a esa persona que contó alguien más. Esos conteos se suman.</p>' : ''}`;
 }
 
 function viewReport() {
