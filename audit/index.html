@@ -69,6 +69,8 @@
   tr.chg .nob { background:#fef3f2; border-color:#fda29b; }
   .lbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; } .lbar input { flex:1; min-width:160px; }
   .cnt { font-size:14px; font-weight:600; }
+  details.mas { margin-top:12px; } details.mas > summary { cursor:pointer; font-size:15px; padding:12px; border:1px solid var(--line); border-radius:10px; background:#fff; list-style:none; }
+  details.mas > summary::before { content:'▸ '; } details.mas[open] > summary::before { content:'▾ '; }
   @media print { header, nav, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } }
   @media (max-width:640px) { th.hide, td.hide { display:none; } }
 </style>
@@ -374,12 +376,14 @@ function documento() {
             <button class="link" id="scno">Repetir foto</button></div>
           <div id="camst" class="m"></div>
           <div class="fotos">${ev.map((v,i) => `<a target="_blank" rel="noopener" data-foto="${esc(v.path)}"><img alt="Página ${i+1}"><span>Pág. ${i+1} · ${when(v.created_at)}</span></a>`).join('')}</div></div>
+        <details class="mas"><summary>Ver todos los productos (${x.lineas.length}), historial y cambios</summary>
         <table><tr><th>Producto</th><th>Cantidad</th><th>Efecto en Zoho</th></tr>${x.lineas.map(l => `<tr><td>${esc(l.name)}${part(l.qty)}</td><td class="n">${l.qty}</td><td class="n">${fmt(l.effect)}</td></tr>`).join('')}</table>
         <p class="help" style="margin-top:14px">Historial en Zoho (quién la cambió y cuándo)</p>
         ${(x.historia||[]).length ? `<table><tr><th>Fecha</th><th>Quién</th><th>Qué pasó</th></tr>${x.historia.map(h => `<tr><td>${esc(h.fecha)} ${esc(h.hora||'')}</td><td>${esc(h.quien)}</td><td>${esc(h.texto)}</td></tr>`).join('')}</table>` : '<p class="help">Todavía no lo tenemos. Se carga solo en la próxima media hora.</p>'}
         <p class="help" style="margin-top:14px">Cambios de cantidad que vimos</p>
         <table><tr><th>Visto</th><th>Producto</th><th>Cambio</th><th>Cantidad</th><th>Efecto</th></tr>${x.eventos.map(e => `<tr><td>${when(e.observed_at)}</td><td>${esc(e.name)}</td>
-        <td>${esc(e.change)} ${e.old_status?esc(e.old_status)+'→':''}${esc(e.new_status||'')}</td><td class="n">${e.old_qty??'–'} → ${e.new_qty??'–'}</td><td class="n">${fmt(e.delta)}</td></tr>`).join('')}</table>`;
+        <td>${esc(e.change)} ${e.old_status?esc(e.old_status)+'→':''}${esc(e.new_status||'')}</td><td class="n">${e.old_qty??'–'} → ${e.new_qty??'–'}</td><td class="n">${fmt(e.delta)}</td></tr>`).join('')}</table>
+        </details>`;
       document.querySelectorAll('[data-e]').forEach(bt => bt.onclick = async () => {
         const est = bt.dataset.e;
         document.querySelectorAll('[data-e]').forEach(z => z.classList.toggle('sel', z === bt));
@@ -390,7 +394,7 @@ function documento() {
         };
         if (est === 'completo') { $('#dl').innerHTML = ''; return save([]); }
         $('#dl').innerHTML = `<p class="help">${est==='falto' ? `Mira el papel. Toca ❌ en lo que no ${V}. Si ${V} menos, escribe el número.` : `Escribe cuánto ${V} y qué producto ${bill ? 'llegó en su lugar' : 'se mandó en su lugar'}.`} El número # es el mismo del papel.</p>
-          <div class="lbar"><input id="lq" type="search" placeholder="Buscar en la lista…"><button class="link" id="lsolo">Ver solo lo que cambié</button></div>
+          <div class="lbar"><input id="lq" type="search" placeholder="Buscar en la lista…"><button class="link" id="lsolo">Ver solo faltantes y cambios</button></div>
           <div class="cnt" id="lcnt"></div>
           <table><tr><th>#</th><th>Producto</th><th>${bill ? 'Bill' : 'Factura'}</th><th>${bill ? 'Llegó' : 'Salió'}</th></tr>${x.lineas.map((l,i) => `<tr data-row="${esc(l.item_id)}" data-txt="${esc((l.name||'').toLowerCase())}"><td class="pos">${l.pos ?? i+1}</td><td>${esc(l.name)}<div class="m ianota"></div>${est==='cambio'?`<div class="sub" data-sub="${esc(l.item_id)}" data-fact="${l.qty}">
             <input class="cp" type="search" placeholder="🔄 ${bill ? 'Llegó en su lugar' : 'Se mandó en su lugar'}… (busca)">
@@ -407,7 +411,8 @@ function documento() {
             tr.classList.toggle('chg', ch); if (ch) n++;
             tr.querySelector('.nob').textContent = Number(inp.value || 0) === 0 ? '↩️' : '❌';
             const q = ($('#lq').value || '').trim().toLowerCase();
-            tr.hidden = (solo && !ch) || (q && !q.split(/\s+/).every(w => tr.dataset.txt.includes(w)));
+            const dud = (tr.querySelector('.ianota')?.textContent || '').includes('❓');
+            tr.hidden = (solo && !ch && !dud) || (q && !q.split(/\s+/).every(w => tr.dataset.txt.includes(w)));
           });
           $('#lcnt').textContent = n ? `${n} producto${n>1?'s':''} no cuadra${n>1?'n':''} con ${bill ? 'el Bill' : 'la factura'}.` : 'Todavía no cambiaste nada.';
         };
@@ -417,7 +422,7 @@ function documento() {
           inp.value = Number(inp.value || 0) === 0 ? inp.dataset.fact : 0; marca();
         });
         $('#lq').oninput = marca;
-        $('#lsolo').onclick = () => { solo = !solo; $('#lsolo').textContent = solo ? 'Ver todo' : 'Ver solo lo que cambié'; marca(); };
+        $('#lsolo').onclick = () => { solo = !solo; $('#lsolo').textContent = solo ? 'Ver la lista completa' : 'Ver solo faltantes y cambios'; marca(); };
         document.querySelectorAll('.sub').forEach(box => {
           const inp = box.querySelector('.cp'), res = box.querySelector('.res'), pick = box.querySelector('.pick'), cq = box.querySelector('.cq');
           const sal = document.querySelector(`[data-s="${CSS.escape(box.dataset.sub)}"]`), fact = Number(box.dataset.fact);
@@ -459,7 +464,8 @@ function documento() {
             else { inp.value = l.salio; if (l.estado !== 'check') nt.textContent = `🤖 ${l.nota || (l.salio === 0 ? 'Sin check' : 'Cantidad cambiada')}`; }
           }
           inputsChanged();
-          $('#dst').innerHTML = `🤖 La IA leyó ${j.paginas} página${j.paginas>1?'s':''}. <b>Revisa lo amarillo</b> contra el papel y toca Guardar.${dudas ? ` Hay ${dudas} línea${dudas>1?'s':''} que no pudo leer.` : ''} <span class="m">(costó $${j.costo_usd})</span>`;
+          if (/solo/.test($('#lsolo').textContent)) $('#lsolo').click();
+          $('#dst').innerHTML = `🤖 La IA leyó ${j.paginas} página${j.paginas>1?'s':''}. Abajo quedan <b>solo los faltantes y cambios</b>. Revísalos contra el papel y toca Guardar.${dudas ? ` Hay ${dudas} línea${dudas>1?'s':''} que no pudo leer.` : ''} <span class="m">(costó $${j.costo_usd})</span>`;
           bt.textContent = '🤖 Leer otra vez'; bt.disabled = false;
         } catch (e) { bt.disabled = false; bt.textContent = '🤖 Leer el papel con IA'; $('#dst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
       };
