@@ -87,3 +87,21 @@ export async function newBackupKey() {
   if (!r.ok) throw new Error(j?.message || `Error ${r.status}`);
   return j;
 }
+
+// Fotos de productos nuevos (bucket privado pi9-fotos). Sube un JPG y devuelve su ruta.
+export async function uploadPhoto(blob) {
+  const path = `new/${crypto.randomUUID()}.jpg`;
+  const r = await fetch(`${CONFIG.url}/storage/v1/object/pi9-fotos/${path}`, {
+    method: 'POST', headers: { ...headers(await fresh()), 'Content-Type': 'image/jpeg' }, body: blob });
+  if (!r.ok) { const j = await r.json().catch(() => null); throw new Error(j?.message || `Foto: error ${r.status}`); }
+  return path;
+}
+// Enlaces temporales para ver las fotos (por defecto 7 días).
+export async function photoUrls(paths, expiresIn = 7 * 86400) {
+  if (!paths.length) return {};
+  const r = await fetch(`${CONFIG.url}/storage/v1/object/sign/pi9-fotos`, {
+    method: 'POST', headers: headers(await fresh()), body: JSON.stringify({ expiresIn, paths }) });
+  const j = await r.json().catch(() => []);
+  if (!r.ok || !Array.isArray(j)) return {};
+  return Object.fromEntries(j.filter(x => x.signedURL).map(x => [x.path, `${CONFIG.url}/storage/v1${x.signedURL}`]));
+}
