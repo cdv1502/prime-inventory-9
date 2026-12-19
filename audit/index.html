@@ -64,6 +64,7 @@
   .sub { margin-top:6px; } .sub .cp { width:100%; } .res { display:flex; flex-direction:column; gap:4px; margin-top:4px; max-height:220px; overflow:auto; }
   .opt { text-align:left; font:inherit; font-size:14px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; cursor:pointer; }
   .pick { margin-top:4px; font-size:14px; background:#eef2ff; border-radius:8px; padding:6px 8px; }
+  .dif { font-size:12px; font-weight:600; } .dif.mas { color:#027a48; } .dif.menos { color:#b42318; }
   tr.chg td { background:#fffaeb; } td.pos { color:var(--mut,#667085); font-size:13px; width:28px; }
   .nob { font:inherit; font-size:15px; border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 8px; margin-left:4px; cursor:pointer; min-width:40px; }
   tr.chg .nob { background:#fef3f2; border-color:#fda29b; }
@@ -434,7 +435,7 @@ function documento() {
             <input class="cp" type="search" placeholder="🔄 ${bill ? 'Llegó en su lugar' : 'Se mandó en su lugar'}… (busca)">
             <div class="res"></div>
             <div class="pick" hidden><span class="pn"></span> · cant. <input class="qn cq" type="number" inputmode="decimal" min="0" step="any"> <button class="link clr">quitar</button></div></div>`:''}</td><td class="n">${l.qty}${part(l.qty)}</td>
-          <td class="n" style="white-space:nowrap"><input class="qn" data-s="${esc(l.item_id)}" data-fact="${l.qty}" type="number" inputmode="decimal" min="0" step="any" value="${l.qty}"><button class="nob" data-no="${esc(l.item_id)}" title="No ${V}">❌</button></td></tr>`).join('')}</table>
+          <td class="n" style="white-space:nowrap"><input class="qn" data-s="${esc(l.item_id)}" data-fact="${l.qty}" type="number" inputmode="decimal" min="0" step="any" value="${l.qty}"><button class="nob" data-no="${esc(l.item_id)}" title="No ${V}">❌</button><div class="dif"></div></td></tr>`).join('')}</table>
           <button class="go" id="dsave" style="width:100%;margin-top:8px">Guardar</button>`;
         let solo = false;
         const marca = inputsChanged = () => {
@@ -444,6 +445,8 @@ function documento() {
             const ch = Number(inp.value || 0) !== Number(inp.dataset.fact) || !!box?.dataset.ci;
             tr.classList.toggle('chg', ch); if (ch) n++;
             tr.querySelector('.nob').textContent = Number(inp.value || 0) === 0 ? '↩️' : '❌';
+            const d = Math.round((Number(inp.value || 0) - Number(inp.dataset.fact)) * 100) / 100, df = tr.querySelector('.dif');
+            df.textContent = d > 0 ? `+${d} de más` : (d < 0 && Number(inp.value || 0) > 0 ? `${d} menos` : ''); df.className = 'dif ' + (d > 0 ? 'mas' : 'menos');
             const q = ($('#lq').value || '').trim().toLowerCase();
             const dud = (tr.querySelector('.ianota')?.textContent || '').includes('❓');
             tr.hidden = (solo && !ch && !dud) || (q && !q.split(/\s+/).every(w => tr.dataset.txt.includes(w)));
