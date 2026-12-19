@@ -65,3 +65,23 @@ export async function upload(blob, meta, { st = null, onState = () => {}, onProg
 
 // Video de pallets de varias órdenes de una vez: [{id:'INV-18846', alt:['SO-08927']}] → {...}
 export const status = (docs, cfg = getCfg()) => call({ a: 'status', docs }, cfg, 60000).then(j => j.docs || {});
+
+// ---- IA: leer el número del papel (factura, SO o estimate) ----
+// Achica la foto en el teléfono (máx. 1600 px, JPEG) para que suba rápido y cueste poco.
+export async function toJpeg(file, max = 1600) {
+  const bmp = await createImageBitmap(file), k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+}
+// auth = { pallet: cfg }  (página Pallet)  ó  { jwt }  (Prime Audit, titular)
+export async function readNumber(blob, auth) {
+  const { CONFIG } = await import('../config.js');
+  const image = await b64(blob);
+  const r = await fetch(`${CONFIG.url}/functions/v1/read-number`, { method: 'POST',
+    headers: { apikey: CONFIG.key, 'Content-Type': 'application/json', ...(auth.jwt ? { Authorization: `Bearer ${auth.jwt}` } : {}) },
+    body: JSON.stringify({ image, ...(auth.pallet ? { pallet: { u: auth.pallet.u, k: auth.pallet.k } } : {}) }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+  return j; // { factura, so, estimate, cliente, legible }
+}
