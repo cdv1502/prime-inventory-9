@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es } from './api.js';
 import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
-import { linesFor, totalFor, category, CATEGORIES, totalsByUnit, matches, checkEntry } from './logic.js';
+import { linesFor, totalFor, category, CATEGORIES, totalsByUnit, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual } from './logic.js';
 import { buildXlsx, STYLE } from './xlsx.js';
 
 const $ = s => document.querySelector(s);
@@ -108,6 +108,9 @@ const notes = () => (S.err ? `<div class="err">${h(S.err)}</div>` : '') + (S.msg
 
 function countable() { return S.items.filter(i => i.kind === 'eligible' && (S.me.role === 'owner' ? true : true)); }
 
+const isDiff = (i, t) => t !== null && t !== undefined && i.stock !== null && i.stock !== undefined && t !== Number(i.stock);
+const RECOUNT = 'Reconteo';
+const recounted = (ents, ref) => linesFor(ents, ref).some(l => !l.voided && l.reason === RECOUNT);
 const wide = () => matchMedia('(min-width: 960px)').matches;
 function visibleList() {
   const ents = campaignEntries();
@@ -116,6 +119,8 @@ function visibleList() {
   if (S.filter === 'pend') list = list.filter(i => tot.get(i.ref) === null);
   if (S.filter === 'hecho') list = list.filter(i => tot.get(i.ref) !== null);
   if (S.me.role === 'owner' && S.filter === 'mio') list = list.filter(i => i.to === S.me.user);
+  if (S.me.role === 'owner' && S.filter === 'dif') list = list.filter(i => isDiff(i, tot.get(i.ref)))
+    .sort((a, b) => Math.abs(tot.get(b.ref) - b.stock) - Math.abs(tot.get(a.ref) - a.stock));
   return { list, tot };
 }
 function nextUncounted() {
@@ -125,6 +130,11 @@ function nextUncounted() {
   const order = [...list.slice(at + 1), ...list.slice(0, Math.max(at, 0))];
   return order.find(i => i.ref !== S.open && totalFor(ents, i.ref) === null);
 }
+function nextDiff() {
+  if (S.filter !== 'dif') return null;
+  const ents = campaignEntries();
+  return visibleList().list.find(i => i.ref !== S.open && !recounted(ents, i.ref));
+}
 function listPane() {
   const ents = campaignEntries(), all = countable();
   const done = all.filter(i => totalFor(ents, i.ref) !== null).length;
@@ -133,11 +143,11 @@ function listPane() {
   const shown = list.slice(0, 200);
   return `<div class="prog"><div class="bar"><i style="width:${pct}%"></i></div><span><b>${done}</b> de ${all.length} contados</span></div>
     <div class="search"><input id="q" type="search" placeholder="🔍 Buscar: nombre, sabor o SKU" value="${h(S.q)}" autocomplete="off">${S.q ? '<button class="clear" data-act="clearq" aria-label="Borrar búsqueda">✕</button>' : ''}</div>
-    <div class="chips">${[['pend', 'Sin contar'], ['hecho', 'Contados'], ['todo', 'Todos'], ...(S.me.role === 'owner' ? [['mio', 'Asignados a mí']] : [])]
+    <div class="chips">${[['pend', 'Sin contar'], ['hecho', 'Contados'], ['todo', 'Todos'], ...(S.me.role === 'owner' ? [['dif', 'Diferencias'], ['mio', 'Asignados a mí']] : [])]
       .map(([k, l]) => `<button data-filter="${k}" class="${S.filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="muted">${list.length} productos${list.length > 200 ? ' (se muestran 200, escribe más para afinar)' : ''}</div>
     <div class="list">${shown.length ? shown.map(i => { const t = tot.get(i.ref); return `<div class="item ${t === null ? '' : 'done'} ${S.open === i.ref ? 'sel' : ''}" data-open="${h(i.ref)}">
-      <div class="n"><div>${h(i.name)}</div><div class="muted">${h(i.sku || '')}</div></div>
+      <div class="n"><div>${h(i.name)}</div><div class="muted">${h(i.sku || '')}${S.me.role === 'owner' && isDiff(i, t) ? ` · Zoho ${i.stock} · <b class="${t < i.stock ? 'neg' : 'pos'}">${t - i.stock > 0 ? '+' : ''}${t - i.stock}</b>` : ''}${recounted(ents, i.ref) ? ' · <b>↻ recontado</b>' : ''}</div></div>
       <div class="qty ${t === null ? 'none' : ''}">${t === null ? 'sin contar' : `✓ ${t}`}<small>${h(i.unit)}</small></div></div>`; }).join('')
       : `<div class="card muted">${S.filter === 'pend' && !S.q ? '🎉 No quedan productos sin contar.' : 'No hay productos con esa búsqueda en esta lista.'}</div>`}
       ${S.filter !== 'todo' && S.q ? (() => { const n = countable().filter(i => matches(i, S.q)).length - list.length; return n > 0 ? `<button class="b alt" data-filter="todo">Ver también ${n} ${S.filter === 'pend' ? 'ya contados' : 'más'} con "${h(S.q)}"</button>` : ''; })() : ''}</div>`;
@@ -154,18 +164,27 @@ function viewItem() {
   const t = totalFor(campaignEntries(), i.ref);
   const cf = S.confirm;
   const stateOf = l => { const e = S.entries.find(x => x.id === l.id); return e?.state || 'ok'; };
-  const nx = S.saved === i.ref ? nextUncounted() : null;
+  const nx = S.saved === i.ref ? nextDiff() || nextUncounted() : null;
+  const live = lines.filter(l => !l.voided);
+  const others = [...new Set(live.map(l => l.by).filter(b => b && b !== S.me.name))];
+  const warn = cf?.op === 'count' ? unusual({ qty: cf.qty, total: t, stock: S.me.role === 'owner' ? i.stock : null }) : [];
   return `${wide() ? '' : '<button class="b alt" data-act="back">← Volver a la lista</button>'}
   <div class="card"><div class="iname">${h(i.name)}</div><div class="muted">SKU ${h(i.sku || '—')}</div>
     <div class="unit">${h(i.unit)}</div><div>Total: <b>${t === null ? 'sin contar' : `${t} ${h(i.unit)}`}</b></div>
     ${S.me.role === 'owner' && i.stock !== undefined ? `<div class="muted">Zoho al corte: ${i.stock ?? '—'} ${h(i.zunit || '')}</div>` : ''}</div>
   ${S.me.role === 'owner' && i.to && i.to !== S.me.user ? `<div class="warnbox">⚠ Este producto está asignado a <b>${h(S.members.find(m => m.user === i.to)?.name || 'otra persona')}</b>. Lo que cuentes aquí se <b>suma</b> a lo que cuente esa persona.</div>` : ''}
   ${notes()}
-  ${S.saved === i.ref ? `<div class="okmsg big">✓ Guardado. ${nx ? `<button class="b go" data-open="${h(nx.ref)}">Siguiente sin contar →</button><div class="muted">${h(nx.name)}</div>` : 'No quedan más sin contar en esta lista.'}</div>` : ''}
+  ${S.saved === i.ref ? `<div class="okmsg big">✓ Guardado. ${nx ? `<button class="b go" data-open="${h(nx.ref)}">${S.filter === 'dif' ? 'Siguiente diferencia →' : 'Siguiente sin contar →'}</button><div class="muted">${h(nx.name)}</div>` : 'No quedan más sin contar en esta lista.'}</div>` : ''}
+  ${others.length ? `<div class="warnbox">ℹ Ya lo contó <b>${h(others.join(', '))}</b>. Lo que agregues aquí se <b>suma</b>. Si quieres corregir el total, usa <b>Reconteo</b>${S.me.role === 'owner' ? '' : ' o avisa al titular'}.</div>` : ''}
+  ${S.me.role === 'owner' && t !== null ? `<div class="card recount"><b>Segundo conteo</b> <span class="muted">· reemplaza el total, no suma</span>
+    ${cf?.op === 'recount' ? `<label for="rqty">Cantidad real que hay ahora (en ${h(i.unit)})</label><input id="rqty" type="number" inputmode="numeric" min="0" step="1" placeholder="0" enterkeyhint="done">
+      <div class="muted">Se anularán ${live.length} registro(s) anteriores con el motivo "Reconteo" y quedará solo esta cantidad. Queda todo en el historial.</div>
+      <div class="grid2" style="margin-top:8px"><button class="b go" data-act="okrecount">Guardar reconteo</button><button class="b alt" data-act="cancel">Cancelar</button></div>`
+    : `<button class="b alt" style="margin-top:6px" data-act="recount">↻ Reconteo (reemplaza ${t} ${h(i.unit)})</button>`}</div>` : ''}
   <div class="card"><label for="qty"><b>¿Cuántos encontraste?</b> <span class="muted">en ${h(i.unit)}${t !== null ? ' · se suma al total' : ''}</span></label>
     <div class="stepper"><button class="b alt" data-act="minus" aria-label="Menos">−</button><input id="qty" type="number" inputmode="numeric" min="1" step="1" placeholder="0" enterkeyhint="done"><button class="b alt" data-act="plus" aria-label="Más">+</button></div>
     <div class="grid2" style="margin-top:8px"><button class="b go" data-act="add">Agregar</button><button class="b alt" data-act="zero">No hay ninguno (0)</button></div>
-    ${cf && (cf.op === 'count' || cf.op === 'zero') ? `<div class="confirm">${cf.op === 'zero' ? `¿Confirmas que buscaste y <b>no hay ninguno</b> de este producto?` : `¿Agregar <b>${cf.qty} ${h(i.unit)}</b>? El total pasará a <b>${(t ?? 0) + cf.qty} ${h(i.unit)}</b>.`}<div class="muted">Enter = Confirmar · Esc = Cancelar</div>
+    ${cf && (cf.op === 'count' || cf.op === 'zero') ? `<div class="confirm">${cf.op === 'zero' ? `¿Confirmas que buscaste y <b>no hay ninguno</b> de este producto?` : `¿Agregar <b>${cf.qty} ${h(i.unit)}</b>? El total pasará a <b>${(t ?? 0) + cf.qty} ${h(i.unit)}</b>.`}${warn.map(w => `<div class="warnbox">⚠ ${h(w)}</div>`).join('')}<div class="muted">Enter = Confirmar · Esc = Cancelar</div>
       <div class="grid2" style="margin-top:8px"><button class="b go" data-act="ok">Confirmar</button><button class="b alt" data-act="cancel">Cancelar</button></div></div>` : ''}
   </div>
   <div class="card"><b>Registros</b>${lines.length ? '' : '<div class="muted">Todavía no hay registros.</div>'}
@@ -240,11 +259,24 @@ function viewReport() {
   const u = o => Object.entries(o).map(([k, v]) => `${v} ${k}`).join(' · ') || '—';
   return `${notes()}<div class="card">${h(S.report.campaign.name)} · ${S.report.campaign.mode === 'official' ? 'OFFICIAL' : 'TRAINING'} · Zoho cut ${fmtTime(S.report.campaign.cut_synced_at)} · generated ${fmtTime(S.report.generated_at)}
     <div class="grid2" style="margin-top:8px"><button class="b" data-act="xlsx">Excel</button><button class="b alt" data-act="print">Imprimir / PDF</button></div>
-    <button class="b alt" style="margin-top:8px" data-act="loadreport">Recalcular</button></div>
+    <div class="grid2" style="margin-top:8px"><button class="b alt" data-act="loadreport">Recalcular</button><button class="b alt" data-act="godiff">↻ Recontar diferencias</button></div></div>
+    ${zohoCard()}
     <div class="chips">${CATEGORIES.map(c => `<button data-rc="${c}" class="${S.rcat === c ? 'on' : ''}">${c} (${by(c).length})</button>`).join('')}</div>
     <div class="muted">Counted: ${u(tc)} · Zoho: ${u(tz)} · Difference: ${u(td)}</div>
     <table><tr><th>Product</th><th>SKU</th><th>Unit</th><th class="num">Zoho</th><th class="num">Counted</th><th class="num">Diff</th><th>By</th></tr>
     ${cur.slice(0, 500).map(r => `<tr><td>${h(r.name)}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td class="num">${r.zoho ?? ''}</td><td class="num">${r.counted ?? ''}</td><td class="num">${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>`).join('')}</table>`;
+}
+
+function zohoCard() {
+  const n = zohoAdjustmentRows(S.report, { date: '', reference: '' }).length;
+  const moved = S.report.rows.filter(r => ['SHORTAGE', 'SURPLUS'].includes(category(r)) && r.zoho_now !== null && r.zoho_now !== undefined && r.zoho_now !== r.zoho).length;
+  const prev = (S.zexports || []).filter(x => x.campaign === S.report.campaign.id);
+  return `<div class="card"><b>Plantilla de ajuste de Zoho</b> <span class="muted">· solo crea un archivo, no cambia Zoho</span>
+    <div class="muted">${n} líneas (solo SHORTAGE y SURPLUS). Estado "Draft". Columnas: New Quantity on Hand = contado · Quantity Adjusted = contado − Zoho al corte.</div>
+    ${S.report.campaign.mode !== 'official' ? '<div class="warnbox">Campaña de ENTRENAMIENTO: el archivo sale marcado "DO NOT IMPORT".</div>' : ''}
+    ${moved ? `<div class="warnbox">⚠ ${moved} productos con diferencia cambiaron en Zoho después del corte. Al importar usa la columna <b>Quantity Adjusted</b>, no New Quantity on Hand.</div>` : ''}
+    ${prev.length ? `<div class="warnbox">Ya la descargaste ${prev.length} vez/veces (última ${fmtTime(prev[prev.length - 1].at)}, ref ${h(prev[prev.length - 1].ref)}). No importes el mismo ajuste dos veces.</div>` : ''}
+    <button class="b" style="margin-top:8px" data-act="zohocsv" ${n ? '' : 'disabled'}>Descargar plantilla Zoho (CSV)</button></div>`;
 }
 
 function viewAdmin() {
@@ -435,6 +467,26 @@ document.addEventListener('click', async ev => {
     case 'loadreport': S.report = await ownerCall(() => rpc('report')); render(); return;
     case 'xlsx': download(`Prime_Inventory_${S.report.campaign.mode}_${stamp()}.xlsx`, reportWorkbook(S.report), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); return;
     case 'print': printReport(S.report); return;
+    case 'godiff': S.tab = 'count'; S.filter = 'dif'; S.q = ''; S.open = null; render(); return;
+    case 'zohocsv': {
+      const rep = S.report, official = rep.campaign.mode === 'official', date = new Date().toLocaleDateString('en-CA');
+      const ref = `${official ? 'PI9' : 'PRUEBA'}-${date.replace(/-/g, '')}-${rep.campaign.id.slice(0, 6).toUpperCase()}`;
+      const rows = zohoAdjustmentRows(rep, { date, reference: ref });
+      download(`${official ? '' : 'PRUEBA_NO_IMPORTAR_'}Zoho_ajuste_${ref}.csv`, '\ufeff' + zohoAdjustmentCsv(rows), 'text/csv;charset=utf-8');
+      S.zexports = [...(S.zexports || []), { campaign: rep.campaign.id, ref, at: new Date().toISOString(), n: rows.length }]; await kvSet('zexports', S.zexports);
+      S.msg = `Plantilla descargada: ${rows.length} líneas, referencia ${ref}. Guárdala en Drive y pásala al jefe para revisar antes de importar.`; render(); return; }
+    case 'recount': S.confirm = { op: 'recount' }; S.saved = null; render(); setTimeout(() => $('#rqty')?.focus(), 0); return;
+    case 'okrecount': {
+      const q = Number($('#rqty').value);
+      if ($('#rqty').value === '' || !Number.isInteger(q) || q < 0) { S.err = 'Escribe la cantidad entera (0 si no hay)'; render(); return; }
+      const live = linesFor(campaignEntries(), item.ref).filter(l => !l.voided);
+      const t0 = Date.now(), at = k => new Date(t0 + k).toISOString(), base = { campaign: S.campaign.id, device: S.device, by: S.me.name, state: 'local', ref: item.ref };
+      const batch = [...live.map((l, k) => ({ ...base, id: uuid(), at: at(k), op: 'void', target: l.id, reason: `${RECOUNT}: reemplazado por segundo conteo` })),
+        { ...base, id: uuid(), at: at(live.length), op: q ? 'count' : 'zero', qty: q, unit: item.unit, reason: RECOUNT }];
+      for (const e of batch) { const pr = checkEntry(e, item); if (pr) { S.err = pr; render(); return; } }
+      for (const e of batch) await putEntry(e);
+      S.entries = await allEntries(); S.confirm = null; S.err = null; S.saved = item.ref;
+      S.msg = `Reconteo guardado: el total ahora es ${q} ${item.unit}.`; render(); sync(); return; }
     case 'backup': { const r = await ownerCall(() => rpc('export'));
       if (r) { download(`PI9_respaldo_${stamp()}.json`, JSON.stringify(r), 'application/json'); S.lastBackup = new Date().toISOString(); await kvSet('lastBackup', S.lastBackup);
         S.msg = `Respaldo descargado: ${r.entries.length} registros. Súbelo a Drive.`; render(); } return; }
@@ -455,6 +507,7 @@ document.addEventListener('keydown', ev => {
     if (ev.target.id === 'q') { const first = document.querySelector('.list [data-open]'); if (first) { ev.preventDefault(); first.click(); } return; }
     if (S.confirm && ['count', 'zero'].includes(S.confirm.op)) return click('[data-act=ok]');
     if (ev.target.id === 'qty') return click('[data-act=add]');
+    if (ev.target.id === 'rqty') return click('[data-act=okrecount]');
   }
   if (ev.key === 'Escape') { if (S.confirm) return click('[data-act=cancel]'); if (S.open) { S.open = null; S.saved = null; render(); } return; }
   if (ev.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA') { ev.preventDefault(); $('#q')?.focus(); }
@@ -475,6 +528,7 @@ if ('serviceWorker' in navigator) {
   if (/access_token=|error_code=/.test(location.hash)) { const r = sessionFromLink(location.hash); if (r.error) S.err = r.error; history.replaceState(null, '', location.pathname); }
   await load();
   S.lastBackup = await kvGet('lastBackup');
+  S.zexports = (await kvGet('zexports')) || [];
   render();
   if (session() && S.me) { await loadMembers(); sync({ full: !S.items.length }); }
 })();

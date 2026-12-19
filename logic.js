@@ -13,7 +13,7 @@ export function linesFor(entries, ref) {
     const last = fixes[fixes.length - 1];
     return {
       id: line.id, op: line.op, original: line.qty, qty: last ? last.qty : line.qty,
-      corrected: !!last, reason: last?.reason ?? voided?.reason ?? null,
+      corrected: !!last, reason: last?.reason ?? voided?.reason ?? line.reason ?? null,
       voided: !!voided, by: line.by, device: line.device, at: line.at,
       pending: [line, last, voided].some(x => x && x.state === 'local'),
     };
@@ -71,4 +71,33 @@ export function checkEntry(e, item) {
   if ((e.op === 'correct' || e.op === 'void') && (!e.target || String(e.reason ?? '').trim().length < 3)) return 'Falta el motivo (mínimo 3 letras)';
   if ((e.op === 'count' || e.op === 'zero') && e.unit !== item.unit) return 'Unidad distinta a la del producto';
   return null;
+}
+
+// ---------- Plantilla de ajuste de cantidad de Zoho (solo archivo; nunca se escribe en Zoho) ----------
+// Los 15 encabezados de la muestra recibida el 17 de diciembre (mismo orden).
+export const ZOHO_HEADERS = ['Date', 'Status', 'Reference Number', 'Reason', 'Description', 'New Quantity on Hand',
+  'Quantity Adjusted', 'Cost Price', 'Item Name', 'SKU', 'Item Description', 'Unit', 'Account', 'Branch Name', 'Warehouse Name'];
+
+// Solo diferencias (SHORTAGE / SURPLUS) de productos contables con ID de Zoho.
+// New Quantity on Hand = contado. Quantity Adjusted = contado − Zoho al corte.
+export function zohoAdjustmentRows(rep, { date, reference, account = 'Cost of Goods Sold' }) {
+  const official = rep.campaign.mode === 'official';
+  return rep.rows.filter(r => r.zoho_id && r.kind === 'eligible' && ['SHORTAGE', 'SURPLUS'].includes(category(r)))
+    .map(r => [date, 'Draft', reference, official ? 'Physical inventory count' : 'TRAINING - DO NOT IMPORT',
+      `${rep.campaign.name} · counted ${r.counted} vs Zoho ${r.zoho} at cut`, r.counted, r.counted - r.zoho, '',
+      r.name, r.sku || '', '', r.zunit || r.unit || '', account, '', '']);
+}
+const cell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+export function zohoAdjustmentCsv(rows) {
+  return [ZOHO_HEADERS, ...rows].map(r => r.map(cell).join(',')).join('\r\n') + '\r\n';
+}
+
+// Aviso de cantidad atípica antes de confirmar (no bloquea).
+export function unusual({ qty, total, stock }) {
+  const out = [];
+  if (qty >= 100) out.push(`${qty} es una cantidad alta. Revisa que sean cajas master (MC) y no unidades sueltas.`);
+  if (stock !== null && stock !== undefined && stock >= 0 && (total ?? 0) + qty > stock * 2 + 5)
+    out.push(`El total quedaría en ${(total ?? 0) + qty}, muy por encima de Zoho (${stock}).`);
+  return out;
 }
