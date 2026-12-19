@@ -109,7 +109,7 @@ function header() {
 }
 function nav() {
   const tabs = [['count', 'Contar']];
-  if (S.me?.role === 'owner') tabs.push(['assign', 'Asignar'], ['progress', 'Progreso'], ['report', 'Informe'], ['admin', 'Central']);
+  if (S.me?.role === 'owner') tabs.push(['assign', 'Ceros por lote'], ['progress', 'Progreso'], ['report', 'Informe'], ['admin', 'Central']);
   else tabs.push(['mine', 'Mi jornada']);
   return `<nav>${tabs.map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
 }
@@ -150,13 +150,14 @@ function listPane() {
   const pct = all.length ? Math.round(done * 100 / all.length) : 0;
   const { list, tot } = visibleList();
   const shown = list.slice(0, 200);
+  const who = new Map(shown.map(i => [i.ref, new Set(linesFor(ents, i.ref).filter(l => !l.voided && l.by).map(l => l.by))]));
   return `<div class="prog"><div class="bar"><i style="width:${pct}%"></i></div><span><b>${done}</b> de ${all.length} contados</span></div>
     <div class="search"><input id="q" type="search" placeholder="🔍 Buscar: nombre, sabor o SKU" value="${h(S.q)}" autocomplete="off">${S.q ? '<button class="clear" data-act="clearq" aria-label="Borrar búsqueda">✕</button>' : ''}</div>
-    <div class="chips">${[['pend', 'Sin contar'], ['hecho', 'Contados'], ['todo', 'Todos'], ...(S.me.role === 'owner' ? [['dif', 'Diferencias'], ['mio', 'Asignados a mí']] : [])]
+    <div class="chips">${[['pend', 'Sin contar'], ['hecho', 'Contados'], ['todo', 'Todos'], ...(S.me.role === 'owner' ? [['dif', 'Diferencias']] : [])]
       .map(([k, l]) => `<button data-filter="${k}" class="${S.filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="muted">${list.length} productos${list.length > 200 ? ' (se muestran 200, escribe más para afinar)' : ''}</div>
     <div class="list">${shown.length ? shown.map(i => { const t = tot.get(i.ref); return `<div class="item ${t === null ? '' : 'done'} ${S.open === i.ref ? 'sel' : ''}" data-open="${h(i.ref)}">
-      <div class="n"><div>${h(i.name)}</div><div class="muted">${h(i.sku || '')}${S.me.role === 'owner' && isDiff(i, t) ? ` · Zoho ${i.stock} · <b class="${t < i.stock ? 'neg' : 'pos'}">${t - i.stock > 0 ? '+' : ''}${t - i.stock}</b>` : ''}${recounted(ents, i.ref) ? ' · <b>↻ recontado</b>' : ''}</div></div>
+      <div class="n"><div>${h(i.name)}</div><div class="muted">${h(i.sku || '')}${S.me.role === 'owner' && isDiff(i, t) ? ` · Zoho ${i.stock} · <b class="${t < i.stock ? 'neg' : 'pos'}">${t - i.stock > 0 ? '+' : ''}${t - i.stock}</b>` : ''}${t !== null && who.get(i.ref) ? ` · por ${h([...who.get(i.ref)].join(' y '))}` : ''}${recounted(ents, i.ref) ? ' · <b>↻ recontado</b>' : ''}</div></div>
       <div class="qty ${t === null ? 'none' : ''}">${t === null ? 'sin contar' : `✓ ${t}`}<small>${h(i.unit)}</small></div></div>`; }).join('')
       : `<div class="card muted">${S.filter === 'pend' && !S.q ? '🎉 No quedan productos sin contar.' : 'No hay productos con esa búsqueda en esta lista.'}</div>`}
       ${S.filter !== 'todo' && S.q ? (() => { const n = countable().filter(i => matches(i, S.q)).length - list.length; return n > 0 ? `<button class="b alt" data-filter="todo">Ver también ${n} ${S.filter === 'pend' ? 'ya contados' : 'más'} con "${h(S.q)}"</button>` : ''; })() : ''}</div>`;
@@ -175,16 +176,18 @@ function viewItem() {
   const stateOf = l => { const e = S.entries.find(x => x.id === l.id); return e?.state || 'ok'; };
   const nx = S.saved === i.ref ? nextDiff() || nextUncounted() : null;
   const live = lines.filter(l => !l.voided);
-  const others = [...new Set(live.map(l => l.by).filter(b => b && b !== S.me.name))];
+  const byOther = new Map();
+  live.filter(l => l.by && l.by !== S.me.name).forEach(l => byOther.set(l.by, (byOther.get(l.by) || 0) + (l.op === 'zero' ? 0 : Number(l.qty) || 0)));
+  const others = [...byOther.keys()];
+  const otherTxt = [...byOther].map(([b, q]) => `<b>${h(b)}</b> (${q} ${h(i.unit)})`).join(' y ');
   const warn = cf?.op === 'count' ? unusual({ qty: cf.qty, total: t, stock: S.me.role === 'owner' ? i.stock : null, lim: i.lim }) : [];
   return `${wide() ? '' : '<button class="b alt" data-act="back">← Volver a la lista</button>'}
   <div class="card"><div class="iname">${h(i.name)}</div><div class="muted">SKU ${h(i.sku || '—')}</div>
     <div class="unit">${h(i.unit)}</div><div>Total: <b>${t === null ? 'sin contar' : `${t} ${h(i.unit)}`}</b></div>
     ${S.me.role === 'owner' && i.stock !== undefined ? `<div class="muted">Zoho al corte: ${i.stock ?? '—'} ${h(i.zunit || '')}</div>` : ''}</div>
-  ${S.me.role === 'owner' && i.to && i.to !== S.me.user ? `<div class="warnbox">⚠ Este producto está asignado a <b>${h(S.members.find(m => m.user === i.to)?.name || 'otra persona')}</b>. Lo que cuentes aquí se <b>suma</b> a lo que cuente esa persona.</div>` : ''}
   ${notes()}
   ${S.saved === i.ref ? `<div class="okmsg big">✓ Guardado. ${nx ? `<button class="b go" data-open="${h(nx.ref)}">${S.filter === 'dif' ? 'Siguiente diferencia →' : 'Siguiente sin contar →'}</button><div class="muted">${h(nx.name)}</div>` : 'No quedan más sin contar en esta lista.'}</div>` : ''}
-  ${others.length ? `<div class="warnbox">ℹ Ya lo contó <b>${h(others.join(', '))}</b>. Lo que agregues aquí se <b>suma</b>. Si quieres corregir el total, usa <b>Reconteo</b>${S.me.role === 'owner' ? '' : ' o avisa al titular'}.</div>` : ''}
+  ${others.length ? `<div class="warnbox">⚠ Ya lo contó ${otherTxt}. Lo que agregues aquí se <b>suma</b>. Agrega solo si lo encontraste en <b>otro lugar</b>. Si quieres corregir el total, usa <b>Reconteo</b>${S.me.role === 'owner' ? '' : ' o avisa al titular'}.</div>` : ''}
   ${S.me.role === 'owner' && t !== null ? `<div class="card recount"><b>Segundo conteo</b> <span class="muted">· reemplaza el total, no suma</span>
     ${cf?.op === 'recount' ? `<label for="rqty">Cantidad real que hay ahora (en ${h(i.unit)})</label><input id="rqty" type="number" inputmode="numeric" min="0" step="1" placeholder="0" enterkeyhint="done">
       <div class="muted">Se anularán ${live.length} registro(s) anteriores con el motivo "Reconteo" y quedará solo esta cantidad. Queda todo en el historial.</div>
@@ -193,7 +196,7 @@ function viewItem() {
   <div class="card"><label for="qty"><b>¿Cuántos encontraste?</b> <span class="muted">en ${h(i.unit)}${t !== null ? ' · se suma al total' : ''}</span></label>
     <div class="stepper"><button class="b alt" data-act="minus" aria-label="Menos">−</button><input id="qty" type="number" inputmode="numeric" min="1" step="1" placeholder="0" enterkeyhint="done"><button class="b alt" data-act="plus" aria-label="Más">+</button></div>
     <div class="grid2" style="margin-top:8px"><button class="b go" data-act="add">Agregar</button><button class="b alt" data-act="zero">No hay ninguno (0)</button></div>
-    ${cf && (cf.op === 'count' || cf.op === 'zero') ? `<div class="confirm">${cf.op === 'zero' ? `¿Confirmas que buscaste y <b>no hay ninguno</b> de este producto?` : `¿Agregar <b>${cf.qty} ${h(i.unit)}</b>? El total pasará a <b>${(t ?? 0) + cf.qty} ${h(i.unit)}</b>.`}${warn.map(w => `<div class="warnbox">⚠ ${h(w)}</div>`).join('')}<div class="muted">Enter = Confirmar · Esc = Cancelar</div>
+    ${cf && (cf.op === 'count' || cf.op === 'zero') ? `<div class="confirm">${cf.op === 'zero' ? `¿Confirmas que buscaste y <b>no hay ninguno</b> de este producto?` : `¿Agregar <b>${cf.qty} ${h(i.unit)}</b>? El total pasará a <b>${(t ?? 0) + cf.qty} ${h(i.unit)}</b>.`}${cf.op === 'count' && others.length ? `<div class="warnbox">⚠ Ya lo contó ${otherTxt}. ¿Estos ${cf.qty} están en <b>otro lugar</b>? Si es el mismo lugar que ya contaron, toca <b>Cancelar</b>.</div>` : ''}${warn.map(w => `<div class="warnbox">⚠ ${h(w)}</div>`).join('')}<div class="muted">Enter = Confirmar · Esc = Cancelar</div>
       <div class="grid2" style="margin-top:8px"><button class="b go" data-act="ok">Confirmar</button><button class="b alt" data-act="cancel">Cancelar</button></div></div>` : ''}
   </div>
   <div class="card"><b>Registros</b>${lines.length ? '' : '<div class="muted">Todavía no hay registros.</div>'}
@@ -211,7 +214,7 @@ function viewMine() {
   const ents = campaignEntries(), mine = countable();
   const done = mine.filter(i => totalFor(ents, i.ref) !== null).length;
   const p = pending().length, rej = ents.filter(e => e.state === 'rejected');
-  return `${notes()}<div class="stat"><div>Asignados<b>${mine.length}</b></div><div>Contados<b>${done}</b></div>
+  return `${notes()}<div class="stat"><div>Productos<b>${mine.length}</b></div><div>Contados<b>${done}</b></div>
     <div>Sin contar<b>${mine.length - done}</b></div><div>Solo en este equipo<b>${p}</b></div></div>
     ${rej.length ? `<div class="err">${rej.length} registros rechazados por la central. Avisa al titular.<br>${rej.map(r => h(r.error)).join(', ')}</div>` : ''}
     <div class="card">Antes de cerrar sesión: 1) conéctate a la red, 2) toca la barra de estado para sincronizar, 3) espera a que diga "Confirmado" con 0 pendientes.</div>
@@ -220,24 +223,19 @@ function viewMine() {
 
 function viewAssign() {
   const ents = campaignEntries();
-  const names = Object.fromEntries(S.members.map(m => [m.user, m.name]));
-  let list = S.items.filter(i => i.kind === 'eligible' && matches(i, S.q));
-  if (S.afilter === 'sin') list = list.filter(i => !i.to);
-  else if (S.afilter !== 'todos') list = list.filter(i => i.to === S.afilter);
+  const list = S.items.filter(i => i.kind === 'eligible' && matches(i, S.q));
   const shown = list.slice(0, 300);
   return `${notes()}<input id="q" placeholder="Buscar marca, sabor, SKU…" value="${h(S.q)}">
-    <div class="chips"><button data-af="sin" class="${S.afilter === 'sin' ? 'on' : ''}">Sin asignar</button><button data-af="todos" class="${S.afilter === 'todos' ? 'on' : ''}">Todos</button>
-    ${S.members.map(m => `<button data-af="${m.user}" class="${S.afilter === m.user ? 'on' : ''}">${h(m.name)}</button>`).join('')}</div>
+    <div class="muted">Marca <b>cero verificado</b> en varios productos a la vez (por ejemplo, una familia que no hay). Los que ya tienen conteo no cambian.</div>
     <div class="card"><b>${S.sel.size}</b> seleccionados (se conservan al cambiar de búsqueda).
       <div class="grid2" style="margin-top:8px"><button class="b alt" data-act="selall">Seleccionar los ${shown.length} visibles</button><button class="b alt" data-act="selnone">Quitar selección</button></div>
-      <div class="grid2" style="margin-top:8px"><select id="to">${S.members.filter(m => m.active).map(m => `<option value="${m.user}">${h(m.name)}</option>`).join('')}</select><button class="b" data-act="assign" ${S.sel.size ? '' : 'disabled'}>Asignar</button></div>
-      <div class="grid2" style="margin-top:8px"><button class="b alt" data-act="unassign" ${S.sel.size ? '' : 'disabled'}>Quitar asignación</button><button class="b danger" data-act="zerobatch" ${S.sel.size ? '' : 'disabled'}>Cero por lote…</button></div>
+      <div style="margin-top:8px"><button class="b danger" data-act="zerobatch" ${S.sel.size ? '' : 'disabled'}>Cero por lote…</button></div>
       ${S.confirm?.op === 'zerobatch' ? `<div class="confirm">Se registrará <b>cero verificado</b> en los seleccionados que estén <b>sin contar</b> (${[...S.sel].filter(r => totalFor(ents, r) === null).length}). Los que ya tienen conteo no cambian.
         <label>Motivo</label><input id="creason" placeholder="Ej.: familia revisada completa, pasillo 3">
         <div class="grid2" style="margin-top:8px"><button class="b danger" data-act="okzero">Confirmar ceros</button><button class="b alt" data-act="cancel">Cancelar</button></div></div>` : ''}</div>
     <div class="muted">${list.length} productos${list.length > 300 ? ' (se muestran 300)' : ''}</div>
     <div class="list">${shown.map(i => `<label class="item"><input type="checkbox" data-sel="${h(i.ref)}" ${S.sel.has(i.ref) ? 'checked' : ''} style="width:22px;height:22px">
-      <div class="n"><div>${h(i.name)}</div><div class="muted">${h(i.sku || '')} · ${h(i.unit)} · ${i.to ? h(names[i.to] || 'asignado') : 'sin asignar'}</div></div></label>`).join('')}</div>`;
+      <div class="n"><div>${h(i.name)}</div><div class="muted">${h(i.sku || '')} · ${h(i.unit)}${totalFor(ents, i.ref) !== null ? ' · ya contado' : ''}</div></div></label>`).join('')}</div>`;
 }
 
 function viewProgress() {
@@ -245,18 +243,17 @@ function viewProgress() {
   const el = S.items.filter(i => i.kind === 'eligible');
   const done = el.filter(i => totalFor(ents, i.ref) !== null);
   const live = ents.filter(e => e.op === 'count' || e.op === 'zero');
-  const byWho = (ref, name) => live.some(e => e.ref === ref && e.by === name);
-  const per = S.members.map(m => { const a = el.filter(i => i.to === m.user);
-    const mine = a.filter(i => byWho(i.ref, m.name)).length;
-    const others = a.filter(i => !byWho(i.ref, m.name) && totalFor(ents, i.ref) !== null).length;
-    return { m, a: a.length, d: mine, o: others }; });
+  const byRef = new Map(); live.forEach(e => byRef.set(e.ref, 1));
+  const whoMap = new Map([...byRef.keys()].map(r => [r, new Set(linesFor(ents, r).filter(l => !l.voided).map(l => l.by))]));
+  const byWho = (ref, name) => !!whoMap.get(ref)?.has(name);
+  const per = S.members.map(m => ({ m, d: el.filter(i => byWho(i.ref, m.name)).length }));
+  const multi = el.filter(i => S.members.filter(m => byWho(i.ref, m.name)).length > 1).length;
   const nc = S.items.filter(i => i.kind !== 'eligible'), rev = nc.filter(i => i.kind === 'review').length, arr = nc.filter(i => i.kind === 'pending_arrival').length;
   const pct = el.length ? Math.round(done.length * 1000 / el.length) / 10 : 0;
   return `${notes()}<div class="stat"><div>Productos a contar<b>${el.length}</b></div><div>Contados<b>${done.length}</b></div><div>Sin contar<b>${el.length - done.length}</b></div><div>Avance<b>${pct}%</b></div>
-    <div>Sin asignar<b>${el.filter(i => !i.to).length}</b></div><div>Fuera del conteo<b>${nc.length}</b><span class="muted">${rev} en revisión · ${arr} por llegar${nc.length - rev - arr ? ` · ${nc.length - rev - arr} otros` : ''}</span></div></div>
-    <table style="margin-top:10px"><tr><th>Operador</th><th class="num">Asignados</th><th class="num">Contados por él</th><th class="num">Contados por otro</th><th class="num">Faltan</th></tr>
-    ${per.map(x => `<tr><td>${h(x.m.name)}</td><td class="num">${x.a}</td><td class="num">${x.d}</td><td class="num">${x.o ? `<span class="st-local">${x.o}</span>` : 0}</td><td class="num">${x.a - x.d - x.o}</td></tr>`).join('')}</table>
-    ${per.some(x => x.o) ? '<p class="muted">"Contados por otro": productos asignados a esa persona que contó alguien más. Esos conteos se suman.</p>' : ''}`;
+    <div>Contados por 2 personas<b>${multi}</b><span class="muted">se sumaron, revisa en Informe</span></div><div>Fuera del conteo<b>${nc.length}</b><span class="muted">${rev} en revisión · ${arr} por llegar${nc.length - rev - arr ? ` · ${nc.length - rev - arr} otros` : ''}</span></div></div>
+    <table style="margin-top:10px"><tr><th>Persona</th><th class="num">Productos que contó</th></tr>
+    ${per.map(x => `<tr><td>${h(x.m.name)}</td><td class="num">${x.d}</td></tr>`).join('')}</table>`;
 }
 
 function viewReport() {
@@ -489,8 +486,7 @@ document.addEventListener('click', async ev => {
       const qty = c.op === 'correct' ? Number($('#cqty').value) : null;
       if (await record({ ref: item.ref, op: c.op, qty, target: c.target, reason })) { S.confirm = null; render(); }
       return; }
-    case 'selall': { let list = S.items.filter(i => i.kind === 'eligible' && matches(i, S.q));
-      if (S.afilter === 'sin') list = list.filter(i => !i.to); else if (S.afilter !== 'todos') list = list.filter(i => i.to === S.afilter);
+    case 'selall': { const list = S.items.filter(i => i.kind === 'eligible' && matches(i, S.q));
       list.slice(0, 300).forEach(i => S.sel.add(i.ref)); render(); return; }
     case 'selnone': S.sel.clear(); render(); return;
     case 'assign': case 'unassign': {

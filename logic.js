@@ -126,8 +126,7 @@ export function readiness(d, loc, fmt = String) {
   const counters = (d.members || []).filter(m => m.role !== 'owner');
   out.push(counters.length ? ['ok', `Equipo: ${(d.members || []).map(m => m.name).join(', ')}.`] : ['warn', 'No hay ningún contador activo.']);
   if (c) {
-    if (counters.length && !d.assigned) out.push(['warn', `Todavía no asignaste productos a ${counters.map(m => m.name).join(', ')}.`]);
-    else if (d.eligible - d.assigned > 0) out.push(['ok', `${d.eligible - d.assigned} de ${d.eligible} productos sin asignar: esos los cuentas tú.`]);
+    out.push(['ok', 'Conteo libre: cada uno cuenta lo que encuentra. Si un producto ya lo contó otra persona, la app avisa.']);
     if (d.unresolved) out.push(['warn', `${d.unresolved} ${d.unresolved > 1 ? 'productos están' : 'producto está'} "en revisión" y no se pueden contar en esta campaña.`]);
     if (d.multi_person) out.push(['warn', `${d.multi_person} ${d.multi_person > 1 ? 'productos los contaron' : 'producto lo contaron'} 2 personas y se sumó. Revisa en Informe.`]);
     if (d.counted) out.push(['ok', `Ya hay ${d.counted} productos con conteo.`]);
