@@ -47,6 +47,7 @@
 <header><h1>🎥 Pallet</h1><span class="st" id="st"></span></header>
 <main id="app"></main>
 <script type="module">
+import { abrirFoto, renderScan } from './scan.js';
 import { getCfg, setCfg, clearCfg, linkFor, readLinkHash, validUrl, call, upload, status, toJpeg, readNumber } from './drive.js';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
@@ -130,7 +131,11 @@ function pedirOrden(aviso = '', err = '') {
   let tipo = 'inv';
   $('#app').innerHTML = `${aviso ? `<div class="warn" style="background:var(--accsoft);border-color:#9BCFB1;color:var(--acc)">${esc(aviso)}</div>` : ''}
     <div class="card"><div class="t">¿Qué orden es?</div>
-    <label class="ghost" style="margin:0 0 4px;font-weight:600">📷 Foto del papel <span class="m">(lee el número solo)</span><input id="foto" type="file" accept="image/*" capture="environment"></label>
+    <label class="ghost" id="fotol" style="margin:0 0 4px;font-weight:600">📄 Escanear el papel <span class="m">(lee el número solo)</span><input id="foto" type="file" accept="image/*" capture="environment"></label>
+    <div id="scanv" hidden><img id="scimg" alt="Vista previa" style="width:100%;border:1px solid var(--line);border-radius:10px;background:#fff">
+      <div class="chips"><button class="chip" id="scok" style="background:var(--grn);color:#fff;border-color:var(--grn)">✅ Guardar</button><button class="chip" id="scrot">↻ Girar</button><button class="chip" id="scmode">🎨 Original</button></div>
+      <button class="link" id="scno">Repetir foto</button></div>
+    <div class="m" id="pags"></div>
     <p class="m" id="iam" style="margin:4px 2px 8px">O escríbelo:</p>
     <div class="chips">${Object.entries(TIPOS).map(([k, [l]]) => `<button class="chip ${k===tipo?'on':''}" data-k="${k}">${l}</button>`).join('')}</div>
     <input id="num" class="big" type="text" inputmode="numeric" placeholder="18846" autocomplete="off">
@@ -154,14 +159,27 @@ function pedirOrden(aviso = '', err = '') {
   $('#desc').onclick = () => { clearCfg(); setup(); };
   const setTipo = k => { tipo = k; document.querySelectorAll('[data-k]').forEach(z => z.classList.toggle('on', z.dataset.k === k)); };
   document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { setTipo(b.dataset.k); alt = []; $('#num').focus(); });
-  let alt = [], papel = null; // papel = foto del papel, se guarda en "invoice" de la misma carpeta
+  let alt = [], paginas = [], sc = null; // páginas escaneadas: se guardan en "invoice" de la misma carpeta
   $('#num').oninput = () => { alt = []; };
+  const pinta = () => { sc.c = renderScan(sc.bmp, sc.a, sc.rot, sc.clean); $('#scimg').src = sc.c.toDataURL('image/jpeg', 0.7); $('#scmode').textContent = sc.clean ? '🎨 Original' : '⚫ Blanco y negro'; };
+  const pagsTxt = () => { $('#pags').innerHTML = paginas.length ? `📄 <b>${paginas.length} página${paginas.length > 1 ? 's' : ''}</b> lista${paginas.length > 1 ? 's' : ''}. Si el papel tiene más hojas, escanea la siguiente.` : '';
+    $('#fotol').firstChild.textContent = paginas.length ? `📄 Escanear página ${paginas.length + 1} ` : '📄 Escanear el papel '; };
   $('#foto').onchange = async ev => {
     const f = ev.target.files?.[0]; ev.target.value = ''; if (!f) return;
+    $('#iam').textContent = 'Arreglando la foto…';
+    try { sc = await abrirFoto(f); pinta(); $('#scanv').hidden = false; $('#iam').textContent = 'Revisa que se lea bien. Si está de lado, toca Girar.'; }
+    catch (e) { $('#iam').innerHTML = `<span class="err">No se pudo leer la foto: ${esc(e.message)}</span>`; }
+  };
+  $('#scrot').onclick = () => { sc.rot++; pinta(); };
+  $('#scmode').onclick = () => { sc.clean = !sc.clean; pinta(); };
+  $('#scno').onclick = () => { sc = null; $('#scanv').hidden = true; $('#foto').click(); };
+  $('#scok').onclick = async () => {
+    const blob = await new Promise(r => sc.c.toBlob(r, 'image/jpeg', 0.85));
+    paginas.push(blob); sc = null; $('#scanv').hidden = true; pagsTxt();
+    if (paginas.length > 1 && $('#num').value) { $('#iam').textContent = 'Página guardada. Toca Seguir cuando termines.'; return; }
     $('#iam').innerHTML = '🤖 Leyendo el número…'; $('#e').textContent = '';
     try {
-      papel = await toJpeg(f);
-      const r = await readNumber(papel, { pallet: getCfg() });
+      const r = await readNumber(await toJpeg(blob), { pallet: getCfg() });
       const [k, n] = r.factura ? ['inv', r.factura] : r.so ? ['so', r.so] : r.estimate ? ['est', r.estimate] : [null, null];
       if (!k || r.legible === false) { $('#iam').innerHTML = '<span class="err">No pude leer el número. Toma otra foto más cerca, o escríbelo.</span>'; return; }
       setTipo(k); $('#num').value = k === 'inv' ? n.replace(/^0+/, '') : n;
@@ -178,7 +196,7 @@ function pedirOrden(aviso = '', err = '') {
     try { const s = (await status([{ id: docOf(o), alt }]))[docOf(o)]; if (s?.found) { o.enDrive = s.videos || 0; o.total = Math.max(1, s.esperadas || 0, o.enDrive); } }
     catch (e) { if (/clave/i.test(e.message)) return setup(e.message); /* sin internet: seguimos igual, se sube después */ }
     orden = o; saveOrden();
-    if (papel) await agregarPapel(papel);
+    paginas.forEach((b, i) => agregarPapel(b, i + 1));
     main();
   };
   $('#seguir').onclick = go; $('#num').onkeydown = e => { if (e.key === 'Enter') go(); };
@@ -190,7 +208,7 @@ function pintaCola() {
   $('#lista').hidden = !cola.length;
   el.innerHTML = cola.map(x => {
     const p = prog[x.id], pct = x.ok ? 100 : p ? Math.floor(p.done / p.total * 100) : 0;
-    return `<div class="q"><div style="flex:1"><div class="n">${x.sub === 'invoice' ? '📄 Papel' : `Pallet ${x.n} de ${x.m}`} · ${esc(x.titulo)}</div>
+    return `<div class="q"><div style="flex:1"><div class="n">${x.sub === 'invoice' ? `📄 Papel${x.name.match(/pág \d+/) ? ' ' + x.name.match(/pág \d+/)[0] : ''}` : `Pallet ${x.n} de ${x.m}`} · ${esc(x.titulo)}</div>
       <div class="m">${x.ok ? '<span class="ok">✅ En Drive</span>' : x.err ? `<span class="err">⚠️ ${esc(x.err)}</span>` : p ? `Subiendo… ${pct}%` : 'Esperando…'} · ${x.size < 1048576 ? Math.ceil(x.size/1024) + ' KB' : (x.size/1048576).toFixed(0) + ' MB'}</div>
       ${x.ok ? '' : `<div class="bar"><i style="width:${pct}%"></i></div>`}</div>
       ${x.err ? `<button class="ghost" style="width:auto;margin:0" data-re="${x.id}">Reintentar</button>` : ''}</div>`;
@@ -198,10 +216,10 @@ function pintaCola() {
   el.querySelectorAll('[data-re]').forEach(b => b.onclick = async () => { const x = cola.find(z => z.id === b.dataset.re); x.err = ''; await qPut(x); subir(); pintaCola(); });
 }
 
-async function agregarPapel(blob) {
+async function agregarPapel(blob, pag) {
   const hora = new Date().toLocaleString('sv-SE', { timeZone:'America/New_York' }).slice(0, 16).replace(':', '.');
   const it = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, doc: docOf(orden), alt: orden.alt || [], titulo: titulo(orden), sub: 'invoice',
-    name: `Foto papel · ${docOf(orden)} · ${hora}.jpg`, mime: 'image/jpeg', size: blob.size, blob, st: null, ok: false, err: '' };
+    name: `Escaneo pág ${pag} · ${docOf(orden)} · ${hora}.jpg`, mime: 'image/jpeg', size: blob.size, blob, st: null, ok: false, err: '' };
   try { await qPut(it); } catch {}
   cola.push(it); subir();
 }
