@@ -199,6 +199,8 @@ function traerDeDrive(onMsg) {
     const hechos = [], sinFactura = [];
     const fs = await palNuevos();
     for (const f of fs) {
+      // Papeles escaneados antes de empezar con Prime Audit: no se traen, solo se marcan para no volver a verlos.
+      if (!f.creado || f.creado < DRV_DESDE) { await palMarcar(f.id).catch(() => {}); continue; }
       const q = carpetaAQ(f.carpeta);
       const x = q ? await read('documento', { q, kind:'inv' }).catch(() => null) : null;
       if (!x?.doc) { sinFactura.push(f.carpeta); continue; }
@@ -264,7 +266,9 @@ async function alertas() {
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#ti').onchange = go; go();
 }
-const DRV = 'audit.drive.nuevos';
+const DRV = 'audit.drive.nuevos2';
+const DRV_DESDE = '2026-12-19T21:55:00Z'; // solo papeles escaneados desde aquí
+sessionStorage.removeItem('audit.drive.nuevos');
 function pintaDrive() {
   const el = $('#drv'); if (!el) return;
   const L = JSON.parse(sessionStorage.getItem(DRV) || '[]');
