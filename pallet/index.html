@@ -70,7 +70,7 @@ const titulo = o => `${TIPOS[o.tipo][0]} ${o.num}`;
 async function conectar(c, msg) {
   $('#app').innerHTML = `<div class="card"><div class="t">Conectando con Drive…</div></div>`;
   history.replaceState(null, '', location.pathname); // la clave no se queda en la barra de direcciones
-  try { await call({ a:'ping' }, c); setCfg(c); main('✅ Conectado con Drive. Prime Audit en este equipo también ve los videos.'); }
+  try { await call({ a:'ping' }, c); setCfg(c); sessionStorage.removeItem('pallet.draft.u'); sessionStorage.removeItem('pallet.draft.k'); main('✅ Conectado con Drive. Prime Audit en este equipo también ve los videos.'); }
   catch (e) { setup(`${msg || ''} ${e.message}`); }
 }
 function setup(err = '') {
@@ -80,6 +80,8 @@ function setup(err = '') {
     <p class="m"><b>1.</b> Dirección de la aplicación web (termina en <b>/exec</b>)</p><input id="u" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
     <p class="m"><b>2.</b> Clave secreta (la del registro)</p><input id="k" type="text" placeholder="Clave" autocomplete="off" autocapitalize="off" spellcheck="false">
     <button class="go" id="ok">Conectar</button><p class="err">${esc(err)}</p></div>`;
+  // Lo que escribes se guarda mientras vas a copiar el otro dato
+  ['u', 'k'].forEach(id => { const el = $('#' + id); el.value = sessionStorage.getItem('pallet.draft.' + id) || ''; el.oninput = () => sessionStorage.setItem('pallet.draft.' + id, el.value); });
   $('#ok').onclick = () => {
     const c = { u:$('#u').value.trim(), k:$('#k').value.trim() };
     if (!validUrl(c.u)) return setup('La dirección debe empezar con https://script.google.com/macros/s/ y terminar en /exec.');
@@ -207,7 +209,8 @@ async function agregar(file, n) {
 }
 
 async function subir() {
-  if (subiendo) return; subiendo = true;
+  if (subiendo || !getCfg()) return; // sin conexión no hay nada que subir (y no se borra la pantalla de conectar)
+  subiendo = true;
   try { wake = await navigator.wakeLock?.request('screen'); } catch {}
   try {
     for (;;) {
