@@ -248,10 +248,11 @@ function shell() {
     <p class="help" style="text-align:center;margin:18px 0 28px">${esc(sess()?.email || '')} · <button class="link" id="salir">Cerrar sesión</button></p>`;
   $('#salir').onclick = salir;
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => goTab(b.dataset.t, 'sin_marcar'));
-  ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo })[tab]();
+  ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos })[tab]();
 }
 async function alertas() {
   $('#m').innerHTML = `<p class="help">Lo que puede descuadrar el inventario. "Cambio sin documento" significa que Zoho cambió la cantidad y no encontramos ninguna factura, Bill o ajuste que lo explique (por ejemplo, un documento borrado).</p>
+    <div class="bar"><button class="chip" id="dep">🧹 Limpiar productos</button><button class="chip" id="ocu">🙈 Ocultos</button></div>
     <div class="bar"><select id="ti"><option value="">Todas</option>${Object.entries(TIPOS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
     <input id="q" type="search" placeholder="Buscar producto o documento"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>`;
   const go = async () => {
@@ -259,12 +260,71 @@ async function alertas() {
       const rows = await read('alertas', { q:$('#q').value, ...( $('#ti').value ? { tipo:$('#ti').value } : {}) });
       $('#r').innerHTML = rows.length ? rows.map(a => `<div class="card"><span class="tag ${a.tipo}">${TIPOS[a.tipo]||a.tipo}</span>
         <span class="m">${when(a.cuando)}</span><div class="t">${a.producto ? `<button class="link" data-p="${esc(a.producto)}">${esc(a.producto)}</button>` : ''}
-        ${a.cantidad!=null ? ` <span class="num ${a.cantidad<0?'neg':'pos'}">${fmt(a.cantidad)}</span>`:''}</div><div class="m">${esc(a.detalle)}</div></div>`).join('')
+        ${a.cantidad!=null ? ` <span class="num ${a.cantidad<0?'neg':'pos'}">${fmt(a.cantidad)}</span>`:''}</div><div class="m">${esc(a.detalle)}</div>
+        ${a.item_id ? `<div style="margin-top:6px"><button class="link" data-h="${esc(a.item_id)}" data-n="${esc(a.producto||'')}">🙈 Ocultar este producto</button></div>` : ''}</div>`).join('')
         : '<p class="help">No hay alertas con ese filtro.</p>';
+      document.querySelectorAll('[data-h]').forEach(b => b.onclick = () => {
+        const box = b.parentElement;
+        box.innerHTML = `<p class="help" style="margin:0 0 6px">¿Por qué ocultar <b>${esc(b.dataset.n)}</b>? Si lo van a volver a traer, no lo ocultes.</p>
+          <div class="bar"><button class="chip" data-m="administrativo">Administrativo</button><button class="chip" data-m="no_vuelve">Ya no vuelve</button><button class="link" data-x>Cancelar</button></div>`;
+        box.querySelector('[data-x]').onclick = go;
+        box.querySelectorAll('[data-m]').forEach(m => m.onclick = async () => { try { await write('ocultar', { items:[b.dataset.h], motivo:m.dataset.m }); go(); } catch (e) { alert(e.message); } });
+      });
       document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { tab='producto'; shell(); $('#q').value=b.dataset.p; $('#b').click(); });
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
+  $('#dep').onclick = () => goTab('depurar'); $('#ocu').onclick = () => goTab('ocultos');
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#ti').onchange = go; go();
+}
+// ---- Limpiar alertas: ocultar productos administrativos o que ya no vuelven ----
+const MOTIVO = { administrativo:'Administrativo (no es físico)', no_vuelve:'Ya no vuelve' };
+async function depurar() {
+  $('#m').innerHTML = `<p class="help">Marca los productos que <b>no</b> deben dar alertas. Si un producto está en negativo pero lo van a volver a traer, <b>déjalo sin marcar</b>.</p>
+    <div class="bar"><input id="q" type="search" placeholder="Buscar (ej. LIG, NERD, ELF)"><button class="go" id="b">Buscar</button><button class="chip" id="vol">← Alertas</button></div>
+    <div class="bar"><button class="chip" data-f="">Todos</button><button class="chip" data-f="fuera">No están en PI9</button><button class="chip" data-f="neg">Solo negativos</button><button class="chip" id="todos">☑️ Marcar todos los de la lista</button></div>
+    <div id="r">Cargando…</div>
+    <div id="acc" style="position:sticky;bottom:0;padding:10px 0;background:var(--bg,#fff);display:none">
+      <p class="help" id="nsel" style="margin:0 0 6px"></p>
+      <div class="bar"><button class="go" data-m="administrativo">Administrativo</button><button class="go" data-m="no_vuelve">Ya no vuelve</button></div></div>`;
+  let rows = [], filtro = '', sel = new Set();
+  const PI9 = { eligible:'en PI9', excluded:'excluido en PI9', service:'servicio', review:'en revisión PI9', pending_arrival:'por llegar' };
+  const pinta = () => {
+    const L = rows.filter(x => filtro === 'fuera' ? !x.pi9 : filtro === 'neg' ? (x.saldo ?? 0) < 0 : true);
+    document.querySelectorAll('[data-f]').forEach(b => b.classList.toggle('on', b.dataset.f === filtro));
+    $('#r').innerHTML = L.length ? `<p class="help">${L.length} producto${L.length>1?'s':''} con alertas</p>` + L.map(x => `<label class="card" style="display:flex;gap:10px;align-items:flex-start;cursor:pointer">
+        <input type="checkbox" data-id="${esc(x.item_id)}" ${sel.has(x.item_id)?'checked':''} style="width:22px;height:22px;margin-top:2px">
+        <div><div class="t">${esc(x.name)}</div>
+        <div class="m">Zoho: <span class="num ${(x.saldo??0)<0?'neg':''}">${x.saldo==null?'—':fmt(x.saldo)}</span> · ${x.pi9 ? PI9[x.pi9]||x.pi9 : 'no está en PI9'} · última venta: ${x.ultima_venta || 'ninguna leída'} · ${x.alertas} alerta${x.alertas>1?'s':''}</div></div></label>`).join('')
+      : '<p class="help">No hay productos con alertas aquí.</p>';
+    $('#r').querySelectorAll('[data-id]').forEach(c => c.onchange = () => { c.checked ? sel.add(c.dataset.id) : sel.delete(c.dataset.id); cuenta(); });
+    $('#todos').onclick = () => { L.forEach(x => sel.add(x.item_id)); pinta(); };
+    cuenta();
+  };
+  const cuenta = () => { $('#acc').style.display = sel.size ? '' : 'none'; $('#nsel').textContent = `${sel.size} marcado${sel.size>1?'s':''}. ¿Por qué no deben dar alertas?`; };
+  const go = async () => { try { rows = await read('depurar', { q:$('#q').value }); sel = new Set([...sel].filter(id => rows.some(x => x.item_id === id))); pinta(); }
+    catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; } };
+  document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filtro = b.dataset.f; pinta(); });
+  document.querySelectorAll('[data-m]').forEach(b => b.onclick = async () => {
+    if (!confirm(`Ocultar ${sel.size} producto${sel.size>1?'s':''} como «${MOTIVO[b.dataset.m]}»?\n\nPuedes deshacerlo en «Ocultos».`)) return;
+    try { await write('ocultar', { items:[...sel], motivo:b.dataset.m }); sel.clear(); go(); } catch (e) { alert(e.message); }
+  });
+  $('#vol').onclick = () => goTab('alertas');
+  $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); }; go();
+}
+async function ocultos() {
+  $('#m').innerHTML = `<p class="help">Productos que no dan alertas. Si uno <b>vuelve</b>, toca «Volver a mostrar».<br>«Ya no vuelve»: si Zoho lo mueve otra vez, la alerta nueva sí aparece.</p>
+    <div class="bar"><input id="q" type="search" placeholder="Buscar"><button class="go" id="b">Buscar</button><button class="chip" id="vol">← Alertas</button></div><div id="r">Cargando…</div>`;
+  const go = async () => {
+    try {
+      const rows = await read('ocultos', { q:$('#q').value });
+      $('#r').innerHTML = rows.length ? `<p class="help">${rows.length} ocultos</p>` + rows.map(o => `<div class="card"><div class="row" style="cursor:default"><div><div class="t">${esc(o.name||o.item_id)}</div>
+        <div class="m">${o.desde_pi9 ? 'Lo excluiste en PI9' : `${MOTIVO[o.motivo]||o.motivo} · ${when(o.hidden_at)}`}</div></div>
+        <button class="chip" data-s="${esc(o.item_id)}">Volver a mostrar</button></div></div>`).join('') : '<p class="help">No hay productos ocultos.</p>';
+      $('#r').querySelectorAll('[data-s]').forEach(b => b.onclick = async () => { try { await write('mostrar', { item_id:b.dataset.s }); go(); } catch (e) { alert(e.message); } });
+    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  };
+  $('#vol').onclick = () => goTab('alertas');
+  $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); }; go();
 }
 const DRV = 'audit.drive.nuevos2';
 const DRV_DESDE = '2026-12-19T21:55:00Z'; // solo papeles escaneados desde aquí
