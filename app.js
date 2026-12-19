@@ -357,6 +357,13 @@ async function ownerCall(fn, okText) {
   try { S.err = null; const r = await fn(); S.msg = okText ? okText(r) : null; return r; }
   catch (e) { S.err = e.message; S.msg = null; } finally { render(); }
 }
+// El informe siempre se recalcula en la central antes de mostrarlo o descargarlo (incluye pendientes recién subidos).
+async function freshReport() {
+  if (pending().length) await sync();
+  const r = await ownerCall(() => rpc('report'));
+  if (r) S.report = r;
+  return !!r;
+}
 async function loadMembers() { if (S.me?.role === 'owner' && navigator.onLine) { try { S.members = await rpc('members'); } catch {} } }
 function download(name, data, type) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click();
@@ -403,7 +410,8 @@ document.addEventListener('click', async ev => {
   const t = ev.target.closest('[data-act],[data-tab],[data-filter],[data-open],[data-fix],[data-void],[data-af],[data-rc]');
   if (!t) return;
   const d = t.dataset;
-  if (d.tab) { S.tab = d.tab; S.open = null; S.confirm = null; S.msg = null; S.err = null; if (['assign', 'progress', 'admin'].includes(d.tab)) { await loadMembers(); if (d.tab !== 'admin') sync({ full: true }); } render(); return; }
+  if (d.tab) { S.tab = d.tab; S.open = null; S.confirm = null; S.msg = null; S.err = null; if (['assign', 'progress', 'admin'].includes(d.tab)) { await loadMembers(); if (d.tab !== 'admin') sync({ full: true }); } render();
+    if (d.tab === 'report' && navigator.onLine) { await freshReport(); render(); } return; }
   if (d.filter) { S.filter = d.filter; render(); return; }
   if (d.af) { S.afilter = d.af; render(); return; }
   if (d.rc) { S.rcat = d.rc; render(); return; }
@@ -474,14 +482,14 @@ document.addEventListener('click', async ev => {
         if (it && totalFor(ents, ref) === null) { await putEntry({ id: uuid(), campaign: S.campaign.id, device: S.device, at: new Date().toISOString(), by: S.me.name, state: 'local', ref, op: 'zero', qty: 0, unit: it.unit, reason }); n++; } }
       S.entries = await allEntries(); S.confirm = null; S.sel.clear(); S.msg = `${n} ceros guardados`; render(); sync(); return; }
     case 'loadreport': S.report = await ownerCall(() => rpc('report')); render(); return;
-    case 'xlsx': download(`Prime_Inventory_${S.report.campaign.mode}_${stamp()}.xlsx`, reportWorkbook(S.report), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); return;
-    case 'print': printReport(S.report); return;
+    case 'xlsx': if (!(await freshReport())) return; download(`Prime_Inventory_${S.report.campaign.mode}_${stamp()}.xlsx`, reportWorkbook(S.report), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); return;
+    case 'print': if (!(await freshReport())) return; printReport(S.report); return;
     case 'bkey': S.confirm = { op: 'bkey' }; render(); return;
     case 'okbkey': { S.confirm = null; const r = await ownerCall(() => newBackupKey()); if (r?.key) S.bkey = r.key; render(); return; }
     case 'copybkey': { const el = $('#bkey'); el.select(); try { await navigator.clipboard.writeText(el.value); S.msg = 'Clave copiada. Pégala en el script de Drive.'; } catch { S.msg = 'Mantén presionada la clave para copiarla.'; } render(); return; }
     case 'hidebkey': S.bkey = null; S.msg = null; render(); return;
     case 'godiff': S.tab = 'count'; S.filter = 'dif'; S.q = ''; S.open = null; render(); return;
-    case 'zohocsv': {
+    case 'zohocsv': { if (!(await freshReport())) return;
       const rep = S.report, official = rep.campaign.mode === 'official', date = new Date().toLocaleDateString('en-CA');
       const ref = `${official ? 'PI9' : 'PRUEBA'}-${date.replace(/-/g, '')}-${rep.campaign.id.slice(0, 6).toUpperCase()}`;
       const rows = zohoAdjustmentRows(rep, { date, reference: ref });
