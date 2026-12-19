@@ -43,3 +43,4 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 .stat span.muted{display:block;font-size:12px;margin-top:2px}
 .neg{color:#b42318}.pos{color:#1f7a3a}
 .recount{border-left:4px solid #1f5fa8}
+.stalebox{background:#fde8e8;border:1px solid #d33;color:#7a1010;border-radius:8px;padding:6px 8px;margin-top:6px;font-size:13px}

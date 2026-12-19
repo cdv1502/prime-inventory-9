@@ -96,6 +96,8 @@ function header() {
     ${c ? `<span class="badge ${c.mode === 'official' ? 'official' : 'train'}">${c.mode === 'official' ? 'OFICIAL' : 'ENTRENAMIENTO'}</span>` : ''}
     <span class="sync ${st[0]}" data-act="sync">${navigator.onLine ? '' : 'Sin red · '}${h(st[1])}</span></div>
     <div class="muted" style="color:#cfd8e3">${h(S.me?.name)} · <button class="devbtn" data-act="chdev" title="Cambiar equipo">📱 ${h(S.device)} ✎</button> · ${c ? h(c.name) : 'Sin campaña abierta'}</div>
+    ${(() => { const old = pending()[0]; const min = old ? Math.floor((Date.now() - Date.parse(old.at)) / 60000) : 0;
+      return min >= 10 ? `<div class="stalebox">⚠ Hay ${p} conteo(s) guardados solo en este equipo desde hace ${min} min. Están seguros aquí, pero busca wifi o señal para que lleguen a la central. No borres datos del navegador ni desinstales la app.</div>` : ''; })()}
     ${S.chdev ? `<div class="devbox">${devSelect(S.device)}<div class="grid2" style="margin-top:6px"><button class="b go" data-act="savedev">Guardar</button><button class="b alt" data-act="nodev">Cancelar</button></div></div>` : ''}</header>`;
 }
 function nav() {
@@ -526,13 +528,15 @@ document.addEventListener('keydown', ev => {
 let wasWide = wide();
 window.addEventListener('resize', () => { if (wide() !== wasWide) { wasWide = wide(); render(); } });
 window.addEventListener('online', () => sync());
+// Aviso si se intenta cerrar la pestaña con conteos que aún no llegan a la central.
+window.addEventListener('beforeunload', ev => { if (S.me && pending().length) { ev.preventDefault(); ev.returnValue = ''; } });
 window.addEventListener('offline', render);
 setInterval(() => { if (pending().length || Date.now() - Date.parse(S.lastSync || 0) > 60000) sync(); }, 15000);
 if ('serviceWorker' in navigator) {
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
   // Cuando llega una versión nueva, recarga una vez (sin perder nada: los conteos están en IndexedDB).
-  navigator.serviceWorker.addEventListener('controllerchange', () => { const typing = [...document.querySelectorAll('input,textarea')].some(el => el.type !== 'checkbox' && el.value); if (had && !typing && session() && S.me && !sessionStorage.getItem('pi9.reloaded')) { sessionStorage.setItem('pi9.reloaded', '1'); location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { const typing = [...document.querySelectorAll('input,textarea')].some(el => el.type !== 'checkbox' && el.value); if (had && !typing && !pending().length && session() && S.me && !sessionStorage.getItem('pi9.reloaded')) { sessionStorage.setItem('pi9.reloaded', '1'); location.reload(); } });
 }
 
 (async () => {
@@ -540,6 +544,7 @@ if ('serviceWorker' in navigator) {
   await load();
   S.lastBackup = await kvGet('lastBackup');
   S.zexports = (await kvGet('zexports')) || [];
+  if (S.me) askPersistent();
   render();
   if (session() && S.me) { await loadMembers(); sync({ full: !S.items.length }); }
 })();
