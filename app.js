@@ -1,6 +1,6 @@
 // Prime Inventory 9 · página única. Pantallas en español; informes para la empresa en inglés.
 import { CONFIG } from './config.js';
-import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword } from './api.js';
+import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es } from './api.js';
 import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
 import { linesFor, totalFor, category, CATEGORIES, totalsByUnit, matches, checkEntry } from './logic.js';
 import { buildXlsx, STYLE } from './xlsx.js';
@@ -356,14 +356,16 @@ document.addEventListener('click', async ev => {
   switch (d.act) {
     case 'login': {
       try {
-        S.err = null; await signIn($('#email').value.trim(), $('#pw').value);
+        const em = $('#email').value.trim(), pw = $('#pw').value;
+        if (!em || !pw) { S.err = !em ? 'Escribe tu correo.' : 'Escribe tu contraseña.'; render(); return; }
+        S.err = null; await signIn(em, pw);
         S.device = $('#dev').value; await kvSet('device', S.device);
         const me = await rpc('me'); S.me = { user: me.user, name: me.name, role: me.role }; await kvSet('me', S.me);
         S.tab = 'count'; await askPersistent(); await sync({ full: true });
-      } catch (e) { S.err = /ACCESO/.test(e.message) ? 'Esta cuenta no tiene acceso a Prime Inventory 9.' : e.message; signOut(); render(); }
+      } catch (e) { S.err = /ACCESO/.test(e.message) ? 'Esta cuenta no tiene acceso a Prime Inventory 9.' : es(e.message); signOut(); render(); }
       return;
     }
-    case 'forgot': S.recover = true; S.err = null; S.msg = null; render(); return;
+    case 'forgot': S.remail = $('#email')?.value.trim() || S.remail; S.recover = true; S.err = null; S.msg = null; render(); return;
     case 'cancelrec': S.recover = false; if (session()?.recovery) signOut(); S.err = null; S.msg = null; render(); return;
     case 'sendrec': { const email = $('#remail').value.trim(); S.remail = email; if (!email) { S.err = 'Escribe tu correo'; render(); return; }
       try { await sendRecovery(email); S.err = null; S.msg = 'Correo enviado. Ábrelo una sola vez y sigue el paso 2.'; } catch (e) { S.err = e.message; S.msg = null; } render(); return; }
