@@ -1,0 +1,131 @@
+// Prime Audit | audit-sync v12: each run also reads the P.O. list (1 call) into audit.po_status (received_status).
+// v11: purchase receives (PR) and bills also save refs (P.O. number + linked bill / receive numbers), so the
+// page can show which P.O./Bill Zoho already received. Probe also reads purchasereceives/bills/purchaseorders (read-only).
+// v10: invoices also save refs (SO numbers + reference). v6: Also saves each invoice/bill Zoho history (comments) into audit.doc_history ("hist" per run, default 10).
+// POST {"history":"<invoice_id>"} returns one invoice's Zoho history without saving.
+// Prime Audit | audit-sync v4. Reads Zoho documents (read-only) and stores each version in schema audit.
+// POST {"limit":10,"pages":3,"since":"2026-12-01"} with header x-pwc-key.
+const env=(k:string)=>Deno.env.get(k)?.trim()||"";
+const ORG="5505754";
+const reply=(x:unknown,s=200)=>Response.json(x,{status:s,headers:{"Cache-Control":"no-store"}});
+type Kind={path:string,single:string[],id:string[],num:string[],tok:"docs"|"bills"};
+const KINDS:Record<string,Kind>={
+  inv:{path:"invoices",single:["invoice"],id:["invoice_id"],num:["invoice_number"],tok:"docs"},
+  bill:{path:"bills",single:["bill"],id:["bill_id"],num:["bill_number"],tok:"bills"},
+  adj:{path:"inventoryadjustments",single:["inventory_adjustment","inventoryadjustment"],id:["inventory_adjustment_id","inventoryadjustment_id"],num:["reference_number"],tok:"docs"},
+  pr:{path:"purchasereceives",single:["purchasereceive","purchase_receive"],id:["purchasereceive_id","receive_id"],num:["purchasereceive_number","receive_number"],tok:"docs"},
+};
+const pick=(d:any,keys:string[])=>{for(const k of keys) if(d?.[k]!=null&&d[k]!=="") return d[k]; return undefined;};
+const arr=(x:any)=>Array.isArray(x)?x:[];
+const uniq=(xs:any[])=>[...new Set(xs.map(x=>String(x??"").trim()).filter(Boolean))].join(" · ").slice(0,300);
+// Otros números con que se conoce el documento.
+// inv: sales orders + referencia (para buscar por SO). pr: P.O. + Bills ligados. bill: P.O. + recibos ligados + referencia.
+const refsOf=(k:string,d:any)=>{
+  if(k==="inv") return uniq([d.salesorder_number,...arr(d.salesorders).map((s:any)=>s?.salesorder_number),d.reference_number]);
+  if(k==="pr") return uniq([d.purchaseorder_number,...arr(d.purchaseorders).map((s:any)=>s?.purchaseorder_number),
+    ...arr(d.bills).map((b:any)=>b?.bill_number)].map(x=>x?String(x):x)) || null;
+  if(k==="bill") return uniq([d.purchaseorder_number,...arr(d.purchaseorders).map((s:any)=>s?.purchaseorder_number),
+    ...arr(d.purchasereceives).map((r:any)=>r?.receive_number??r?.purchasereceive_number),d.reference_number]) || null;
+  return undefined;
+};
+const ids=(t:string)=>JSON.parse(t,(k,v,ctx?:{source?:string})=>(typeof v==="number"&&k.endsWith("_id")&&ctx?.source)?ctx.source:v);
+Deno.serve(async(req)=>{
+  const key=env("PWC_SYNC_KEY");
+  if(req.method!=="POST"||key.length<32||req.headers.get("x-pwc-key")!==key) return reply({error:"denied"},403);
+  const body=await req.json().catch(()=>({}));
+  const limit=Math.min(Math.max(Number(body?.limit)||10,0),80);
+  const since=Date.parse(body?.since||"2026-12-01T00:00:00-05:00");
+  const maxPages=Math.min(Number(body?.pages)||3,10);
+  let calls=0,listed=0,fetched=0; const skipped:string[]=[];
+  const svc=env("SUPABASE_SERVICE_ROLE_KEY");
+  const rpc=async(op:string,p:unknown,fn="audit_sync")=>{
+    const r=await fetch(env("SUPABASE_URL")+"/rest/v1/rpc/"+fn,{method:"POST",signal:AbortSignal.timeout(30000),
+      headers:{apikey:svc,Authorization:"Bearer "+svc,"Content-Type":"application/json"},body:JSON.stringify({op,p})});
+    if(!r.ok) throw Error("rpc_"+op+"_"+r.status+"_"+(await r.text()).slice(0,200));
+    return await r.json();
+  };
+  const toks:Record<string,string>={};
+  const token=async(t:"docs"|"bills")=>{
+    if(toks[t]) return toks[t];
+    const [c,s,r]=t==="docs"?[env("ZOHO_CLIENT_ID"),env("ZOHO_CLIENT_SECRET"),env("ZOHO_DOCS_REFRESH_TOKEN")]:[env("PWC_BILLS_CLIENT_ID"),env("PWC_BILLS_CLIENT_SECRET"),env("PWC_BILLS_REFRESH_TOKEN")];
+    const res=await fetch("https://accounts.zoho.com/oauth/v2/token",{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),body:new URLSearchParams({grant_type:"refresh_token",client_id:c,client_secret:s,refresh_token:r})});
+    const x=await res.json().catch(()=>null);
+    if(!x?.access_token) throw Error("oauth_"+t+"_"+(x?.error||res.status));
+    return toks[t]=x.access_token;
+  };
+  const get=async(t:"docs"|"bills",path:string,q="")=>{
+    calls++;
+    const r=await fetch("https://www.zohoapis.com/inventory/v1/"+path+"?organization_id="+ORG+q,{redirect:"error",signal:AbortSignal.timeout(20000),headers:{Authorization:"Zoho-oauthtoken "+await token(t)}});
+    const x=ids(await r.text());
+    if(!r.ok||x?.code!==0) throw Error("zoho_"+path.split("/")[0]+"_"+r.status+"_"+(x?.code??"")+"_"+String(x?.message??"").slice(0,80));
+    return x;
+  };
+  if(body?.history){
+    try{
+      const x=await get("docs","invoices/"+encodeURIComponent(String(body.history))+"/comments");
+      return reply({comments:(x.comments||[]).map((c:any)=>({when:c.date_formatted??c.date,time:c.time,who:c.commented_by,type:c.comment_type,text:c.description}))});
+    }catch(e){return reply({error:String((e as Error).message).slice(0,200)},502);}
+  }
+  if(body?.probe){
+    // Prueba de solo lectura: qué devuelve Zoho (resumen de campos). No guarda nada.
+    try{
+      const P=String(body.probe);
+      if(!/^(estimates|salesorders|invoices|purchasereceives|bills|purchaseorders)(\/\d+)?$/.test(P)) return reply({error:"path"},400);
+      const x=await get(P.startsWith("bills")?"bills":"docs",P,P.includes("/")?"":"&per_page=3");
+      const list=(Object.values(x).find(v=>Array.isArray(v))||[]) as any[];
+      const one=list[0]??Object.values(x).find(v=>v&&typeof v==="object"&&!Array.isArray(v)&&(v as any).line_items);
+      const slim=(o:any)=>o&&Object.fromEntries(Object.entries(o).filter(([k,v])=>typeof v!=="object"||v===null).slice(0,80));
+      const nested=one&&Object.fromEntries(Object.entries(one).filter(([k,v])=>Array.isArray(v)&&k!=="line_items").map(([k,v])=>[k,(v as any[]).slice(0,3).map(slim)]));
+      return reply({count:list.length,keys:one?Object.keys(one):[],sample:slim(one),nested});
+    }catch(e){return reply({error:String((e as Error).message).slice(0,200)},502);}
+  }
+  try{
+    for(const [k,c] of Object.entries(KINDS)){
+      for(let page=1;page<=maxPages;page++){
+        const x=await get(c.tok,c.path,"&per_page=200&page="+page+"&sort_column=last_modified_time&sort_order=D"+(k==="inv"||k==="bill"?"&filter_by=Status.All":""));
+        const list=(Object.values(x).find(v=>Array.isArray(v))||[]) as any[];
+        const docs=list.map(d=>({id:String(pick(d,c.id)??""),modified:d.last_modified_time})).filter(d=>d.id&&d.modified&&Date.parse(d.modified)>=since);
+        listed+=docs.length;
+        const r=docs.length?await rpc("need",{kind:k,docs}):{known:0};
+        if(docs.length<list.length||r.known>0||!x.page_context?.has_more_page) break;
+      }
+    }
+    // P.O.: 1 llamada por corrida. Guarda si Zoho ya la recibió (received / partially_received / to_be_received).
+    try{
+      const x=await get("docs","purchaseorders","&per_page=200&page=1&sort_column=last_modified_time&sort_order=D");
+      const pos=arr(x.purchaseorders).map((o:any)=>({id:String(o.purchaseorder_id??""),number:o.purchaseorder_number??"",vendor:o.vendor_name??"",date:o.date??"",
+        received:o.received_status??"",billed:o.billed_status??"",order:o.order_status??o.status??"",qty:o.total_ordered_quantity??"",yet:o.quantity_yet_to_receive??"",modified:o.last_modified_time??""}));
+      if(pos.length) await rpc("save",{pos},"audit_po");
+    }catch(e){skipped.push("po:"+String((e as Error).message).slice(0,60));}
+    const todo=limit?await rpc("take",{limit}):[];
+    for(const q of todo as {kind:string,id:string}[]){
+      try{
+        const c=KINDS[q.kind];
+        const x=await get(c.tok,c.path+"/"+q.id);
+        const d=pick(x,c.single);
+        if(!d||String(pick(d,c.id))!==q.id) throw Error("detail_mismatch");
+        const lines=(d.line_items||[]).map((l:any)=>({item_id:l.item_id?String(l.item_id):"",name:l.name??l.item_name??"",sku:l.sku??"",
+          qty:Number(q.kind==="adj"?l.quantity_adjusted:(q.kind==="pr"?(l.quantity_received??l.quantity):l.quantity))||0}));
+        await rpc("ingest",{kind:q.kind,doc:{id:q.id,number:pick(d,c.num)??"",date:d.date??d.receive_date??"",status:d.status??"",
+          party:d.customer_name??d.vendor_name??d.reason??"",refs:refsOf(q.kind,d),modified:d.last_modified_time||new Date().toISOString(),created:d.created_time??""},lines});
+        fetched++;
+      }catch(e){skipped.push(q.kind+":"+String((e as Error).message).slice(0,60));}
+    }
+    const hist=Math.min(Math.max(Number(body?.hist??10)||0,0),40);
+    const hneed=hist?await rpc("need",{limit:hist},"audit_history"):[];
+    for(const h of hneed as {kind:string,id:string}[]){
+      try{
+        const c=KINDS[h.kind];
+        const x=await get(c.tok,c.path+"/"+h.id+"/comments");
+        const items=(x.comments||[]).map((m:any)=>({when:m.date_formatted??m.date,time:m.time,who:m.commented_by,type:m.comment_type,text:m.description}));
+        await rpc("save",{kind:h.kind,id:h.id,items},"audit_history");
+      }catch(e){skipped.push("hist_"+h.kind+":"+String((e as Error).message).slice(0,60));}
+    }
+    const end=await rpc("run",{calls,listed,fetched,error:skipped.length?skipped.slice(0,10).join(" | "):null});
+    return reply({calls,listed,fetched,pending:end.pending,skipped});
+  }catch(e){
+    const msg=String((e as Error).message).slice(0,300);
+    try{await rpc("run",{calls,listed,fetched,error:msg})}catch{}
+    return reply({error:msg,calls,listed,fetched},502);
+  }
+});

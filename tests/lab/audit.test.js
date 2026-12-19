@@ -6,7 +6,9 @@ const M = G.root.createFolder(mes); const f1 = M.createFolder('18846'); const v 
 G.File('18846 Pallet 1 de 2.mp4', v.getId(), 'video/mp4', Buffer.from('x'));
 G.File('Scanned_20261219.pdf', inv.getId(), 'application/pdf', fs.readFileSync(__dirname + '/scan.pdf'));
 const e1 = M.createFolder('est 678'); e1.createFolder('invoice'); G.File('Scanned_est.pdf', e1.getFoldersByName('invoice').next().getId(), 'application/pdf', fs.readFileSync(__dirname + '/scan.pdf'));
-const FX = { estado: { ultima: { fin: new Date().toISOString() }, alertas: 563, eventos: 3049, no_cuadra: 0, alertas_7d: 215, documentos: 173, sin_marcar: 53, casos_abiertos: 0, llegadas_sin_marcar: 23, casos_corregidos_zoho: 0 },
+const FX = { estado: { ultima: { fin: new Date().toISOString() }, alertas: 563, eventos: 3049, no_cuadra: 0, alertas_7d: 215, documentos: 173, sin_marcar: 53, casos_abiertos: 0, llegadas_sin_marcar: 4, po_por_recibir: 4, casos_corregidos_zoho: 0 },
+  bills: [{ kind: 'bill', doc_id: 'b1', number: '171', party: 'choice', doc_date: '2026-12-14', refs: 'PO-01384', po: 'PO-01384', prs: 'PR-00927', zoho_rec: 'completo', cajas: 63 },
+    { kind: 'bill', doc_id: 'b2', number: '4003', party: 'THREE KING', doc_date: '2026-12-18', refs: 'PO-01388', po: 'PO-01388', zoho_rec: 'pendiente', qty_yet: 120, cajas: 120 }],
   despachos: [{ kind: 'inv', refs: 'SO-09015 · VAN-864123', cajas: 2.32, fotos: 0, party: 'Hkahstore Set Store', doc_id: 'd48', number: 'INV-18848', doc_date: '2026-12-18' },
     { kind: 'inv', refs: 'PH-13977404', cajas: 536, fotos: 8, party: 'KING OUTLET', doc_id: 'd46', number: 'INV-18846', doc_date: '2026-12-18' }] };
 const DOC = { doc: { kind: 'inv', doc_id: 'd46', number: 'INV-18846', party: 'KING OUTLET', refs: 'PH-13977404', doc_date: '2026-12-18', status: 'paid' },
@@ -23,7 +25,7 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
     const tok = (q.headers().authorization || '').slice(7);
     if (p === '/auth/v1/token') { const b = q.postDataJSON(); return b.password === 'pw' ? j({ access_token: b.email === 'owner@lab' ? 'tok-o' : 'tok-c', refresh_token: 'r', expires_at: Date.now() / 1000 + 3600, user: { email: b.email } }) : j({ error_description: 'Invalid login credentials' }, 400); }
     if (tok === 'tok-c') return j({ message: 'Solo el titular puede ver la auditoría' }, 400);
-    if (p === '/rest/v1/rpc/audit_read') { const b = q.postDataJSON(); if (b.op === 'documento') return j(['INV-18846'].includes(b.p.q) ? { ...DOC, evidencias: S.ev } : null); return j(FX[b.op] ?? []); }
+    if (p === '/rest/v1/rpc/audit_read') { const b = q.postDataJSON(); if (b.op === 'documento') return j(['INV-18846'].includes(b.p.q) ? { ...DOC, evidencias: S.ev } : null); return j(b.op === 'despachos' && b.p.kind === 'bill' ? FX.bills : FX[b.op] ?? []); }
     if (p === '/rest/v1/rpc/audit_write') { const b = q.postDataJSON(); if (b.op === 'evidencia') { S.ev.push({ id: S.ev.length + 1, path: b.p.path, tipo: b.p.tipo }); return j({ ok: true }); } return j({ ok: true }); }
     if (p === '/rest/v1/rpc/audit_conteo') return j({ campana: { name: 'practica', status: 'open' }, productos: [], pendientes: 0 });
     if (p === '/rest/v1/rpc/audit_pallet_registrar') { S.reg++; return j(true); }
@@ -55,6 +57,13 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
   await pg.click('[data-a="despachos:sin_marcar"]'); await pg.waitForTimeout(1500);
   const t = await pg.textContent('#r');
   ok('Despachos: 🎥 1 de 2 en INV-18846 y "sin video" en la otra', /🎥 1 de 2/.test(t) && /sin video/.test(t), t.replace(/\s+/g, ' ').slice(0, 200));
+  // Purchase orders (P.O.): las que Zoho ya recibió salen marcadas solas
+  ok('pestañas Invoices y P.O.', /Invoices/.test(await pg.textContent('nav')) && /P\.O\./.test(await pg.textContent('nav')) && !/Despachos|Llegadas/.test(await pg.textContent('nav')));
+  await pg.click('nav button[data-t="llegadas"]'); await pg.waitForTimeout(1200);
+  const po = (await pg.textContent('#m')).replace(/\s+/g, ' ');
+  ok('P.O.: PO-01384 recibida en Zoho, PO-01388 sin recibir', /PO-01384 · 171/.test(po) && /Recibida en Zoho/.test(po) && /PR-00927/.test(po) && /Sin recibir en Zoho/.test(po), po.slice(0, 300));
+  ok('P.O.: chip "Sin recibir en Zoho (4)"', /Sin recibir en Zoho \(4\)/.test(await pg.textContent('#ch')));
+  await pg.screenshot({ path: require('os').tmpdir() + '/audit_po.png' });
   // Buscar solo con número
   await pg.click('nav button:has-text("Buscar")'); await pg.fill('#q', '18846'); await pg.click('#b'); await pg.waitForTimeout(1200);
   ok('Buscar con solo el número (18846) encuentra INV-18846', /KING OUTLET/.test(await pg.textContent('#r')), (await pg.textContent('#r')).slice(0, 80));
