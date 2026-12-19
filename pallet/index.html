@@ -186,7 +186,14 @@ function pedirOrden(aviso = '', err = '') {
       if (!k || r.legible === false) { $('#iam').innerHTML = '<span class="err">No pude leer el número. Toma otra foto más cerca, o escríbelo.</span>'; return; }
       setTipo(k); $('#num').value = k === 'inv' ? n.replace(/^0+/, '') : n;
       alt = k === 'inv' && r.so ? ['SO-' + r.so] : [];
-      $('#iam').innerHTML = `✅ Leí <b>${esc(TIPOS[k][0])} ${esc($('#num').value)}</b>${r.cliente ? ` · ${esc(r.cliente)}` : ''}. Revisa que esté bien y toca <b>Seguir</b>.`;
+      const v = r.verificacion || {}, lei = `<b>${esc(TIPOS[k][0])} ${esc($('#num').value)}</b>${r.cliente ? ` · ${esc(r.cliente)}` : ''}`;
+      // Nunca se guarda a ciegas: si no se pudo comprobar, se pide revisar el número.
+      $('#iam').innerHTML = v.conflicto ? `⚠️ Leí ${lei}, pero el papel tiene un SO de otra orden. <b>Mira bien el número</b> y corrígelo si hace falta.`
+        : v.existe === false ? `⚠️ Leí ${lei}, pero <b>no lo encuentro en Zoho</b>. Mira el número en el papel y corrígelo si hace falta. (Si la orden es de hace minutos, puede tardar 30 min en salir.)`
+        : v.cliente_ok === false ? `⚠️ Leí ${lei}, pero en Zoho ese número es de <b>otro cliente</b>. Mira bien el número.`
+        : v.existe ? `✅ Leí ${lei} · <b>comprobado en Zoho</b>. Toca <b>Seguir</b>.`
+        : `Leí ${lei}. Los estimates no se pueden comprobar: <b>mira que el número sea igual al papel</b> y toca Seguir.`;
+      if (v.existe === false || v.conflicto || v.cliente_ok === false) $('#num').select();
     } catch (e) { $('#iam').innerHTML = `<span class="err">${esc(e.message)}</span> Escríbelo a mano:`; }
   };
   const go = async () => {

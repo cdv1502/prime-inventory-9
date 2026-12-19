@@ -112,7 +112,7 @@
 <script type="module">
 import { CONFIG } from '../config.js';
 import { abrirFoto, renderScan, ajustarBordes, conectarBoton } from '../pallet/scan.js';
-import { getCfg as palCfg, status as palStatus, upload as palUpload, toJpeg, readNumber } from '../pallet/drive.js';
+import { getCfg as palCfg, status as palStatus, upload as palUpload, toJpeg, readNumber, nuevos as palNuevos, bajar as palBajar, marcar as palMarcar } from '../pallet/drive.js';
 const SESSION = 'audit.session'; // separada de Prime Inventory: en un teléfono prestado, cada app tiene su propia cuenta
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -172,8 +172,48 @@ const palTag = s => !s ? '' : !s.found || !s.videos ? '<span class="pv no">🎥 
 const hora = () => new Date().toLocaleString('sv-SE', { timeZone:'America/New_York' }).slice(0, 16).replace(':', '.');
 async function aDrive(d, blob, name, mime) {
   if (!palCfg() || d.kind !== 'inv') return '';
-  try { await palUpload(blob, { doc:d.number, alt:palDoc(d.number, d.refs).alt, sub:'invoice', name, mime }); return ' · copia en Drive ✓'; }
+  try { await palUpload(blob, { doc:d.number, alt:palDoc(d.number, d.refs).alt, sub:'invoice', name, mime, desc:true }); return ' · copia en Drive ✓'; }
   catch (e) { return ` · <span class="err">Drive: ${esc(e.message)}</span>`; }
+}
+// PDF → páginas JPEG (pdf.js en el teléfono)
+async function pdfAPaginas(data, onPage) {
+  const pdfjs = await import(PDFJS + 'pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
+  const pdf = await pdfjs.getDocument({ data }).promise, n = Math.min(pdf.numPages, 20);
+  for (let i = 1; i <= n; i++) {
+    const pg = await pdf.getPage(i), v1 = pg.getViewport({ scale:1 }), k = Math.min(3, 1700 / Math.max(v1.width, v1.height));
+    const vp = pg.getViewport({ scale:k }), c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
+    await pg.render({ canvasContext:cx, viewport:vp }).promise;
+    await onPage(await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85)), i, n);
+  }
+  return n;
+}
+// Trae solos los papeles que escaneaste con la app de Drive en pallets → mes → número → invoice, y los pega a su factura.
+let importando = null;
+const carpetaAQ = c => { c = String(c).trim().toLowerCase(); let m = c.match(/^(\d+)$/); if (m) return 'INV-' + m[1];
+  m = c.match(/^so\s*0*(\d+)$/); if (m) return 'SO-' + m[1].padStart(5, '0'); return null; };
+function traerDeDrive(onMsg) {
+  if (!palCfg()) return Promise.resolve(null);
+  if (importando) return importando;
+  importando = (async () => {
+    const hechos = [], sinFactura = [];
+    const fs = await palNuevos();
+    for (const f of fs) {
+      const q = carpetaAQ(f.carpeta);
+      const x = q ? await read('documento', { q, kind:'inv' }).catch(() => null) : null;
+      if (!x?.doc) { sinFactura.push(f.carpeta); continue; }
+      const d = x.doc;
+      onMsg?.(`📥 Trayendo el papel de ${d.number}…`);
+      const blob = await palBajar(f.id);
+      let n = 1;
+      if (/pdf/i.test(f.mime)) n = await pdfAPaginas(new Uint8Array(await blob.arrayBuffer()), b => uploadBlob(d, b, 'escaneo'));
+      else await uploadBlob(d, await toJpeg(blob, 2000), 'escaneo');
+      await palMarcar(f.id);
+      hechos.push({ number:d.number, party:d.party, n });
+    }
+    return { hechos, sinFactura:[...new Set(sinFactura)] };
+  })().finally(() => { setTimeout(() => { importando = null; }, 1000); });
+  return importando;
 }
 const TIPOS = {
   no_cuadra_con_despacho: 'Factura no cuadra con lo que salió',
@@ -189,7 +229,8 @@ const EST = { completo:'✅ Salió completo', falto:'⚠️ Faltó algo', cambio
 const ESTB = { completo:'✅ Llegó completo', falto:'⚠️ Faltó algo', cambio:'🔄 Llegó otro producto' };
 const estTxt = (k, e) => (k === 'bill' ? ESTB : EST)[e];
 const CASO = { abierto:'Abierto', avisado:'Avisado al jefe', corregido:'Corregido en Zoho', cerrado:'Cerrado' };
-function openDoc(n, kind) { tab='documento'; shell(); docKind = kind || null; $('#q').value=n; $('#b').click(); }
+let autoIA = null; // al abrir un papel nuevo de Drive, la IA lo lee sola
+function openDoc(n, kind, ia) { autoIA = ia ? n : null; tab='documento'; shell(); docKind = kind || null; $('#q').value=n; $('#b').click(); }
 function goTab(t, f) { tab = t; if (f !== undefined) listFilter = f; shell(); }
 function salir() { localStorage.removeItem(SESSION); tab = 'hoy'; $('#st').textContent = ''; login('Sesión cerrada.'); }
 function login(msg='') {
@@ -223,8 +264,23 @@ async function alertas() {
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#ti').onchange = go; go();
 }
+const DRV = 'audit.drive.nuevos';
+function pintaDrive() {
+  const el = $('#drv'); if (!el) return;
+  const L = JSON.parse(sessionStorage.getItem(DRV) || '[]');
+  el.innerHTML = L.length ? `<div class="card"><div class="t">📥 ${L.length} papel${L.length > 1 ? 'es' : ''} nuevo${L.length > 1 ? 's' : ''} de Drive</div>
+    <div class="m">Ya están pegados a su factura. Toca uno: la IA lee los checks y tú solo revisas.</div>
+    ${L.map(h => `<div class="row" style="margin-top:8px"><div><b>${esc(h.number)}</b> · ${esc(h.party)} <span class="m">(${h.n} pág.)</span></div><button class="go" data-rev="${esc(h.number)}">Revisar</button></div>`).join('')}</div>` : '';
+  el.querySelectorAll('[data-rev]').forEach(b => b.onclick = () => {
+    sessionStorage.setItem(DRV, JSON.stringify(L.filter(h => h.number !== b.dataset.rev))); openDoc(b.dataset.rev, 'inv', true); });
+}
 function hoy() {
-  $('#m').innerHTML = `<div id="r">Cargando…</div>`;
+  $('#m').innerHTML = `<div id="drv"></div><div id="r">Cargando…</div>`;
+  pintaDrive();
+  if (palCfg()) traerDeDrive(m => { const el = $('#drv'); if (el && !el.querySelector('.card')) el.innerHTML = `<p class="help">${esc(m)}</p>`; })
+    .then(r => { if (!r) return; const L = JSON.parse(sessionStorage.getItem(DRV) || '[]');
+      r.hechos.forEach(h => { if (!L.some(z => z.number === h.number)) L.push(h); }); sessionStorage.setItem(DRV, JSON.stringify(L)); pintaDrive(); })
+    .catch(e => { const el = $('#drv'); if (el) el.innerHTML = `<p class="help err">No pude revisar Drive: ${esc(e.message)}</p>`; });
   (async () => {
     try {
       const s = await read('estado');
@@ -321,6 +377,9 @@ async function papelNuevo(f) {
   let r;
   try { r = await readNumber(await toJpeg(f), { jwt: await tok() }); }
   catch (e) { st(`<span class="err">${esc(e.message)}</span>`); return; }
+  const v = r.verificacion || {};
+  if (v.conflicto) { st(`⚠️ El papel dice <b>INV-${esc(r.factura)}</b> y <b>SO-${esc(r.so)}</b>, pero en Zoho ese SO es de otra factura. Busca la factura a mano abajo.`); $('#q').value = 'INV-' + r.factura; return; }
+  if (v.cliente_ok === false) { st(`⚠️ Leí <b>${esc(v.zoho?.number || '')}</b>, pero en Zoho es de <b>${esc(v.zoho?.party || 'otro cliente')}</b> y el papel dice <b>${esc(r.cliente)}</b>. Revisa el número y búscalo abajo.`); $('#q').value = v.zoho?.number || ''; return; }
   const cands = [r.factura && 'INV-' + r.factura, r.so && 'SO-' + r.so, r.estimate && 'EST-' + r.estimate].filter(Boolean);
   if (!cands.length || r.legible === false) { st('<span class="err">No pude leer el número. Toma otra foto más cerca, o busca la factura abajo.</span>'); return; }
   let found = null;
@@ -332,7 +391,8 @@ async function papelNuevo(f) {
     const cam = $('#cam'), t = $('#r .card .t');
     if (cam && t && t.textContent.includes(found.number)) {
       const dt = new DataTransfer(); dt.items.add(f); cam.files = dt.files; await cam.onchange({ target:cam });
-      $('#camst').innerHTML = `🤖 Leí <b>${esc(found.number)}</b>${r.cliente ? ` · ${esc(r.cliente)}` : ''}. Revisa que sea esta factura y toca <b>✅ Guardar</b>.`;
+      const tipoL = r.factura ? 'Factura' : r.so ? `SO-${esc(r.so)} → factura` : 'Estimate';
+      $('#camst').innerHTML = `🤖 Leí ${tipoL} <b>${esc(found.number)}</b> · ${esc(found.party || r.cliente || '')} ${v.existe ? '· <b>comprobado en Zoho ✓</b>' : ''}. Revisa que sea esta factura y toca <b>✅ Guardar</b>.`;
       $('#scanv')?.scrollIntoView({ behavior:'smooth', block:'center' });
       return;
     }
@@ -463,6 +523,7 @@ function documento() {
         el.innerHTML = `${falta ? `⚠️ <b>Falta${s.esperadas - s.videos > 1 ? 'n' : ''} ${s.esperadas - s.videos} video${s.esperadas - s.videos > 1 ? 's' : ''}:</b> hay ${s.videos} de ${s.esperadas} pallets.` : `✅ <b>${s.videos} video${s.videos > 1 ? 's' : ''}</b>${s.esperadas ? ` (${s.esperadas} pallet${s.esperadas > 1 ? 's' : ''})` : ''}.`}
           ${s.papeles ? ` · 📄 ${s.papeles} papel${s.papeles > 1 ? 'es' : ''} en Drive` : ''}<br>${carpeta}`;
       }).catch(e => { const el = $('#palm'); if (el) el.innerHTML = `<span class="err">No se pudo ver Drive: ${esc(e.message)}</span>`; });
+      if (autoIA === d.number && $('#ia') && !x.despacho) { autoIA = null; setTimeout(() => $('#ia')?.click(), 300); }
       document.querySelectorAll('[data-e]').forEach(bt => bt.onclick = async () => {
         const est = bt.dataset.e;
         document.querySelectorAll('[data-e]').forEach(z => z.classList.toggle('sel', z === bt));
@@ -571,17 +632,8 @@ function documento() {
         if (!/pdf/i.test(f.type) && !/\.pdf$/i.test(f.name)) { const dt = new DataTransfer(); dt.items.add(f); $('#cam').files = dt.files; return $('#cam').onchange({ target:$('#cam') }); }
         try {
           $('#camst').textContent = 'Abriendo el PDF…';
-          const pdfjs = await import(PDFJS + 'pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
-          const pdf = await pdfjs.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
-          const n = Math.min(pdf.numPages, 20), copia = aDrive(d, f, `Papel ${d.number} · ${hora()}.pdf`, 'application/pdf');
-          for (let i = 1; i <= n; i++) {
-            $('#camst').textContent = `Subiendo página ${i} de ${n}…`;
-            const pg = await pdf.getPage(i), v1 = pg.getViewport({ scale:1 }), k = Math.min(3, 1700 / Math.max(v1.width, v1.height));
-            const vp = pg.getViewport({ scale:k }), c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
-            const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
-            await pg.render({ canvasContext:cx, viewport:vp }).promise;
-            await uploadBlob(d, await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85)), 'escaneo');
-          }
+          const copia = aDrive(d, f, `Papel ${d.number} · ${hora()}.pdf`, 'application/pdf');
+          const n = await pdfAPaginas(new Uint8Array(await f.arrayBuffer()), (b, i, tot) => { $('#camst').textContent = `Subiendo página ${i} de ${tot}…`; return uploadBlob(d, b, 'escaneo'); });
           $('#camst').textContent = 'Guardando copia en Drive…';
           $('#camst').innerHTML = `${n} página${n>1?'s':''} guardada${n>1?'s':''} ✓${await copia}`; await new Promise(r => setTimeout(r, 1200)); await go();
         } catch (e) { $('#camst').innerHTML = `<span class="err">No se pudo leer el PDF: ${esc(e.message)}</span>`; }

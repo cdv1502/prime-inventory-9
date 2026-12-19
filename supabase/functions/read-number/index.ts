@@ -28,6 +28,14 @@ Return the document numbers printed on it, exactly as printed:
 - legible: false if the photo is too blurry or is not one of these papers.
 Never guess digits you cannot read: use "" instead. Ignore handwriting.`;
 
+// ¿Es el mismo cliente? Compara palabras (sin LLC, INC, etc.).
+function mismoCliente(a: string, b: string) {
+  const w = (s: string) => new Set(String(s).toUpperCase().replace(/[^A-Z0-9 ]/g, " ").split(/\s+/).filter(x => x.length > 1 && !["LLC", "INC", "CORP", "CO", "THE", "AND", "OF"].includes(x)));
+  const A = w(a), B = w(b); if (!A.size || !B.size) return null;
+  let n = 0; A.forEach(x => { if (B.has(x)) n++; });
+  return n / Math.min(A.size, B.size) >= 0.5;
+}
+
 async function verifyPallet(u: string, k: string, db: any) {
   if (!URL_RE.test(u) || !k || k.length < 20) return false;
   const { data } = await db.rpc("audit_numero", { op: "script_ok", p: { u } });
@@ -92,7 +100,19 @@ Deno.serve(async (req) => {
     const res = ok ? { factura: dig(x.factura), so: dig(x.so), estimate: dig(x.estimate), cliente: x.cliente ? String(x.cliente).slice(0, 80) : null, legible: !!x.legible } : null;
     await db.rpc("audit_numero", { op: "log", p: { origen, model: MODEL, input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, cost_usd: cost.toFixed(5), ok, error: ok ? null : String(r.stop_reason), resultado: res } });
     if (!ok) return out({ error: "La IA no pudo leer el papel." }, 502);
-    return out({ ...res, costo_usd: Number(cost.toFixed(5)) });
+    // Comprueba el número contra lo que Prime Audit ya leyó de Zoho (factura por número; SO por las referencias).
+    const { data: v } = await db.rpc("audit_numero", { op: "verificar", p: { factura: res!.factura ?? "", so: res!.so ?? "" } });
+    const tipo = res!.factura ? "factura" : res!.so ? "so" : res!.estimate ? "estimate" : null;
+    const z = tipo === "factura" ? v?.factura : tipo === "so" ? v?.so : null;
+    const conflicto = !!(v?.factura && v?.so && v.factura.number !== v.so.number); // el SO del papel es de otra factura
+    const verificacion = {
+      tipo,
+      existe: tipo === "estimate" ? null : !!z,            // estimates no se pueden comprobar (Zoho no los da)
+      cliente_ok: z && res!.cliente ? mismoCliente(res!.cliente, z.party) : null,
+      conflicto,
+      ...(origen !== "pallet" && z ? { zoho: z } : {}),   // la página Pallet no recibe datos de Zoho
+    };
+    return out({ ...res, verificacion, costo_usd: Number(cost.toFixed(5)) });
   } catch (e) {
     return out({ error: String((e as Error).message ?? e).slice(0, 200) }, 500);
   }
