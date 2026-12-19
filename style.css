@@ -45,3 +45,4 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 .recount{border-left:4px solid #1f5fa8}
 .stalebox{background:#fde8e8;border:1px solid #d33;color:#7a1010;border-radius:8px;padding:6px 8px;margin-top:6px;font-size:13px}
 .updbox{background:#e6f4ea;border:1px solid #1f7a3a;color:#123;border-radius:8px;padding:6px 8px;margin-top:6px;font-size:13px}.updbox .b{padding:4px 10px;margin-left:6px;width:auto;display:inline-block}
+.listo{margin-top:6px}.listo .li{padding:5px 0;border-bottom:1px solid #eef1f4;font-size:14px}.listo .li.bad{color:#8a1010;font-weight:600}

@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves } from './api.js';
 import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
-import { linesFor, totalFor, category, CATEGORIES, totalsByUnit, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual } from './logic.js';
+import { linesFor, totalFor, category, CATEGORIES, totalsByUnit, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual, readiness } from './logic.js';
 import { buildXlsx, STYLE } from './xlsx.js';
 
 const $ = s => document.querySelector(s);
@@ -60,6 +60,11 @@ async function sync({ full = false } = {}) {
       }
     }
     S.entries = await allEntries();
+    // Titular: cada 5 min mira en Prime Audit si Zoho se movió desde el corte (órdenes o llegadas durante el conteo).
+    if (S.me?.role === 'owner' && S.campaign && (full || Date.now() - (S.liveAt || 0) > 5 * 60000)) {
+      S.liveAt = Date.now(); const m = await conteoMoves(S.campaign.id);
+      if (m) S.live = { n: (m.productos || []).length, pend: m.pendientes ?? 0 };
+    }
     S.lastSync = new Date().toISOString(); await kvSet('lastSync', S.lastSync);
     S.err = null;
   } catch (e) {
@@ -98,6 +103,7 @@ function header() {
     <div class="muted" style="color:#cfd8e3">${h(S.me?.name)} · <button class="devbtn" data-act="chdev" title="Cambiar equipo">📱 ${h(S.device)} ✎</button> · ${c ? h(c.name) : 'Sin campaña abierta'}</div>
     ${(() => { const old = pending()[0]; const min = old ? Math.floor((Date.now() - Date.parse(old.at)) / 60000) : 0;
       return min >= 10 ? `<div class="stalebox">⚠ Hay ${p} conteo(s) guardados solo en este equipo desde hace ${min} min. Están seguros aquí, pero busca wifi o señal para que lleguen a la central. No borres datos del navegador ni desinstales la app.</div>` : ''; })()}
+    ${S.live?.n && S.campaign ? `<div class="stalebox">⚠ Zoho cambió <b>${S.live.n}</b> producto${S.live.n > 1 ? 's' : ''} desde el corte (órdenes o llegadas)${S.live.pend ? `. <b>${S.live.pend}</b> sin decidir` : ''}. <a href="../audit/" target="_blank" rel="noopener" style="color:inherit"><b>Abrir Prime Audit</b></a></div>` : ''}
     ${S.updateReady ? `<div class="updbox">Versión nueva lista. Se aplica sola al terminar lo pendiente. <button class="b go" data-act="doupdate">Actualizar ahora</button></div>` : ''}
     ${S.chdev ? `<div class="devbox">${devSelect(S.device)}<div class="grid2" style="margin-top:6px"><button class="b go" data-act="savedev">Guardar</button><button class="b alt" data-act="nodev">Cancelar</button></div></div>` : ''}</header>`;
 }
@@ -170,7 +176,7 @@ function viewItem() {
   const nx = S.saved === i.ref ? nextDiff() || nextUncounted() : null;
   const live = lines.filter(l => !l.voided);
   const others = [...new Set(live.map(l => l.by).filter(b => b && b !== S.me.name))];
-  const warn = cf?.op === 'count' ? unusual({ qty: cf.qty, total: t, stock: S.me.role === 'owner' ? i.stock : null }) : [];
+  const warn = cf?.op === 'count' ? unusual({ qty: cf.qty, total: t, stock: S.me.role === 'owner' ? i.stock : null, lim: i.lim }) : [];
   return `${wide() ? '' : '<button class="b alt" data-act="back">← Volver a la lista</button>'}
   <div class="card"><div class="iname">${h(i.name)}</div><div class="muted">SKU ${h(i.sku || '—')}</div>
     <div class="unit">${h(i.unit)}</div><div>Total: <b>${t === null ? 'sin contar' : `${t} ${h(i.unit)}`}</b></div>
@@ -275,7 +281,7 @@ function zohoCard() {
   const mv = S.report.moves || {}, adj = S.report.rows.filter(r => r.mov_ajuste).length;
   const prev = (S.zexports || []).filter(x => x.campaign === S.report.campaign.id);
   return `<div class="card"><b>Plantilla de ajuste de Zoho</b> <span class="muted">· solo crea un archivo, no cambia Zoho</span>
-    <div class="muted">${n} líneas (solo productos con diferencia). Estado "Draft". Columnas: New Quantity on Hand = contado · <b>Quantity Adjusted</b> = contado − (Zoho al corte + lo que se movió en Zoho antes de contarlo). Al importar usa <b>Quantity Adjusted</b>.</div>
+    <div class="muted">${n} líneas (solo productos con diferencia). Estado "Draft". Columnas: New Quantity on Hand = contado · <b>Quantity Adjusted</b> = contado − (Zoho al corte + lo que se movió en Zoho antes de contarlo). Al importar usa <b>Quantity Adjusted</b> y deja sin usar "New Quantity on Hand". Pásale al jefe la guía "PI9 · How to import the year-end count into Zoho" (en Drive).</div>
     ${S.report.campaign.mode !== 'official' ? '<div class="warnbox">Campaña de ENTRENAMIENTO: el archivo sale marcado "DO NOT IMPORT".</div>' : ''}
     ${mv.ok === false ? '<div class="warnbox">⚠ No se pudo leer Prime Audit. El archivo usa solo la foto de Zoho al corte.</div>' : ''}
     ${adj ? `<div class="muted">✓ ${adj} producto${adj > 1 ? 's' : ''} ajustado${adj > 1 ? 's' : ''} por órdenes o llegadas durante el conteo.</div>` : ''}
@@ -287,6 +293,10 @@ function zohoCard() {
 function viewAdmin() {
   const c = S.campaign;
   return `${notes()}
+  <div class="card"><b>✅ Revisión antes de empezar</b> <span class="muted">· revisa todo de una vez</span>
+    ${S.listo ? `<div class="listo">${S.listo.map(([k, t]) => `<div class="li ${k}">${{ ok: '✅', warn: '⚠️', bad: '❌' }[k]} ${h(t)}</div>`).join('')}</div>
+      <div class="muted">${S.listo.some(x => x[0] === 'bad') ? 'Arregla lo que tiene ❌ antes de empezar.' : 'Todo lo importante está bien. Revisa los ⚠️.'}</div>` : '<div class="muted">Tócalo antes de empezar el conteo y al empezar cada día.</div>'}
+    <button class="b" style="margin-top:8px" data-act="listo">Revisar ahora</button></div>
   <div class="card"><b>Campaña</b><br>${c ? `${h(c.name)} · ${c.mode === 'official' ? 'OFICIAL' : 'ENTRENAMIENTO'} · corte Zoho ${fmtTime(c.cut_synced_at)}` : 'No hay campaña abierta.'}
   ${c ? `<div class="grid2" style="margin-top:8px"><button class="b" data-act="backup">Descargar respaldo</button><button class="b alt" data-act="laterread">Guardar lectura nueva de Zoho</button></div>
     <div class="muted">Último respaldo descargado en este equipo: ${fmtTime(S.lastBackup)}</div>
@@ -523,6 +533,10 @@ document.addEventListener('click', async ev => {
     case 'backup': { const r = await ownerCall(() => rpc('export'));
       if (r) { download(`PI9_respaldo_${stamp()}.json`, JSON.stringify(r), 'application/json'); S.lastBackup = new Date().toISOString(); await kvSet('lastBackup', S.lastBackup);
         S.msg = `Respaldo descargado: ${r.entries.length} registros. Súbelo a Drive.`; render(); } return; }
+    case 'listo': { if (pending().length) await sync();
+      const d = await ownerCall(() => rpc('listo')); if (!d) return;
+      const mv = d.campaign ? await conteoMoves(d.campaign.id) : null;
+      S.listo = readiness(d, { online: navigator.onLine, pending: pending().length, updateReady: !!S.updateReady, moves: mv }, fmtTime); render(); return; }
     case 'laterread': await ownerCall(() => rpc('later_read'), r => `${r.changed_since_cut} productos cambiaron en Zoho desde el corte (el corte no cambia)`); return;
     case 'opencamp': { const name = $('#cname').value.trim(); if (!name) { S.err = 'Escribe un nombre'; render(); return; }
       await ownerCall(() => rpc('open', { name, mode: $('#cmode').value }), r => `Campaña abierta: ${r.eligible} productos a contar, ${r.items} en el corte`);
