@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Prime Audit</title>
 <link rel="icon" href="../icon-192.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap">
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2430; --mut:#667085; --line:#e4e7ec; --acc:#1f5eff; --red:#c4320a; --grn:#067647; --amb:#b54708; }
   * { box-sizing:border-box; }
@@ -75,6 +77,28 @@
   details.mas > summary::before { content:'▸ '; } details.mas[open] > summary::before { content:'▾ '; }
   @media print { header, nav, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } }
   @media (max-width:640px) { th.hide, td.hide { display:none; } }
+  /* Diseño "Niebla fría" (azul pastel, fondo calmado, letra Outfit) · elegido por Christian 2026-12-19 */
+  :root { --bg:#EDF1F5; --card:#F7F9FB; --ink:#14213A; --mut:#4C5A70; --line:#E3E8EE; --acc:#9DC1EC; --accink:#0F2540; --accsoft:#DCE8F7; --bar:#5B8FD1; --red:#B42318; --grn:#04704F; --amb:#8A5300; }
+  body { font-family:'Outfit',system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  header { background:var(--bg); color:var(--ink); border-bottom:1px solid var(--line); }
+  header .st { color:var(--mut); opacity:1; }
+  nav button { background:var(--card); color:var(--mut); }
+  nav button.on { background:var(--acc); color:var(--accink); border-color:var(--acc); font-weight:600; }
+  input, select { border-color:#CBD4DF; border-radius:12px; background:#FBFCFD; color:var(--ink); }
+  input:focus, select:focus { outline:2px solid var(--bar); outline-offset:1px; }
+  button.go { background:var(--acc); color:var(--accink); border-radius:12px; font-weight:600; }
+  .card, .tile, .btns3 button, .opt, .chip, .nob, details.mas > summary, table { background:var(--card); border-color:var(--line); }
+  .card, .tile, table, details.mas > summary { border-radius:16px; }
+  .btns3 button { border-radius:12px; }
+  .btns3 button.sel { border-color:var(--bar); background:var(--accsoft); }
+  .chip.on { background:var(--acc); color:var(--accink); border-color:var(--acc); }
+  th { background:#E6ECF3; color:var(--mut); }
+  .link { color:#2F64A8; }
+  .cam { background:#BFE3CF; color:#0B3D27; font-weight:600; }
+  .tag { background:var(--accsoft); color:var(--accink); }
+  .pick { background:var(--accsoft); }
+  tr.chg td { background:#FBF1DA; }
+  .dif.mas { color:var(--grn); } .dif.menos { color:var(--red); }
 </style>
 </head>
 <body>
