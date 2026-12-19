@@ -110,7 +110,7 @@
 <div id="app"></div>
 <script type="module">
 import { CONFIG } from '../config.js';
-const SESSION = 'pi9.session';
+const SESSION = 'audit.session'; // separada de Prime Inventory: en un teléfono prestado, cada app tiene su propia cuenta
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const part = q => Number(q) % 1 ? ' <small class="part">parte de una caja</small>' : '';
@@ -223,6 +223,7 @@ const estTxt = (k, e) => (k === 'bill' ? ESTB : EST)[e];
 const CASO = { abierto:'Abierto', avisado:'Avisado al jefe', corregido:'Corregido en Zoho', cerrado:'Cerrado' };
 function openDoc(n, kind) { tab='documento'; shell(); docKind = kind || null; $('#q').value=n; $('#b').click(); }
 function goTab(t, f) { tab = t; if (f !== undefined) listFilter = f; shell(); }
+function salir() { localStorage.removeItem(SESSION); tab = 'hoy'; $('#st').textContent = ''; login('Sesión cerrada.'); }
 function login(msg='') {
   $('#app').innerHTML = `<div id="login" class="card"><p class="t">Entra con tu usuario de Prime Inventory</p>
     <input id="em" type="email" placeholder="Correo" autocomplete="username">
@@ -232,7 +233,9 @@ function login(msg='') {
 }
 function shell() {
   $('#app').innerHTML = `<nav>${[['hoy','Hoy'],['despachos','Despachos'],['llegadas','Llegadas'],['casos','Casos'],['documento','Buscar']].map(([k,l]) =>
-    `<button data-t="${k}" class="${k===tab?'on':''}">${l}</button>`).join('')}</nav><main id="m"></main>`;
+    `<button data-t="${k}" class="${k===tab?'on':''}">${l}</button>`).join('')}</nav><main id="m"></main>
+    <p class="help" style="text-align:center;margin:18px 0 28px">${esc(sess()?.email || '')} · <button class="link" id="salir">Cerrar sesión</button></p>`;
+  $('#salir').onclick = salir;
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => goTab(b.dataset.t, 'sin_marcar'));
   ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo })[tab]();
 }
@@ -595,7 +598,7 @@ async function start() {
     const s = await read('estado');
     $('#st').textContent = `${s.documentos} documentos · ${s.alertas} alertas · actualizado ${when(s.ultima?.fin)}`;
     shell();
-  } catch (e) { if (/SIN_SESION|JWT|refresh/i.test(e.message)) { localStorage.removeItem(SESSION); login(); } else { $('#app').innerHTML = `<main><p class="err">${esc(e.message)}</p></main>`; } }
+  } catch (e) { if (/SIN_SESION|JWT|refresh/i.test(e.message)) { localStorage.removeItem(SESSION); login(); } else { $('#app').innerHTML = `<main><p class="err">${/due|owner|ACCESO|permission|denied/i.test(e.message) ? 'Esta cuenta no tiene acceso a Prime Audit.' : esc(e.message)}</p><button class="go" id="salir">Cerrar sesión</button></main>`; $('#salir').onclick = salir; } }
 }
 start();
 </script>
