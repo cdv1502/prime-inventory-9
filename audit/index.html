@@ -111,7 +111,7 @@
 <div id="app"></div>
 <script type="module">
 import { CONFIG } from '../config.js';
-import { analyze, renderScan } from '../pallet/scan.js';
+import { abrirFoto, renderScan, ajustarBordes, conectarBoton } from '../pallet/scan.js';
 import { getCfg as palCfg, status as palStatus, upload as palUpload, toJpeg, readNumber } from '../pallet/drive.js';
 const SESSION = 'audit.session'; // separada de Prime Inventory: en un teléfono prestado, cada app tiene su propia cuenta
 const $ = s => document.querySelector(s);
@@ -287,6 +287,7 @@ function lista(kind) {
     ${bill ? '' : `<label class="cam" style="margin-bottom:10px">📄 Escanear papel nuevo <small>(la IA busca la factura sola)</small><input id="nuevo" type="file" accept="image/*" capture="environment"></label><div id="nst" class="m" style="margin-bottom:8px"></div>`}
     <div class="chips" id="ch"></div>
     <div class="bar"><input id="q" type="search" placeholder="Buscar ${bill ? 'Bill o proveedor' : 'factura, SO o cliente'}"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>`;
+  if ($('#nuevo')) conectarBoton($('#nuevo').parentElement, $('#nuevo'));
   if ($('#nuevo')) $('#nuevo').onchange = ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) papelNuevo(f); };
   const chips = async () => {
     const s = await read('estado');
@@ -442,7 +443,7 @@ function documento() {
           <label class="cam" style="background:#fff;color:var(--ink,#101828);border:1px solid var(--line)">📎 Subir PDF o foto guardada<input id="fil" type="file" accept="application/pdf,image/*"></label>
           <div id="scanv" hidden><img id="scimg" alt="Vista previa" style="width:100%;border:1px solid var(--line);border-radius:8px;background:#fff">
             <div class="btns3"><button id="scok" style="background:var(--grn);color:#fff">✅ Guardar</button><button id="scrot">↻ Girar</button><button id="scmode">🎨 Original</button></div>
-            <button class="link" id="scno">Repetir foto</button></div>
+            <button class="link" id="scno">Repetir foto</button> · <button class="link" id="scbor">✂️ Ajustar bordes</button></div>
           <div id="camst" class="m"></div>
           <div class="fotos">${ev.map((v,i) => `<a target="_blank" rel="noopener" data-foto="${esc(v.path)}"><img alt="Página ${i+1}"><span>Pág. ${i+1} · ${when(v.created_at)}</span></a>`).join('')}</div></div>
         <details class="mas"><summary>Ver todos los productos (${x.lineas.length}), historial y cambios</summary>
@@ -560,9 +561,8 @@ function documento() {
         const f = ev2.target.files?.[0]; if (!f) return;
         $('#camst').textContent = 'Arreglando la foto…';
         try {
-          const bmp = await createImageBitmap(f);
-          sc = { bmp, a:analyze(bmp), rot:0, clean:true }; pinta();
-          $('#scanv').hidden = false; $('#camst').textContent = 'Revisa que se lea bien. Si está de lado, toca Girar.';
+          sc = await abrirFoto(f); pinta();
+          $('#scanv').hidden = false; $('#camst').textContent = 'Revisa que se lea bien. Si está de lado, toca Girar. Si el borde quedó mal, toca ✂️ Ajustar bordes.';
         } catch (e) { $('#camst').innerHTML = `<span class="err">No se pudo leer la foto: ${esc(e.message)}</span>`; }
         ev2.target.value = '';
       };
@@ -588,7 +588,9 @@ function documento() {
       };
       $('#scrot').onclick = () => { sc.rot++; pinta(); };
       $('#scmode').onclick = () => { sc.clean = !sc.clean; pinta(); };
-      $('#scno').onclick = () => { sc = null; $('#scanv').hidden = true; $('#camst').textContent = ''; $('#cam').click(); };
+      $('#scno').onclick = () => { sc = null; $('#scanv').hidden = true; $('#camst').textContent = ''; $('#cam').parentElement.click(); };
+      $('#scbor').onclick = () => ajustarBordes(sc, pinta);
+      conectarBoton($('#cam').parentElement, $('#cam'));
       $('#scok').onclick = async () => {
         $('#scok').disabled = true; $('#camst').textContent = 'Guardando página…';
         try { const blob = await new Promise(r => sc.c.toBlob(r, 'image/jpeg', 0.85)); await uploadBlob(d, blob, sc.clean ? 'escaneo' : 'firmado');

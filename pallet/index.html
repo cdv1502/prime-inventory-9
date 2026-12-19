@@ -47,7 +47,7 @@
 <header><h1>🎥 Pallet</h1><span class="st" id="st"></span></header>
 <main id="app"></main>
 <script type="module">
-import { abrirFoto, renderScan } from './scan.js';
+import { abrirFoto, renderScan, ajustarBordes, conectarBoton } from './scan.js';
 import { getCfg, setCfg, clearCfg, linkFor, readLinkHash, validUrl, call, upload, status, toJpeg, readNumber } from './drive.js';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
@@ -134,7 +134,7 @@ function pedirOrden(aviso = '', err = '') {
     <label class="ghost" id="fotol" style="margin:0 0 4px;font-weight:600">📄 Escanear el papel <span class="m">(lee el número solo)</span><input id="foto" type="file" accept="image/*" capture="environment"></label>
     <div id="scanv" hidden><img id="scimg" alt="Vista previa" style="width:100%;border:1px solid var(--line);border-radius:10px;background:#fff">
       <div class="chips"><button class="chip" id="scok" style="background:var(--grn);color:#fff;border-color:var(--grn)">✅ Guardar</button><button class="chip" id="scrot">↻ Girar</button><button class="chip" id="scmode">🎨 Original</button></div>
-      <button class="link" id="scno">Repetir foto</button></div>
+      <button class="link" id="scno">Repetir foto</button> · <button class="link" id="scbor">✂️ Ajustar bordes</button></div>
     <div class="m" id="pags"></div>
     <p class="m" id="iam" style="margin:4px 2px 8px">O escríbelo:</p>
     <div class="chips">${Object.entries(TIPOS).map(([k, [l]]) => `<button class="chip ${k===tipo?'on':''}" data-k="${k}">${l}</button>`).join('')}</div>
@@ -167,12 +167,14 @@ function pedirOrden(aviso = '', err = '') {
   $('#foto').onchange = async ev => {
     const f = ev.target.files?.[0]; ev.target.value = ''; if (!f) return;
     $('#iam').textContent = 'Arreglando la foto…';
-    try { sc = await abrirFoto(f); pinta(); $('#scanv').hidden = false; $('#iam').textContent = 'Revisa que se lea bien. Si está de lado, toca Girar.'; }
+    try { sc = await abrirFoto(f); pinta(); $('#scanv').hidden = false; $('#iam').textContent = 'Revisa que se lea bien. Si está de lado, toca Girar. Si el borde quedó mal, toca ✂️ Ajustar bordes.'; }
     catch (e) { $('#iam').innerHTML = `<span class="err">No se pudo leer la foto: ${esc(e.message)}</span>`; }
   };
   $('#scrot').onclick = () => { sc.rot++; pinta(); };
   $('#scmode').onclick = () => { sc.clean = !sc.clean; pinta(); };
-  $('#scno').onclick = () => { sc = null; $('#scanv').hidden = true; $('#foto').click(); };
+  $('#scno').onclick = () => { sc = null; $('#scanv').hidden = true; $('#fotol').click(); };
+  $('#scbor').onclick = () => ajustarBordes(sc, pinta);
+  conectarBoton($('#fotol'), $('#foto'));
   $('#scok').onclick = async () => {
     const blob = await new Promise(r => sc.c.toBlob(r, 'image/jpeg', 0.85));
     paginas.push(blob); sc = null; $('#scanv').hidden = true; pagsTxt();
