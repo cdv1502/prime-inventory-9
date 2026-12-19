@@ -29,7 +29,7 @@ const campaignEntries = () => S.entries.filter(e => e.campaign === S.campaign?.i
 const pending = () => campaignEntries().filter(e => e.state === 'local').sort((a, b) => String(a.at).localeCompare(String(b.at)));
 
 async function sync({ full = false } = {}) {
-  if (S.syncing || !navigator.onLine) return;
+  if (S.syncing || !navigator.onLine || !session() || !S.me || session()?.recovery) return;
   S.syncing = true; renderHeader();
   const sig = () => JSON.stringify([S.entries.length, S.entries.filter(e => e.state !== 'ok').length, S.items.length, S.campaign?.id, S.err, S.me?.role]);
   const before = sig();
@@ -274,11 +274,11 @@ function viewLogin() {
     <label style="margin-top:12px">Dirección copiada de la página de error</label><textarea id="rlink" rows="3" placeholder="http://localhost:3000/#access_token=…"></textarea>
     <button class="b go" style="margin-top:8px;width:100%" data-act="uselink">Continuar</button>
     <button class="b alt" style="margin-top:8px;width:100%" data-act="cancelrec">Volver</button></div>`;
-  else body = `<div class="card">
-    <label>Correo</label><input id="email" type="email" autocomplete="username">
-    <label>Contraseña</label><input id="pw" type="password" autocomplete="current-password">${devSel}
-    <button class="b" style="margin-top:12px;width:100%" data-act="login">Entrar</button>
-    <button class="linkbtn" data-act="forgot">Olvidé mi contraseña</button></div>`;
+  else body = `<form class="card" onsubmit="return false">
+    <label>Correo</label><input id="email" name="email" type="email" autocomplete="username">
+    <label>Contraseña</label><input id="pw" name="password" type="password" autocomplete="current-password">${devSel}
+    <button type="submit" class="b" style="margin-top:12px;width:100%" data-act="login">Entrar</button>
+    <button type="button" class="linkbtn" data-act="forgot">Olvidé mi contraseña</button></form>`;
   return `<header><b>Prime Inventory 9</b></header><main>${notes()}${body}<p class="muted">Versión ${CONFIG.version}</p></main>`;
 }
 
@@ -286,9 +286,11 @@ function render() {
   const root = $('#app');
   const focus = document.activeElement?.id, pos = document.activeElement?.selectionStart;
   const keep = {}; root.querySelectorAll('input[id],select[id],textarea[id]').forEach(el => { if (el.type !== 'checkbox' && el.type !== 'password') keep[el.id] = el.value; });
-  if (!session() || !S.me || session()?.recovery) { root.innerHTML = viewLogin(); return; }
-  const body = { count: viewCount, mine: viewMine, assign: viewAssign, progress: viewProgress, report: viewReport, admin: viewAdmin }[S.tab] || viewCount;
-  root.innerHTML = `<div class="top">${header()}${nav()}</div>` + `<main class="${S.tab === 'count' && wide() ? 'wide' : ''}">${S.tab === 'count' && !S.open && !wide() ? notes() : ''}${body()}</main>`;
+  if (!session() || !S.me || session()?.recovery) root.innerHTML = viewLogin();
+  else {
+    const body = { count: viewCount, mine: viewMine, assign: viewAssign, progress: viewProgress, report: viewReport, admin: viewAdmin }[S.tab] || viewCount;
+    root.innerHTML = `<div class="top">${header()}${nav()}</div>` + `<main class="${S.tab === 'count' && wide() ? 'wide' : ''}">${S.tab === 'count' && !S.open && !wide() ? notes() : ''}${body()}</main>`;
+  }
   for (const [id, v] of Object.entries(keep)) { const el = document.getElementById(id); if (el && id !== 'q' && el.value !== v && v !== '') el.value = v; }
   if (S.focusQty && $('#qty')) { S.focusQty = false; $('#qty').focus(); }
   else if (focus && $('#' + focus)) { const el = $('#' + focus); el.focus(); try { el.setSelectionRange(pos, pos); } catch {} }
@@ -446,7 +448,7 @@ if ('serviceWorker' in navigator) {
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
   // Cuando llega una versión nueva, recarga una vez (sin perder nada: los conteos están en IndexedDB).
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !sessionStorage.getItem('pi9.reloaded')) { sessionStorage.setItem('pi9.reloaded', '1'); location.reload(); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { const typing = [...document.querySelectorAll('input,textarea')].some(el => el.type !== 'checkbox' && el.value); if (had && !typing && session() && S.me && !sessionStorage.getItem('pi9.reloaded')) { sessionStorage.setItem('pi9.reloaded', '1'); location.reload(); } });
 }
 
 (async () => {

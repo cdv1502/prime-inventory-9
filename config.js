@@ -2,5 +2,5 @@
 export const CONFIG = {
   url: 'https://atjrwishikmvbjnvwnrs.supabase.co',
   key: 'sb_publishable_c6FKrEpvSD-o3hoXyc-I_A_vjcDBGYa',
-  version: '9.0.0-lab.5',
+  version: '9.0.0-lab.6',
 };
