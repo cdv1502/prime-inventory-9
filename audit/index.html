@@ -99,6 +99,7 @@
   .pick { background:var(--accsoft); }
   tr.chg td { background:#FBF1DA; }
   .dif.mas { color:var(--grn); } .dif.menos { color:var(--red); }
+  .warnbox { background:#FBF1DA; border:1px solid #DDAE52; color:#5a3b00; border-radius:12px; padding:10px; font-size:14px; }
 </style>
 </head>
 <body>
@@ -212,7 +213,7 @@ const TIPOS = {
   negativo: 'Saldo negativo',
 };
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
-let tab = 'hoy', docKind = null, listFilter = 'sin_marcar', inputsChanged = () => {};
+let tab = 'hoy', docKind = null, added = new Set(), listFilter = 'sin_marcar', inputsChanged = () => {};
 const EST = { completo:'✅ Salió completo', falto:'⚠️ Faltó algo', cambio:'🔄 Se cambió un producto' };
 const ESTB = { completo:'✅ Llegó completo', falto:'⚠️ Faltó algo', cambio:'🔄 Llegó otro producto' };
 const estTxt = (k, e) => (k === 'bill' ? ESTB : EST)[e];
@@ -310,7 +311,7 @@ function lista(kind) {
   let filtro = ['sin_marcar','no_cuadra',''].includes(listFilter) ? listFilter : 'sin_marcar';
   $('#m').innerHTML = `<p class="help">${bill ? 'Marca lo que de verdad llegó de cada Bill.' : 'Marca cómo salió cada factura.'} Si Zoho no cuadra, la app te avisa.</p>
     <div class="chips" id="ch"></div>
-    <div class="bar"><input id="q" type="search" placeholder="Buscar ${bill ? 'Bill o proveedor' : 'factura o cliente'}"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>`;
+    <div class="bar"><input id="q" type="search" placeholder="Buscar ${bill ? 'Bill o proveedor' : 'factura, SO o cliente'}"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>`;
   const chips = async () => {
     const s = await read('estado');
     const sm = bill ? s.llegadas_sin_marcar : s.sin_marcar;
@@ -324,7 +325,7 @@ function lista(kind) {
       chips();
       const xs = await read('despachos', { q:$('#q').value, filtro, kind });
       $('#r').innerHTML = xs.length ? xs.map(x => `<div class="card row" data-n="${esc(x.number)}">
-          <div><div class="t">${esc(x.number)} · ${esc(x.party)}</div><div class="m">${esc(x.doc_date)} · ${x.cajas ?? 0} cajas${x.fotos ? ` · 📷 ${x.fotos}` : ''}</div></div>
+          <div><div class="t">${esc(x.number)} · ${esc(x.party)}</div><div class="m">${esc(x.doc_date)}${x.refs ? ` · ${esc(x.refs)}` : ''} · ${x.cajas ?? 0} cajas${x.fotos ? ` · 📷 ${x.fotos}` : ''}</div></div>
           <div style="text-align:right"><span class="est ${esc(x.estado||'')}">${x.estado ? estTxt(kind, x.estado) : 'Sin marcar'}</span>${x.no_cuadra ? '<div class="m err">No cuadra</div>' : ''}</div></div>`).join('')
         : `<p class="help">${filtro==='sin_marcar' ? 'Todo marcado. 👍' : filtro==='no_cuadra' ? 'Nada con diferencias. 👍' : 'No hay documentos.'}</p>`;
       document.querySelectorAll('[data-n]').forEach(c => c.onclick = () => openDoc(c.dataset.n, kind));
@@ -408,7 +409,7 @@ function producto() {
 }
 function documento() {
   $('#m').innerHTML = `<p class="help">Busca una factura, Bill, ajuste o recepción por su número y mira cada versión que vimos.</p>
-    <div class="bar"><input id="q" type="text" placeholder="Ej. INV-18809"><button class="go" id="b">Buscar</button></div><div id="r"></div>`;
+    <div class="bar"><input id="q" type="text" placeholder="Ej. INV-18809 o SO-08927"><button class="go" id="b">Buscar</button></div><div id="r"></div>`;
   const go = async () => {
     if (!$('#q').value.trim()) return;
     $('#r').textContent = 'Cargando…';
@@ -417,13 +418,17 @@ function documento() {
       if (!x) { $('#r').innerHTML = '<p class="help">No lo tenemos. Solo se leen documentos modificados desde el 1 de diciembre.</p>'; return; }
       const d = x.doc, K = { inv:'Factura', bill:'Bill', adj:'Ajuste', pr:'Recepción' };
       const ev = x.evidencias || []; docKind = d.kind;
+      const edits = (x.eventos || []).filter(e => ['linea_agregada','linea_quitada','editado'].includes(e.change)), lastEdit = edits.map(e => e.zoho_modified).sort().pop();
+      added = new Set(edits.filter(e => e.change === 'linea_agregada').map(e => e.item_id));
       const bill = d.kind === 'bill', V = bill ? 'llegó' : 'salió', nc = x.no_cuadra || [], caso = x.caso && x.caso.estado !== 'cerrado' ? x.caso : null;
       $('#r').innerHTML = `<div class="card"><div class="t">${K[d.kind]} ${esc(d.number)} · ${esc(d.party)}</div>
-        <div class="m">Fecha ${esc(d.doc_date)} · Estado ${esc(d.status)} · Creado ${when(d.zoho_created)} · Última modificación ${when(d.zoho_modified)}</div></div>
+        <div class="m">Fecha ${esc(d.doc_date)} · Estado ${esc(d.status)} · Creado ${when(d.zoho_created)} · Última modificación ${when(d.zoho_modified)}</div>
+        ${d.refs ? `<div class="m">También se conoce como: <b>${esc(d.refs)}</b></div>` : ''}</div>
         ${['inv','bill'].includes(d.kind) ? `<div class="card ${nc.length?'bad':''}"><div class="t">${bill ? '¿Qué llegó?' : '¿Cómo salió?'}</div>
           <div class="m">${x.despacho ? `Marcado: <b>${estTxt(d.kind, x.despacho.estado)}</b> · ${when(x.despacho.marked_at)}` : 'Todavía no está marcado.'}</div>
           ${nc.length ? `<p class="err" style="margin:8px 0 4px"><b>No cuadra con Zoho:</b></p>${nc.map(v => `<div class="m">• ${esc(v.name)}: Zoho dice <b>${v.zoho_qty}</b>, ${V} <b>${v.salio}</b>${v.cambio_por?` (cambiado por ${esc(v.cambio_por)})`:''}</div>`).join('')}${nc.some(v=>v.editada_despues)?'<div class="m err">Se cambió en Zoho después de marcarlo.</div>':''}
             ${caso ? `<div class="m" style="margin-top:6px">📁 Caso #${caso.id}: <b>${CASO[caso.estado]}</b> <button class="link" id="vc">ver casos</button></div>` : `<button class="go" id="oc" style="width:100%;margin-top:8px;background:var(--red)">📁 Abrir caso para el jefe</button>`}` : ''}
+          ${edits.length ? `<div class="warnbox" style="margin-top:8px">⚠️ <b>Esta factura cambió en Zoho</b> después de crearla (${when(lastEdit)}): ${edits.length} producto${edits.length>1?'s':''} agregado${edits.length>1?'s':''} o cambiado${edits.length>1?'s':''}. Si tu papel se imprimió antes, es una <b>versión vieja</b> y esos productos no van a estar. Pide la factura nueva antes de marcar "Faltó".</div>` : ''}
           <div class="btns3"><button data-e="completo">✅ Completo</button><button data-e="falto">⚠️ Faltó</button><button data-e="cambio">🔄 ${bill ? 'Otro' : 'Cambio'}</button></div>
           ${ev.length ? `<button class="go" id="ia" style="width:100%;margin-top:8px;background:#6941c6">🤖 Leer el papel con IA</button>` : ''}
           <div id="dl"></div><div id="dst" class="m"></div></div>` : ''}
@@ -522,7 +527,7 @@ function documento() {
           for (const l of j.lineas) {
             const inp = document.querySelector(`[data-s="${CSS.escape(l.item_id)}"]`); if (!inp) continue;
             const tr = inp.closest('tr'), nt = tr.querySelector('.ianota');
-            if (l.salio === null) { dudas++; nt.innerHTML = `<b class="neg">❓ Revisa esta línea</b>${l.nota ? ' · ' + esc(l.nota) : ''}`; }
+            if (l.salio === null) { dudas++; nt.innerHTML = added.has(l.item_id) ? `<b class="neg">❓ No está en el papel: se agregó en Zoho después.</b> Revisa con la factura nueva.` : `<b class="neg">❓ Revisa esta línea</b>${l.nota ? ' · ' + esc(l.nota) : ''}`; }
             else { inp.value = l.salio; if (l.estado !== 'check') nt.textContent = `🤖 ${l.nota || (l.salio === 0 ? 'Sin check' : 'Cantidad cambiada')}`; }
           }
           inputsChanged();
