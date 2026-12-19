@@ -111,7 +111,7 @@
 <div id="app"></div>
 <script type="module">
 import { CONFIG } from '../config.js';
-import { getCfg as palCfg, status as palStatus, upload as palUpload } from '../pallet/drive.js';
+import { getCfg as palCfg, status as palStatus, upload as palUpload, toJpeg, readNumber } from '../pallet/drive.js';
 const SESSION = 'audit.session'; // separada de Prime Inventory: en un teléfono prestado, cada app tiene su propia cuenta
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -328,8 +328,10 @@ function lista(kind) {
   const bill = kind === 'bill';
   let filtro = ['sin_marcar','no_cuadra',''].includes(listFilter) ? listFilter : 'sin_marcar';
   $('#m').innerHTML = `<p class="help">${bill ? 'Marca lo que de verdad llegó de cada Bill.' : 'Marca cómo salió cada factura.'} Si Zoho no cuadra, la app te avisa.</p>
+    ${bill ? '' : `<label class="cam" style="margin-bottom:10px">📄 Escanear papel nuevo <small>(la IA busca la factura sola)</small><input id="nuevo" type="file" accept="image/*" capture="environment"></label><div id="nst" class="m" style="margin-bottom:8px"></div>`}
     <div class="chips" id="ch"></div>
     <div class="bar"><input id="q" type="search" placeholder="Buscar ${bill ? 'Bill o proveedor' : 'factura, SO o cliente'}"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>`;
+  if ($('#nuevo')) $('#nuevo').onchange = ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) papelNuevo(f); };
   const chips = async () => {
     const s = await read('estado');
     const sm = bill ? s.llegadas_sin_marcar : s.sin_marcar;
@@ -354,6 +356,30 @@ function lista(kind) {
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
   go();
+}
+// Foto del papel → la IA lee el número → abre esa factura y pone la foto en el escáner, lista para Guardar.
+async function papelNuevo(f) {
+  const st = m => { const el = $('#nst'); if (el) el.innerHTML = m; };
+  st('🤖 Leyendo el número del papel…');
+  let r;
+  try { r = await readNumber(await toJpeg(f), { jwt: await tok() }); }
+  catch (e) { st(`<span class="err">${esc(e.message)}</span>`); return; }
+  const cands = [r.factura && 'INV-' + r.factura, r.so && 'SO-' + r.so, r.estimate && 'EST-' + r.estimate].filter(Boolean);
+  if (!cands.length || r.legible === false) { st('<span class="err">No pude leer el número. Toma otra foto más cerca, o busca la factura abajo.</span>'); return; }
+  let found = null;
+  for (const q of cands) { const x = await read('documento', { q, kind:'inv' }).catch(() => null); if (x?.doc) { found = x.doc; break; } }
+  if (!found) { st(`Leí <b>${esc(cands.join(' · '))}</b>${r.cliente ? ` (${esc(r.cliente)})` : ''}, pero no está en Audit todavía. Búscala abajo o espera la próxima lectura de Zoho.`); $('#q').value = cands[0]; return; }
+  openDoc(found.number, 'inv');
+  for (let i = 0; i < 60; i++) { // espera a que se abra la factura
+    await new Promise(z => setTimeout(z, 250));
+    const cam = $('#cam'), t = $('#r .card .t');
+    if (cam && t && t.textContent.includes(found.number)) {
+      const dt = new DataTransfer(); dt.items.add(f); cam.files = dt.files; await cam.onchange({ target:cam });
+      $('#camst').innerHTML = `🤖 Leí <b>${esc(found.number)}</b>${r.cliente ? ` · ${esc(r.cliente)}` : ''}. Revisa que sea esta factura y toca <b>✅ Guardar</b>.`;
+      $('#scanv')?.scrollIntoView({ behavior:'smooth', block:'center' });
+      return;
+    }
+  }
 }
 function casos() {
   let filtro = '';
@@ -621,6 +647,8 @@ function documento() {
 }
 async function start() {
   if (!sess()) return login();
+  // Si este equipo tiene el enlace de Pallet, el titular registra su script (así la página Pallet puede usar la IA).
+  const pc = palCfg(); if (pc && localStorage.getItem('pallet.reg') !== pc.u) rpc('audit_pallet_registrar', { u:pc.u }).then(() => localStorage.setItem('pallet.reg', pc.u)).catch(() => {});
   try {
     const s = await read('estado');
     $('#st').textContent = `${s.documentos} documentos · ${s.alertas} alertas · actualizado ${when(s.ultima?.fin)}`;

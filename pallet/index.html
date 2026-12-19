@@ -47,7 +47,7 @@
 <header><h1>🎥 Pallet</h1><span class="st" id="st"></span></header>
 <main id="app"></main>
 <script type="module">
-import { getCfg, setCfg, clearCfg, linkFor, readLinkHash, validUrl, call, upload, status } from './drive.js';
+import { getCfg, setCfg, clearCfg, linkFor, readLinkHash, validUrl, call, upload, status, toJpeg, readNumber } from './drive.js';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
 const TIPOS = { inv:['Factura', ''], so:['SO', 'so '], est:['Estimate', 'est '] };
@@ -94,7 +94,7 @@ async function main(aviso = '') {
   if (!getCfg()) return setup('Hay que conectar otra vez.');
   $('#st').textContent = 'Conectado';
   if (!orden) return pedirOrden(aviso);
-  const mios = cola.filter(x => x.doc === docOf(orden));
+  const mios = cola.filter(x => x.doc === docOf(orden) && x.sub !== 'invoice');
   const enDrive = orden.enDrive || 0, grabadas = Math.max(enDrive, ...mios.map(x => x.n), 0);
   if (orden.total < grabadas) orden.total = grabadas;
   const sig = grabadas + 1, faltan = sig <= orden.total;
@@ -111,7 +111,7 @@ async function main(aviso = '') {
         : `<p class="ok" style="text-align:center;font-size:19px;margin:12px 0 4px">✅ ${orden.total > 1 ? `Las ${orden.total} pallets están grabadas` : 'La pallet está grabada'}.</p>
            <button class="ghost" id="otra">➕ Otra pallet</button><button class="go" id="sig">Siguiente orden</button>`}
     </div>
-    <div class="card" id="lista"${cola.length ? '' : ' hidden'}><div class="t">Videos</div><div id="qs"></div></div>
+    <div class="card" id="lista"${cola.length ? '' : ' hidden'}><div class="t">Subiendo a Drive</div><div id="qs"></div></div>
     <p class="m" style="text-align:center">Los videos van a Drive → pallets → mes → número → videos.</p>`;
   $('#cambiar').onclick = () => { orden = null; saveOrden(); main(); };
   $('#menos').onclick = () => { if (orden.total > Math.max(1, grabadas)) { orden.total--; saveOrden(); main(); } };
@@ -128,11 +128,13 @@ function pedirOrden(aviso = '', err = '') {
   let tipo = 'inv';
   $('#app').innerHTML = `${aviso ? `<div class="warn" style="background:var(--accsoft);border-color:#9BCFB1;color:var(--acc)">${esc(aviso)}</div>` : ''}
     <div class="card"><div class="t">¿Qué orden es?</div>
+    <label class="ghost" style="margin:0 0 4px;font-weight:600">📷 Foto del papel <span class="m">(lee el número solo)</span><input id="foto" type="file" accept="image/*" capture="environment"></label>
+    <p class="m" id="iam" style="margin:4px 2px 8px">O escríbelo:</p>
     <div class="chips">${Object.entries(TIPOS).map(([k, [l]]) => `<button class="chip ${k===tipo?'on':''}" data-k="${k}">${l}</button>`).join('')}</div>
     <input id="num" class="big" type="text" inputmode="numeric" placeholder="18846" autocomplete="off">
     <p class="m" style="margin:6px 2px 0">Escribe solo el número del papel.</p>
     <button class="go" id="seguir">Seguir</button><p class="err" id="e">${esc(err)}</p></div>
-    <div class="card" id="lista"${cola.length ? '' : ' hidden'}><div class="t">Videos</div><div id="qs"></div></div>
+    <div class="card" id="lista"${cola.length ? '' : ' hidden'}><div class="t">Subiendo a Drive</div><div id="qs"></div></div>
     <details class="m" style="margin-top:24px"><summary>⚙️ Conectar otro teléfono (solo Christian)</summary>
       <p>Manda este enlace al otro teléfono y ábrelo ahí. Tiene la clave: no lo compartas con nadie más.</p>
       <code id="lnk"></code><button class="ghost" id="cp">📋 Copiar enlace</button><button class="ghost" id="wa">💬 Mandar por WhatsApp</button>
@@ -141,16 +143,34 @@ function pedirOrden(aviso = '', err = '') {
   $('#cp').onclick = async () => { try { await navigator.clipboard.writeText(L); $('#cp').textContent = '✅ Copiado'; } catch { $('#cp').textContent = 'Mantén presionado el enlace para copiarlo'; } };
   $('#wa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(L), '_blank', 'noopener');
   $('#desc').onclick = () => { clearCfg(); setup(); };
-  document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { tipo = b.dataset.k; document.querySelectorAll('[data-k]').forEach(z => z.classList.toggle('on', z === b)); $('#num').focus(); });
+  const setTipo = k => { tipo = k; document.querySelectorAll('[data-k]').forEach(z => z.classList.toggle('on', z.dataset.k === k)); };
+  document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { setTipo(b.dataset.k); alt = []; $('#num').focus(); });
+  let alt = [], papel = null; // papel = foto del papel, se guarda en "invoice" de la misma carpeta
+  $('#num').oninput = () => { alt = []; };
+  $('#foto').onchange = async ev => {
+    const f = ev.target.files?.[0]; ev.target.value = ''; if (!f) return;
+    $('#iam').innerHTML = '🤖 Leyendo el número…'; $('#e').textContent = '';
+    try {
+      papel = await toJpeg(f);
+      const r = await readNumber(papel, { pallet: getCfg() });
+      const [k, n] = r.factura ? ['inv', r.factura] : r.so ? ['so', r.so] : r.estimate ? ['est', r.estimate] : [null, null];
+      if (!k || r.legible === false) { $('#iam').innerHTML = '<span class="err">No pude leer el número. Toma otra foto más cerca, o escríbelo.</span>'; return; }
+      setTipo(k); $('#num').value = k === 'inv' ? n.replace(/^0+/, '') : n;
+      alt = k === 'inv' && r.so ? ['SO-' + r.so] : [];
+      $('#iam').innerHTML = `✅ Leí <b>${esc(TIPOS[k][0])} ${esc($('#num').value)}</b>${r.cliente ? ` · ${esc(r.cliente)}` : ''}. Revisa que esté bien y toca <b>Seguir</b>.`;
+    } catch (e) { $('#iam').innerHTML = `<span class="err">${esc(e.message)}</span> Escríbelo a mano:`; }
+  };
   const go = async () => {
     let num = $('#num').value.replace(/\D/g, '');
     if (tipo === 'so') num = num.padStart(5, '0'); // igual que tus carpetas: "so 09014"
     if (num.length < 2) { $('#e').textContent = 'Escribe el número.'; return; }
     $('#seguir').disabled = true; $('#seguir').textContent = 'Buscando en Drive…';
-    const o = { tipo, num, total:1, enDrive:0 };
-    try { const s = (await status([{ id: docOf(o) }]))[docOf(o)]; if (s?.found) { o.enDrive = s.videos || 0; o.total = Math.max(1, s.esperadas || 0, o.enDrive); } }
+    const o = { tipo, num, total:1, enDrive:0, alt };
+    try { const s = (await status([{ id: docOf(o), alt }]))[docOf(o)]; if (s?.found) { o.enDrive = s.videos || 0; o.total = Math.max(1, s.esperadas || 0, o.enDrive); } }
     catch (e) { if (/clave/i.test(e.message)) return setup(e.message); /* sin internet: seguimos igual, se sube después */ }
-    orden = o; saveOrden(); main();
+    orden = o; saveOrden();
+    if (papel) await agregarPapel(papel);
+    main();
   };
   $('#seguir').onclick = go; $('#num').onkeydown = e => { if (e.key === 'Enter') go(); };
   pintaCola();
@@ -161,19 +181,26 @@ function pintaCola() {
   $('#lista').hidden = !cola.length;
   el.innerHTML = cola.map(x => {
     const p = prog[x.id], pct = x.ok ? 100 : p ? Math.floor(p.done / p.total * 100) : 0;
-    return `<div class="q"><div style="flex:1"><div class="n">Pallet ${x.n} de ${x.m} · ${esc(x.titulo)}</div>
-      <div class="m">${x.ok ? '<span class="ok">✅ En Drive</span>' : x.err ? `<span class="err">⚠️ ${esc(x.err)}</span>` : p ? `Subiendo… ${pct}%` : 'Esperando…'} · ${(x.size/1048576).toFixed(0)} MB</div>
+    return `<div class="q"><div style="flex:1"><div class="n">${x.sub === 'invoice' ? '📄 Papel' : `Pallet ${x.n} de ${x.m}`} · ${esc(x.titulo)}</div>
+      <div class="m">${x.ok ? '<span class="ok">✅ En Drive</span>' : x.err ? `<span class="err">⚠️ ${esc(x.err)}</span>` : p ? `Subiendo… ${pct}%` : 'Esperando…'} · ${x.size < 1048576 ? Math.ceil(x.size/1024) + ' KB' : (x.size/1048576).toFixed(0) + ' MB'}</div>
       ${x.ok ? '' : `<div class="bar"><i style="width:${pct}%"></i></div>`}</div>
       ${x.err ? `<button class="ghost" style="width:auto;margin:0" data-re="${x.id}">Reintentar</button>` : ''}</div>`;
   }).join('');
   el.querySelectorAll('[data-re]').forEach(b => b.onclick = async () => { const x = cola.find(z => z.id === b.dataset.re); x.err = ''; await qPut(x); subir(); pintaCola(); });
 }
 
+async function agregarPapel(blob) {
+  const hora = new Date().toLocaleString('sv-SE', { timeZone:'America/New_York' }).slice(0, 16).replace(':', '.');
+  const it = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, doc: docOf(orden), alt: orden.alt || [], titulo: titulo(orden), sub: 'invoice',
+    name: `Foto papel · ${docOf(orden)} · ${hora}.jpg`, mime: 'image/jpeg', size: blob.size, blob, st: null, ok: false, err: '' };
+  try { await qPut(it); } catch {}
+  cola.push(it); subir();
+}
 async function agregar(file, n) {
   const ext = (file.name.match(/\.(\w{2,4})$/) || [, (file.type.split('/')[1] || 'mp4')])[1].toLowerCase();
   const d = new Date(), hora = d.toLocaleString('sv-SE', { timeZone:'America/New_York' }).slice(0, 16).replace(':', '.');
   const doc = docOf(orden);
-  const it = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, doc, titulo: titulo(orden), n, m: orden.total,
+  const it = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, doc, alt: orden.alt || [], titulo: titulo(orden), sub: 'videos', n, m: orden.total,
     name: `Pallet ${n} de ${orden.total} · ${doc} · ${hora}.${ext}`, mime: file.type || 'video/mp4', size: file.size, blob: file, st: null, ok: false, err: '' };
   try { await qPut(it); } catch { it.blob = file; } // si el teléfono no tiene espacio, se sube igual desde memoria
   cola.push(it); main(); subir();
@@ -186,13 +213,13 @@ async function subir() {
     for (;;) {
       const x = cola.find(z => !z.ok && !z.err); if (!x) break;
       try {
-        await upload(x.blob, { doc: x.doc, sub: 'videos', name: x.name, mime: x.mime }, {
+        await upload(x.blob, { doc: x.doc, alt: x.alt || [], sub: x.sub || 'videos', name: x.name, mime: x.mime }, {
           st: x.st,
           onState: s => { x.st = s; qPut(x).catch(() => {}); },
           onProgress: (done, total) => { prog[x.id] = { done, total }; pintaCola(); },
         });
         x.ok = true; x.blob = null; await qDel(x.id).catch(() => {});
-        if (orden && x.doc === docOf(orden)) { orden.enDrive = Math.max(orden.enDrive || 0, x.n); saveOrden(); }
+        if (orden && x.doc === docOf(orden) && x.sub !== 'invoice') { orden.enDrive = Math.max(orden.enDrive || 0, x.n); saveOrden(); }
         setTimeout(() => { cola = cola.filter(z => z !== x); refresh(); }, 60000); // se queda 1 minuto como ✅
       } catch (e) { x.err = e.message; await qPut(x).catch(() => {}); if (/clave/i.test(e.message)) { clearCfg(); break; } }
       refresh();
