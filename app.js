@@ -1,0 +1,379 @@
+// Prime Inventory 9 · página única. Pantallas en español; informes para la empresa en inglés.
+import { CONFIG } from './config.js';
+import { rpc, session, signIn, signOut } from './api.js';
+import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
+import { linesFor, totalFor, category, CATEGORIES, totalsByUnit, matches, checkEntry } from './logic.js';
+import { buildXlsx, STYLE } from './xlsx.js';
+
+const $ = s => document.querySelector(s);
+const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const fmtTime = t => t ? new Date(t).toLocaleString('es-US', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+const uuid = () => crypto.randomUUID();
+
+const S = {
+  me: null, campaign: null, items: [], entries: [], device: null,
+  tab: 'count', q: '', filter: 'todo', open: null, confirm: null, msg: null, err: null,
+  sel: new Set(), afilter: 'sin', report: null, rcat: 'SHORTAGE', members: [], syncing: false, lastSync: null,
+};
+
+// ---------- Sincronización ----------
+async function load() {
+  S.device = await kvGet('device');
+  S.me = await kvGet('me');
+  S.campaign = await kvGet('campaign');
+  S.items = (await kvGet('items')) || [];
+  S.entries = await allEntries();
+  S.lastSync = await kvGet('lastSync');
+}
+const campaignEntries = () => S.entries.filter(e => e.campaign === S.campaign?.id);
+const pending = () => campaignEntries().filter(e => e.state === 'local').sort((a, b) => String(a.at).localeCompare(String(b.at)));
+
+async function sync({ full = false } = {}) {
+  if (S.syncing || !navigator.onLine) return;
+  S.syncing = true; renderHeader();
+  const sig = () => JSON.stringify([S.entries.length, S.entries.filter(e => e.state !== 'ok').length, S.items.length, S.campaign?.id, S.err, S.me?.role]);
+  const before = sig();
+  try {
+    const me = await rpc('me');
+    const changed = me.campaign?.id !== S.campaign?.id;
+    S.me = { user: me.user, name: me.name, role: me.role }; await kvSet('me', S.me);
+    S.campaign = me.campaign; await kvSet('campaign', me.campaign);
+    if (S.campaign) {
+      const mine = pending();
+      for (let i = 0; i < mine.length; i += 100) {
+        const batch = mine.slice(i, i + 100).map(e => ({ id: e.id, campaign: e.campaign, ref: e.ref, op: e.op,
+          qty: e.qty, unit: e.unit, target: e.target, reason: e.reason, device: e.device, at: e.at }));
+        const r = await rpc('push', { entries: batch });
+        await markConfirmed(r.ok, r.rejected);
+      }
+      if (changed || full || !S.items.length) {
+        const t = await rpc('tasks'); S.items = t.items; await kvSet('items', S.items);
+      }
+      const key = `seq:${S.campaign.id}`;
+      let since = full ? 0 : ((await kvGet(key)) || 0);
+      for (;;) {
+        const p = await rpc('pull', { since });
+        if (!p.entries.length) break;
+        await mergeServer(p.entries.map(e => ({ ...e, campaign: S.campaign.id })));
+        since = p.entries[p.entries.length - 1].seq; await kvSet(key, since);
+        if (p.entries.length < 2000) break;
+      }
+    }
+    S.entries = await allEntries();
+    S.lastSync = new Date().toISOString(); await kvSet('lastSync', S.lastSync);
+    S.err = null;
+  } catch (e) {
+    if (String(e.message) === 'SIN_SESION' || /JWT|ACCESO/.test(e.message)) { S.err = 'Sesión vencida o sin permiso. Vuelve a entrar.'; }
+    else S.err = navigator.onLine ? `No se pudo sincronizar: ${e.message}` : null;
+  } finally { S.syncing = false; if (sig() !== before || full) render(); else renderHeader(); }
+}
+function renderHeader() {
+  const el = document.querySelector('header');
+  if (el && session() && S.me) el.outerHTML = header(); else render();
+}
+
+async function record(e) {
+  const item = S.items.find(i => i.ref === e.ref);
+  const full = { id: uuid(), campaign: S.campaign.id, device: S.device, at: new Date().toISOString(),
+    by: S.me.name, state: 'local', ...e };
+  const problem = checkEntry(full, item);
+  if (problem) { S.err = problem; render(); return false; }
+  await putEntry(full);                    // 1) guardado en este equipo
+  S.entries = await allEntries();
+  S.err = null; render();
+  sync();                                   // 2) confirmado por la central cuando haya red
+  return true;
+}
+
+// ---------- Pantallas ----------
+function header() {
+  const p = pending().length, rej = campaignEntries().filter(e => e.state === 'rejected').length;
+  const st = S.syncing ? ['', 'Sincronizando…'] : rej ? ['warn', `${rej} rechazados`] :
+    p ? ['warn', `${p} solo en este equipo`] : ['ok', `Confirmado ${S.lastSync ? new Date(S.lastSync).toLocaleTimeString('es-US', { timeStyle: 'short' }) : ''}`];
+  const c = S.campaign;
+  return `<header><div class="row"><b>Prime Inventory 9</b>
+    ${c ? `<span class="badge ${c.mode === 'official' ? 'official' : 'train'}">${c.mode === 'official' ? 'OFICIAL' : 'ENTRENAMIENTO'}</span>` : ''}
+    <span class="sync ${st[0]}" data-act="sync">${navigator.onLine ? '' : 'Sin red · '}${h(st[1])}</span></div>
+    <div class="muted" style="color:#cfd8e3">${h(S.me?.name)} · ${h(S.device)} · ${c ? h(c.name) : 'Sin campaña abierta'}</div></header>`;
+}
+function nav() {
+  const tabs = [['count', 'Contar']];
+  if (S.me?.role === 'owner') tabs.push(['assign', 'Asignar'], ['progress', 'Progreso'], ['report', 'Informe'], ['admin', 'Central']);
+  else tabs.push(['mine', 'Mi jornada']);
+  return `<nav>${tabs.map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
+}
+const notes = () => (S.err ? `<div class="err">${h(S.err)}</div>` : '') + (S.msg ? `<div class="okmsg">${h(S.msg)}</div>` : '');
+
+function countable() { return S.items.filter(i => i.kind === 'eligible' && (S.me.role === 'owner' ? true : true)); }
+
+function viewCount() {
+  if (!S.campaign) return `<div class="card">No hay campaña abierta. ${S.me?.role === 'owner' ? 'Ábrela en la pestaña Central.' : 'Espera a que el titular la abra.'}</div>`;
+  if (S.open) return viewItem();
+  const ents = campaignEntries();
+  let list = countable().filter(i => matches(i, S.q));
+  const tot = new Map(list.map(i => [i.ref, totalFor(ents, i.ref)]));
+  if (S.filter === 'pend') list = list.filter(i => tot.get(i.ref) === null);
+  if (S.filter === 'hecho') list = list.filter(i => tot.get(i.ref) !== null);
+  if (S.me.role === 'owner' && S.filter === 'mio') list = list.filter(i => i.to === S.me.user);
+  const shown = list.slice(0, 200);
+  return `<input id="q" placeholder="Buscar: nombre, sabor, SKU…" value="${h(S.q)}" autocomplete="off">
+    <div class="chips">${[['todo', 'Todos'], ['pend', 'Sin contar'], ['hecho', 'Contados'], ...(S.me.role === 'owner' ? [['mio', 'Asignados a mí']] : [])]
+      .map(([k, l]) => `<button data-filter="${k}" class="${S.filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="muted">${list.length} productos${list.length > 200 ? ' (se muestran 200, afina la búsqueda)' : ''}</div>
+    <div class="list">${shown.map(i => { const t = tot.get(i.ref); return `<div class="item" data-open="${h(i.ref)}">
+      <div class="n"><div>${h(i.name)}</div><div class="muted">${h(i.sku || '')} · ${h(i.unit)}</div></div>
+      <div class="qty ${t === null ? 'none' : ''}">${t === null ? 'sin contar' : `${t} ${h(i.unit)}`}</div></div>`; }).join('')}</div>`;
+}
+
+function viewItem() {
+  const i = S.items.find(x => x.ref === S.open);
+  const lines = linesFor(campaignEntries(), i.ref);
+  const t = totalFor(campaignEntries(), i.ref);
+  const cf = S.confirm;
+  const stateOf = l => { const e = S.entries.find(x => x.id === l.id); return e?.state || 'ok'; };
+  return `<button class="b alt" data-act="back">← Volver</button>
+  <div class="card"><div style="font-size:19px;font-weight:700">${h(i.name)}</div><div class="muted">SKU ${h(i.sku || '—')}</div>
+    <div class="unit">${h(i.unit)}</div><div>Total: <b>${t === null ? 'sin contar' : `${t} ${h(i.unit)}`}</b></div>
+    ${S.me.role === 'owner' && i.stock !== undefined ? `<div class="muted">Zoho al corte: ${i.stock ?? '—'} ${h(i.zunit || '')}</div>` : ''}</div>
+  ${notes()}
+  <div class="card"><label>Cantidad encontrada (${h(i.unit)})</label>
+    <input id="qty" type="number" inputmode="numeric" min="1" step="1" placeholder="0">
+    <div class="grid2" style="margin-top:8px"><button class="b go" data-act="add">Sumar</button><button class="b alt" data-act="zero">Cero verificado</button></div>
+    ${cf && (cf.op === 'count' || cf.op === 'zero') ? `<div class="confirm">${cf.op === 'zero' ? `¿Confirmas que buscaste y <b>no hay ninguno</b> de este producto?` : `¿Agregar <b>${cf.qty} ${h(i.unit)}</b>? El total pasará a <b>${(t ?? 0) + cf.qty} ${h(i.unit)}</b>.`}
+      <div class="grid2" style="margin-top:8px"><button class="b go" data-act="ok">Confirmar</button><button class="b alt" data-act="cancel">Cancelar</button></div></div>` : ''}
+  </div>
+  <div class="card"><b>Registros</b>${lines.length ? '' : '<div class="muted">Todavía no hay registros.</div>'}
+    ${lines.map((l, n) => `<div class="line ${l.voided ? 'void' : ''}"><div style="flex:1">
+      <b>${l.op === 'zero' ? '0 (cero verificado)' : `${l.qty} ${h(i.unit)}`}</b>${l.corrected ? ` <span class="muted">(antes ${l.original})</span>` : ''}
+      <div class="muted">${h(l.by || '')} · ${h(l.device || '')} · ${fmtTime(l.at)} · <span class="st-${stateOf(l)}">${{ local: 'en este equipo', ok: 'confirmado', rejected: 'rechazado' }[stateOf(l)]}</span>${l.reason ? ` · ${h(l.reason)}` : ''}</div></div>
+      ${l.voided ? '' : `<button class="b alt" data-fix="${l.id}">Corregir</button><button class="b alt" data-void="${l.id}">Anular</button>`}</div>
+      ${cf && cf.target === l.id ? `<div class="confirm">${cf.op === 'correct' ? `<label>Cantidad correcta de este registro</label><input id="cqty" type="number" inputmode="numeric" min="0" value="${l.qty}">` : '<b>Anular este registro</b>'}
+        <label>Motivo</label><input id="creason" placeholder="Ej.: eran 1 caja, no 2">
+        <div class="grid2" style="margin-top:8px"><button class="b go" data-act="okfix">Guardar</button><button class="b alt" data-act="cancel">Cancelar</button></div></div>` : ''}`).join('')}
+  </div>`;
+}
+
+function viewMine() {
+  const ents = campaignEntries(), mine = countable();
+  const done = mine.filter(i => totalFor(ents, i.ref) !== null).length;
+  const p = pending().length, rej = ents.filter(e => e.state === 'rejected');
+  return `${notes()}<div class="stat"><div>Asignados<b>${mine.length}</b></div><div>Contados<b>${done}</b></div>
+    <div>Sin contar<b>${mine.length - done}</b></div><div>Solo en este equipo<b>${p}</b></div></div>
+    ${rej.length ? `<div class="err">${rej.length} registros rechazados por la central. Avisa al titular.<br>${rej.map(r => h(r.error)).join(', ')}</div>` : ''}
+    <div class="card">Antes de cerrar sesión: 1) conéctate a la red, 2) toca la barra de estado para sincronizar, 3) espera a que diga "Confirmado" con 0 pendientes.</div>
+    <button class="b danger" data-act="logout" ${p ? 'disabled' : ''}>Cerrar sesión${p ? ' (hay pendientes)' : ''}</button>`;
+}
+
+function viewAssign() {
+  const ents = campaignEntries();
+  const names = Object.fromEntries(S.members.map(m => [m.user, m.name]));
+  let list = S.items.filter(i => i.kind === 'eligible' && matches(i, S.q));
+  if (S.afilter === 'sin') list = list.filter(i => !i.to);
+  else if (S.afilter !== 'todos') list = list.filter(i => i.to === S.afilter);
+  const shown = list.slice(0, 300);
+  return `${notes()}<input id="q" placeholder="Buscar marca, sabor, SKU…" value="${h(S.q)}">
+    <div class="chips"><button data-af="sin" class="${S.afilter === 'sin' ? 'on' : ''}">Sin asignar</button><button data-af="todos" class="${S.afilter === 'todos' ? 'on' : ''}">Todos</button>
+    ${S.members.map(m => `<button data-af="${m.user}" class="${S.afilter === m.user ? 'on' : ''}">${h(m.name)}</button>`).join('')}</div>
+    <div class="card"><b>${S.sel.size}</b> seleccionados (se conservan al cambiar de búsqueda).
+      <div class="grid2" style="margin-top:8px"><button class="b alt" data-act="selall">Seleccionar los ${shown.length} visibles</button><button class="b alt" data-act="selnone">Quitar selección</button></div>
+      <div class="grid2" style="margin-top:8px"><select id="to">${S.members.filter(m => m.active).map(m => `<option value="${m.user}">${h(m.name)}</option>`).join('')}</select><button class="b" data-act="assign" ${S.sel.size ? '' : 'disabled'}>Asignar</button></div>
+      <div class="grid2" style="margin-top:8px"><button class="b alt" data-act="unassign" ${S.sel.size ? '' : 'disabled'}>Quitar asignación</button><button class="b danger" data-act="zerobatch" ${S.sel.size ? '' : 'disabled'}>Cero por lote…</button></div>
+      ${S.confirm?.op === 'zerobatch' ? `<div class="confirm">Se registrará <b>cero verificado</b> en los seleccionados que estén <b>sin contar</b> (${[...S.sel].filter(r => totalFor(ents, r) === null).length}). Los que ya tienen conteo no cambian.
+        <label>Motivo</label><input id="creason" placeholder="Ej.: familia revisada completa, pasillo 3">
+        <div class="grid2" style="margin-top:8px"><button class="b danger" data-act="okzero">Confirmar ceros</button><button class="b alt" data-act="cancel">Cancelar</button></div></div>` : ''}</div>
+    <div class="muted">${list.length} productos${list.length > 300 ? ' (se muestran 300)' : ''}</div>
+    <div class="list">${shown.map(i => `<label class="item"><input type="checkbox" data-sel="${h(i.ref)}" ${S.sel.has(i.ref) ? 'checked' : ''} style="width:22px;height:22px">
+      <div class="n"><div>${h(i.name)}</div><div class="muted">${h(i.sku || '')} · ${h(i.unit)} · ${i.to ? h(names[i.to] || 'asignado') : 'sin asignar'}</div></div></label>`).join('')}</div>`;
+}
+
+function viewProgress() {
+  const ents = campaignEntries();
+  const el = S.items.filter(i => i.kind === 'eligible');
+  const done = el.filter(i => totalFor(ents, i.ref) !== null);
+  const per = S.members.map(m => { const a = el.filter(i => i.to === m.user); return { m, a: a.length, d: a.filter(i => totalFor(ents, i.ref) !== null).length }; });
+  const pct = el.length ? Math.round(done.length * 1000 / el.length) / 10 : 0;
+  return `${notes()}<div class="stat"><div>Productos a contar<b>${el.length}</b></div><div>Contados<b>${done.length}</b></div><div>Sin contar<b>${el.length - done.length}</b></div><div>Avance<b>${pct}%</b></div>
+    <div>Sin asignar<b>${el.filter(i => !i.to).length}</b></div><div>No contables<b>${S.items.filter(i => i.kind !== 'eligible').length}</b></div></div>
+    <table style="margin-top:10px"><tr><th>Operador</th><th class="num">Asignados</th><th class="num">Contados</th><th class="num">Faltan</th></tr>
+    ${per.map(x => `<tr><td>${h(x.m.name)}</td><td class="num">${x.a}</td><td class="num">${x.d}</td><td class="num">${x.a - x.d}</td></tr>`).join('')}</table>`;
+}
+
+function viewReport() {
+  if (!S.report) return `${notes()}<div class="card">El informe se calcula en la central con los conteos confirmados.<br><br><button class="b" data-act="loadreport">Calcular informe</button></div>`;
+  const rows = S.report.rows.map(r => ({ ...r, cat: category(r) }));
+  const by = c => rows.filter(r => r.cat === c);
+  const cur = by(S.rcat);
+  const tc = totalsByUnit(cur, 'counted'), tz = totalsByUnit(cur, 'zoho'), td = totalsByUnit(cur, 'diff');
+  const u = o => Object.entries(o).map(([k, v]) => `${v} ${k}`).join(' · ') || '—';
+  return `${notes()}<div class="card">${h(S.report.campaign.name)} · ${S.report.campaign.mode === 'official' ? 'OFFICIAL' : 'TRAINING'} · Zoho cut ${fmtTime(S.report.campaign.cut_synced_at)} · generated ${fmtTime(S.report.generated_at)}
+    <div class="grid2" style="margin-top:8px"><button class="b" data-act="xlsx">Excel</button><button class="b alt" data-act="print">Imprimir / PDF</button></div>
+    <button class="b alt" style="margin-top:8px" data-act="loadreport">Recalcular</button></div>
+    <div class="chips">${CATEGORIES.map(c => `<button data-rc="${c}" class="${S.rcat === c ? 'on' : ''}">${c} (${by(c).length})</button>`).join('')}</div>
+    <div class="muted">Counted: ${u(tc)} · Zoho: ${u(tz)} · Difference: ${u(td)}</div>
+    <table><tr><th>Product</th><th>SKU</th><th>Unit</th><th class="num">Zoho</th><th class="num">Counted</th><th class="num">Diff</th><th>By</th></tr>
+    ${cur.slice(0, 500).map(r => `<tr><td>${h(r.name)}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td class="num">${r.zoho ?? ''}</td><td class="num">${r.counted ?? ''}</td><td class="num">${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>`).join('')}</table>`;
+}
+
+function viewAdmin() {
+  const c = S.campaign;
+  return `${notes()}
+  <div class="card"><b>Campaña</b><br>${c ? `${h(c.name)} · ${c.mode === 'official' ? 'OFICIAL' : 'ENTRENAMIENTO'} · corte Zoho ${fmtTime(c.cut_synced_at)}` : 'No hay campaña abierta.'}
+  ${c ? `<div class="grid2" style="margin-top:8px"><button class="b" data-act="backup">Descargar respaldo</button><button class="b alt" data-act="laterread">Guardar lectura nueva de Zoho</button></div>
+    <div class="muted">Último respaldo descargado en este equipo: ${fmtTime(S.lastBackup)}</div>
+    <details style="margin-top:10px"><summary>Cerrar campaña</summary><p class="muted">Después de cerrar no se aceptan más conteos. Escribe el código <b>${c.id.slice(0, 8)}</b> para confirmar.</p>
+    <input id="closecode"><button class="b danger" style="margin-top:8px" data-act="close">Cerrar campaña</button></details>`
+  : `<label>Nombre</label><input id="cname" placeholder="Ej.: Práctica 22 dic"><label>Tipo</label><select id="cmode"><option value="training">Entrenamiento</option><option value="official">Inventario oficial</option></select>
+    <button class="b" style="margin-top:8px" data-act="opencamp">Abrir campaña (congela la lectura actual de Zoho)</button>`}</div>
+  <div class="card"><b>Personas</b>${S.members.map(m => `<div class="line"><div style="flex:1">${h(m.name)} <span class="muted">${m.role === 'owner' ? 'titular' : 'contador'}${m.active ? '' : ' · inactivo'}</span></div></div>`).join('')}
+    <p class="muted">Para agregar al compañero: crea primero su usuario en Supabase (Authentication → Add user) y luego escribe aquí su correo.</p>
+    <input id="memail" placeholder="correo del compañero"><input id="mname" placeholder="Nombre visible" style="margin-top:6px">
+    <button class="b alt" style="margin-top:8px" data-act="addmember">Dar acceso de contador</button></div>
+  <div class="card"><b>Este equipo</b><br>Nombre: ${h(S.device)} · versión ${CONFIG.version}<br>
+    <button class="b alt" style="margin-top:8px" data-act="fullsync">Recargar todo desde la central</button>
+    <button class="b danger" style="margin-top:8px" data-act="logout" ${pending().length ? 'disabled' : ''}>Cerrar sesión</button></div>`;
+}
+
+function viewLogin() {
+  return `<header><b>Prime Inventory 9</b></header><main>${notes()}<div class="card">
+    <label>Correo</label><input id="email" type="email" autocomplete="username">
+    <label>Contraseña</label><input id="pw" type="password" autocomplete="current-password">
+    <label>Nombre de este equipo</label><select id="dev"><option>LAP</option><option>S25</option><option>S23</option><option>OTRO</option></select>
+    <button class="b" style="margin-top:12px;width:100%" data-act="login">Entrar</button></div>
+    <p class="muted">Versión ${CONFIG.version}</p></main>`;
+}
+
+function render() {
+  const root = $('#app');
+  const focus = document.activeElement?.id, pos = document.activeElement?.selectionStart;
+  const keep = {}; root.querySelectorAll('input[id],select[id],textarea[id]').forEach(el => { if (el.type !== 'checkbox' && el.type !== 'password') keep[el.id] = el.value; });
+  if (!session() || !S.me) { root.innerHTML = viewLogin(); return; }
+  const body = { count: viewCount, mine: viewMine, assign: viewAssign, progress: viewProgress, report: viewReport, admin: viewAdmin }[S.tab] || viewCount;
+  root.innerHTML = header() + nav() + `<main>${S.tab === 'count' && !S.open ? notes() : ''}${body()}</main>`;
+  for (const [id, v] of Object.entries(keep)) { const el = document.getElementById(id); if (el && id !== 'q' && el.value !== v && v !== '') el.value = v; }
+  if (focus && $('#' + focus)) { const el = $('#' + focus); el.focus(); try { el.setSelectionRange(pos, pos); } catch {} }
+}
+
+// ---------- Acciones ----------
+async function ownerCall(fn, okText) {
+  try { S.err = null; const r = await fn(); S.msg = okText ? okText(r) : null; return r; }
+  catch (e) { S.err = e.message; S.msg = null; } finally { render(); }
+}
+async function loadMembers() { if (S.me?.role === 'owner' && navigator.onLine) { try { S.members = await rpc('members'); } catch {} } }
+function download(name, data, type) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+
+function reportWorkbook(rep) {
+  const rows = rep.rows.map(r => ({ ...r, cat: category(r) }));
+  const head = ['Product', 'SKU', 'Count unit', 'Zoho unit', 'Zoho at cut', 'Counted', 'Difference', 'Zoho later read', 'Counted by', 'Zoho ID'];
+  const meta = [`Prime Hookah Inc. · Irvington, NJ · ${rep.campaign.name} (${rep.campaign.mode === 'official' ? 'OFFICIAL' : 'TRAINING'})`,
+    `Zoho cut: ${rep.campaign.cut_synced_at} · Generated: ${rep.generated_at}`];
+  const summary = { name: 'SUMMARY', widths: [34, 12, 40, 40, 40], rows: [
+    { cells: [meta[0]], style: STYLE.title }, { cells: [meta[1]], style: STYLE.subtitle }, { cells: [] },
+    { cells: ['Category', 'Items', 'Counted (by unit)', 'Zoho (by unit)', 'Difference (by unit)'], style: STYLE.header },
+    ...CATEGORIES.map(c => { const g = rows.filter(r => r.cat === c); const f = o => Object.entries(o).map(([k, v]) => `${v} ${k}`).join(', ');
+      return { cells: [c, g.length, f(totalsByUnit(g, 'counted')), f(totalsByUnit(g, 'zoho')), f(totalsByUnit(g, 'diff'))] }; })] };
+  const sheets = CATEGORIES.map(c => ({ name: c.slice(0, 31), headerRow: 2, widths: [42, 18, 10, 10, 12, 12, 12, 14, 20, 22],
+    rows: [{ cells: [meta[0]], style: STYLE.bold }, { cells: [c] , style: STYLE.bold }, { cells: head, style: STYLE.header },
+      ...rows.filter(r => r.cat === c).map(r => ({ cells: [r.name, r.sku, r.unit, r.zunit, r.zoho, r.counted, r.diff, r.zoho_now, r.by, r.zoho_id] }))],
+    print: { orientation: 'landscape', fitToWidth: 1, fitToHeight: 0, repeatRows: '$1:$3' } }));
+  return buildXlsx([summary, ...sheets], { title: `Prime Inventory ${rep.campaign.name}`, creator: 'Prime Inventory 9' });
+}
+
+function printReport(rep) {
+  const rows = rep.rows.map(r => ({ ...r, cat: category(r) }));
+  const w = window.open('', '_blank');
+  const sec = CATEGORIES.filter(c => c !== 'EXCLUDED ITEMS' || true).map(c => { const g = rows.filter(r => r.cat === c); if (!g.length) return '';
+    return `<h2>${c} (${g.length})</h2><table><tr><th>Product</th><th>SKU</th><th>Unit</th><th>Zoho</th><th>Counted</th><th>Diff</th><th>By</th></tr>${g.map(r => `<tr><td>${h(r.name)}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td>${r.zoho ?? ''}</td><td>${r.counted ?? ''}</td><td>${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>`).join('')}</table>`; }).join('');
+  w.document.write(`<!doctype html><title>Inventory report</title><style>@page{size:letter landscape;margin:.4in}body{font:10px Arial}h1{font-size:15px}h2{font-size:12px;margin:12px 0 4px;page-break-after:avoid}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:2px 4px}th{background:#eee}</style>
+    <h1>Prime Hookah Inc. · Irvington, NJ — Physical Inventory Report · ${h(rep.campaign.name)} (${rep.campaign.mode === 'official' ? 'OFFICIAL' : 'TRAINING'})</h1>
+    <div>Zoho cut: ${h(rep.campaign.cut_synced_at)} · Generated: ${h(rep.generated_at)}</div>${sec}`);
+  w.document.close(); w.focus(); w.print();
+}
+
+document.addEventListener('input', ev => {
+  if (ev.target.id === 'q') { S.q = ev.target.value; render(); }
+});
+document.addEventListener('change', ev => {
+  const r = ev.target.dataset.sel; if (r === undefined) return;
+  ev.target.checked ? S.sel.add(r) : S.sel.delete(r); render();
+});
+document.addEventListener('click', async ev => {
+  const t = ev.target.closest('[data-act],[data-tab],[data-filter],[data-open],[data-fix],[data-void],[data-af],[data-rc]');
+  if (!t) return;
+  const d = t.dataset;
+  if (d.tab) { S.tab = d.tab; S.open = null; S.confirm = null; S.msg = null; S.err = null; if (['assign', 'progress', 'admin'].includes(d.tab)) { await loadMembers(); if (d.tab !== 'admin') sync({ full: true }); } render(); return; }
+  if (d.filter) { S.filter = d.filter; render(); return; }
+  if (d.af) { S.afilter = d.af; render(); return; }
+  if (d.rc) { S.rcat = d.rc; render(); return; }
+  if (d.open) { S.open = d.open; S.confirm = null; S.err = null; render(); scrollTo(0, 0); return; }
+  if (d.fix) { S.confirm = { op: 'correct', target: d.fix }; render(); return; }
+  if (d.void) { S.confirm = { op: 'void', target: d.void }; render(); return; }
+  const item = S.items.find(i => i.ref === S.open);
+  switch (d.act) {
+    case 'login': {
+      try {
+        S.err = null; await signIn($('#email').value.trim(), $('#pw').value);
+        S.device = $('#dev').value; await kvSet('device', S.device);
+        const me = await rpc('me'); S.me = { user: me.user, name: me.name, role: me.role }; await kvSet('me', S.me);
+        S.tab = 'count'; await askPersistent(); await sync({ full: true });
+      } catch (e) { S.err = /ACCESO/.test(e.message) ? 'Esta cuenta no tiene acceso a Prime Inventory 9.' : e.message; signOut(); render(); }
+      return;
+    }
+    case 'logout': if (pending().length) return; signOut(); S.me = null; await kvSet('me', null); render(); return;
+    case 'sync': sync(); return;
+    case 'fullsync': sync({ full: true }); return;
+    case 'back': S.open = null; S.confirm = null; render(); return;
+    case 'cancel': S.confirm = null; render(); return;
+    case 'add': { const q = Number($('#qty').value); if (!Number.isInteger(q) || q <= 0) { S.err = 'Escribe una cantidad entera mayor que 0'; render(); return; }
+      S.confirm = { op: 'count', qty: q }; S.err = null; render(); return; }
+    case 'zero': S.confirm = { op: 'zero', qty: 0 }; render(); return;
+    case 'ok': { const c = S.confirm; S.confirm = null; if ($('#qty')) $('#qty').value = '';
+      await record({ ref: item.ref, op: c.op, qty: c.qty, unit: item.unit }); return; }
+    case 'okfix': { const c = S.confirm; const reason = $('#creason').value.trim();
+      const qty = c.op === 'correct' ? Number($('#cqty').value) : null;
+      if (await record({ ref: item.ref, op: c.op, qty, target: c.target, reason })) { S.confirm = null; render(); }
+      return; }
+    case 'selall': { let list = S.items.filter(i => i.kind === 'eligible' && matches(i, S.q));
+      if (S.afilter === 'sin') list = list.filter(i => !i.to); else if (S.afilter !== 'todos') list = list.filter(i => i.to === S.afilter);
+      list.slice(0, 300).forEach(i => S.sel.add(i.ref)); render(); return; }
+    case 'selnone': S.sel.clear(); render(); return;
+    case 'assign': case 'unassign': {
+      const user = d.act === 'assign' ? $('#to').value : null;
+      await ownerCall(() => rpc('assign', { refs: [...S.sel], user }), r => `${r.changed} productos actualizados`);
+      S.sel.clear(); await sync({ full: true }); return; }
+    case 'zerobatch': S.confirm = { op: 'zerobatch' }; render(); return;
+    case 'okzero': { const reason = $('#creason').value.trim(); if (reason.length < 3) { S.err = 'Escribe el motivo'; render(); return; }
+      const ents = campaignEntries(); let n = 0;
+      for (const ref of S.sel) { const it = S.items.find(i => i.ref === ref);
+        if (it && totalFor(ents, ref) === null) { await putEntry({ id: uuid(), campaign: S.campaign.id, device: S.device, at: new Date().toISOString(), by: S.me.name, state: 'local', ref, op: 'zero', qty: 0, unit: it.unit, reason }); n++; } }
+      S.entries = await allEntries(); S.confirm = null; S.sel.clear(); S.msg = `${n} ceros guardados`; render(); sync(); return; }
+    case 'loadreport': S.report = await ownerCall(() => rpc('report')); render(); return;
+    case 'xlsx': download(`Prime_Inventory_${S.report.campaign.mode}_${stamp()}.xlsx`, reportWorkbook(S.report), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); return;
+    case 'print': printReport(S.report); return;
+    case 'backup': { const r = await ownerCall(() => rpc('export'));
+      if (r) { download(`PI9_respaldo_${stamp()}.json`, JSON.stringify(r), 'application/json'); S.lastBackup = new Date().toISOString(); await kvSet('lastBackup', S.lastBackup);
+        S.msg = `Respaldo descargado: ${r.entries.length} registros. Súbelo a Drive.`; render(); } return; }
+    case 'laterread': await ownerCall(() => rpc('later_read'), r => `${r.changed_since_cut} productos cambiaron en Zoho desde el corte (el corte no cambia)`); return;
+    case 'opencamp': { const name = $('#cname').value.trim(); if (!name) { S.err = 'Escribe un nombre'; render(); return; }
+      await ownerCall(() => rpc('open', { name, mode: $('#cmode').value }), r => `Campaña abierta: ${r.eligible} productos a contar, ${r.items} en el corte`);
+      await sync({ full: true }); return; }
+    case 'close': { if ($('#closecode').value.trim() !== S.campaign.id.slice(0, 8)) { S.err = 'El código no coincide'; render(); return; }
+      await ownerCall(() => rpc('close', { confirm: S.campaign.id }), () => 'Campaña cerrada'); await sync({ full: true }); return; }
+    case 'addmember': await ownerCall(() => rpc('add_member', { email: $('#memail').value.trim(), name: $('#mname').value.trim(), role: 'counter' }), () => 'Acceso concedido'); await loadMembers(); render(); return;
+  }
+});
+
+window.addEventListener('online', () => sync());
+window.addEventListener('offline', render);
+setInterval(() => { if (pending().length || Date.now() - Date.parse(S.lastSync || 0) > 60000) sync(); }, 15000);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+(async () => {
+  await load();
+  S.lastBackup = await kvGet('lastBackup');
+  render();
+  if (session() && S.me) { await loadMembers(); sync({ full: !S.items.length }); }
+})();
