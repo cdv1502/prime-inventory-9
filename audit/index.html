@@ -183,6 +183,7 @@ const TIPOS = {
   factura_draft_vieja: 'Factura en Draft vieja',
   negativo: 'Saldo negativo',
 };
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
 let tab = 'hoy', docKind = null, listFilter = 'sin_marcar', inputsChanged = () => {};
 const EST = { completo:'✅ Salió completo', falto:'⚠️ Faltó algo', cambio:'🔄 Se cambió un producto' };
 const ESTB = { completo:'✅ Llegó completo', falto:'⚠️ Faltó algo', cambio:'🔄 Llegó otro producto' };
@@ -367,6 +368,7 @@ function documento() {
         <div class="card"><div class="t">Papel ${bill ? 'de lo que llegó' : 'firmado'} ${ev.length ? `(${ev.length} página${ev.length>1?'s':''})` : ''}</div>
           <div class="m">${ev.length ? 'Toca una página para verla grande. Si el papel tiene más hojas, escanea la siguiente.' : 'Todavía no hay papel. Pon la hoja sobre una mesa oscura y escanéala.'}</div>
           <label class="cam">📄 ${ev.length ? `Escanear página ${ev.length+1}` : 'Escanear papel'}<input id="cam" type="file" accept="image/*" capture="environment"></label>
+          <label class="cam" style="background:#fff;color:var(--ink,#101828);border:1px solid var(--line)">📎 Subir PDF o foto guardada<input id="fil" type="file" accept="application/pdf,image/*"></label>
           <div id="scanv" hidden><img id="scimg" alt="Vista previa" style="width:100%;border:1px solid var(--line);border-radius:8px;background:#fff">
             <div class="btns3"><button id="scok" style="background:var(--grn);color:#fff">✅ Guardar</button><button id="scrot">↻ Girar</button><button id="scmode">🎨 Original</button></div>
             <button class="link" id="scno">Repetir foto</button></div>
@@ -477,6 +479,25 @@ function documento() {
           $('#scanv').hidden = false; $('#camst').textContent = 'Revisa que se lea bien. Si está de lado, toca Girar.';
         } catch (e) { $('#camst').innerHTML = `<span class="err">No se pudo leer la foto: ${esc(e.message)}</span>`; }
         ev2.target.value = '';
+      };
+      $('#fil').onchange = async ev2 => {
+        const f = ev2.target.files?.[0]; ev2.target.value = ''; if (!f) return;
+        if (!/pdf/i.test(f.type) && !/\.pdf$/i.test(f.name)) { const dt = new DataTransfer(); dt.items.add(f); $('#cam').files = dt.files; return $('#cam').onchange({ target:$('#cam') }); }
+        try {
+          $('#camst').textContent = 'Abriendo el PDF…';
+          const pdfjs = await import(PDFJS + 'pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
+          const pdf = await pdfjs.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+          const n = Math.min(pdf.numPages, 20);
+          for (let i = 1; i <= n; i++) {
+            $('#camst').textContent = `Subiendo página ${i} de ${n}…`;
+            const pg = await pdf.getPage(i), v1 = pg.getViewport({ scale:1 }), k = Math.min(3, 1700 / Math.max(v1.width, v1.height));
+            const vp = pg.getViewport({ scale:k }), c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+            const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
+            await pg.render({ canvasContext:cx, viewport:vp }).promise;
+            await uploadBlob(d, await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85)), 'escaneo');
+          }
+          $('#camst').textContent = `${n} página${n>1?'s':''} guardada${n>1?'s':''} ✓`; await go();
+        } catch (e) { $('#camst').innerHTML = `<span class="err">No se pudo leer el PDF: ${esc(e.message)}</span>`; }
       };
       $('#scrot').onclick = () => { sc.rot++; pinta(); };
       $('#scmode').onclick = () => { sc.clean = !sc.clean; pinta(); };
