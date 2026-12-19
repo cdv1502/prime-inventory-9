@@ -64,6 +64,11 @@
   .sub { margin-top:6px; } .sub .cp { width:100%; } .res { display:flex; flex-direction:column; gap:4px; margin-top:4px; max-height:220px; overflow:auto; }
   .opt { text-align:left; font:inherit; font-size:14px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; cursor:pointer; }
   .pick { margin-top:4px; font-size:14px; background:#eef2ff; border-radius:8px; padding:6px 8px; }
+  tr.chg td { background:#fffaeb; } td.pos { color:var(--mut,#667085); font-size:13px; width:28px; }
+  .nob { font:inherit; font-size:15px; border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 8px; margin-left:4px; cursor:pointer; min-width:40px; }
+  tr.chg .nob { background:#fef3f2; border-color:#fda29b; }
+  .lbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; } .lbar input { flex:1; min-width:160px; }
+  .cnt { font-size:14px; font-weight:600; }
   @media print { header, nav, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } }
   @media (max-width:640px) { th.hide, td.hide { display:none; } }
 </style>
@@ -340,13 +345,35 @@ function documento() {
           catch (e) { $('#dst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
         };
         if (est === 'completo') { $('#dl').innerHTML = ''; return save([]); }
-        $('#dl').innerHTML = `<p class="help">${est==='falto' ? `Escribe cuánto ${V} de verdad de cada producto.` : `Escribe cuánto ${V} y qué producto ${bill ? 'llegó en su lugar' : 'se mandó en su lugar'}.`}</p>
-          <table><tr><th>Producto</th><th>${bill ? 'Bill' : 'Factura'}</th><th>${bill ? 'Llegó' : 'Salió'}</th></tr>${x.lineas.map(l => `<tr><td>${esc(l.name)}${est==='cambio'?`<div class="sub" data-sub="${esc(l.item_id)}" data-fact="${l.qty}">
+        $('#dl').innerHTML = `<p class="help">${est==='falto' ? `Mira el papel. Toca ❌ en lo que no ${V}. Si ${V} menos, escribe el número.` : `Escribe cuánto ${V} y qué producto ${bill ? 'llegó en su lugar' : 'se mandó en su lugar'}.`} El número # es el mismo del papel.</p>
+          <div class="lbar"><input id="lq" type="search" placeholder="Buscar en la lista…"><button class="link" id="lsolo">Ver solo lo que cambié</button></div>
+          <div class="cnt" id="lcnt"></div>
+          <table><tr><th>#</th><th>Producto</th><th>${bill ? 'Bill' : 'Factura'}</th><th>${bill ? 'Llegó' : 'Salió'}</th></tr>${x.lineas.map((l,i) => `<tr data-row="${esc(l.item_id)}" data-txt="${esc((l.name||'').toLowerCase())}"><td class="pos">${l.pos ?? i+1}</td><td>${esc(l.name)}${est==='cambio'?`<div class="sub" data-sub="${esc(l.item_id)}" data-fact="${l.qty}">
             <input class="cp" type="search" placeholder="🔄 ${bill ? 'Llegó en su lugar' : 'Se mandó en su lugar'}… (busca)">
             <div class="res"></div>
             <div class="pick" hidden><span class="pn"></span> · cant. <input class="qn cq" type="number" inputmode="decimal" min="0" step="any"> <button class="link clr">quitar</button></div></div>`:''}</td><td class="n">${l.qty}${part(l.qty)}</td>
-          <td class="n"><input class="qn" data-s="${esc(l.item_id)}" type="number" inputmode="decimal" min="0" step="any" value="${l.qty}"></td></tr>`).join('')}</table>
+          <td class="n" style="white-space:nowrap"><input class="qn" data-s="${esc(l.item_id)}" data-fact="${l.qty}" type="number" inputmode="decimal" min="0" step="any" value="${l.qty}"><button class="nob" data-no="${esc(l.item_id)}" title="No ${V}">❌</button></td></tr>`).join('')}</table>
           <button class="go" id="dsave" style="width:100%;margin-top:8px">Guardar</button>`;
+        let solo = false;
+        const marca = () => {
+          let n = 0;
+          document.querySelectorAll('[data-row]').forEach(tr => {
+            const inp = tr.querySelector('[data-s]'), box = tr.querySelector('.sub');
+            const ch = Number(inp.value || 0) !== Number(inp.dataset.fact) || !!box?.dataset.ci;
+            tr.classList.toggle('chg', ch); if (ch) n++;
+            tr.querySelector('.nob').textContent = Number(inp.value || 0) === 0 ? '↩️' : '❌';
+            const q = ($('#lq').value || '').trim().toLowerCase();
+            tr.hidden = (solo && !ch) || (q && !q.split(/\s+/).every(w => tr.dataset.txt.includes(w)));
+          });
+          $('#lcnt').textContent = n ? `${n} producto${n>1?'s':''} no cuadra${n>1?'n':''} con ${bill ? 'el Bill' : 'la factura'}.` : 'Todavía no cambiaste nada.';
+        };
+        document.querySelectorAll('[data-s]').forEach(i => i.addEventListener('input', marca));
+        document.querySelectorAll('[data-no]').forEach(b => b.onclick = () => {
+          const inp = document.querySelector(`[data-s="${CSS.escape(b.dataset.no)}"]`);
+          inp.value = Number(inp.value || 0) === 0 ? inp.dataset.fact : 0; marca();
+        });
+        $('#lq').oninput = marca;
+        $('#lsolo').onclick = () => { solo = !solo; $('#lsolo').textContent = solo ? 'Ver todo' : 'Ver solo lo que cambié'; marca(); };
         document.querySelectorAll('.sub').forEach(box => {
           const inp = box.querySelector('.cp'), res = box.querySelector('.res'), pick = box.querySelector('.pick'), cq = box.querySelector('.cq');
           const sal = document.querySelector(`[data-s="${CSS.escape(box.dataset.sub)}"]`), fact = Number(box.dataset.fact);
@@ -359,13 +386,14 @@ function documento() {
               res.querySelectorAll('.opt').forEach(o => o.onclick = () => {
                 box.dataset.ci = o.dataset.id; box.dataset.cn = o.dataset.nm;
                 pick.querySelector('.pn').textContent = o.dataset.nm; pick.hidden = false; inp.hidden = true; res.innerHTML = '';
-                cq.value = fact; sal.value = 0; cq.focus();
+                cq.value = fact; sal.value = 0; marca(); cq.focus();
               });
             } catch (e) { res.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
           }, 300); };
-          cq.oninput = () => { sal.value = Math.max(0, +(fact - Number(cq.value || 0)).toFixed(3)); };
-          box.querySelector('.clr').onclick = () => { delete box.dataset.ci; delete box.dataset.cn; pick.hidden = true; inp.hidden = false; inp.value = ''; sal.value = fact; };
+          cq.oninput = () => { sal.value = Math.max(0, +(fact - Number(cq.value || 0)).toFixed(3)); marca(); };
+          box.querySelector('.clr').onclick = () => { delete box.dataset.ci; delete box.dataset.cn; pick.hidden = true; inp.hidden = false; inp.value = ''; sal.value = fact; marca(); };
         });
+        marca();
         $('#dsave').onclick = () => save(x.lineas.map(l => {
           const box = document.querySelector(`[data-sub="${CSS.escape(l.item_id)}"]`);
           return { item_id:l.item_id, salio: Number(document.querySelector(`[data-s="${CSS.escape(l.item_id)}"]`).value || 0),
