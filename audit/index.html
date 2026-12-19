@@ -107,7 +107,7 @@ async function alertas() {
       document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { tab='producto'; shell(); $('#q').value=b.dataset.p; $('#b').click(); });
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
-  $('#b').onclick = go; $('#q').onkeydown = e => e.key==='Enter' && go(); $('#ti').onchange = go; go();
+  $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#ti').onchange = go; go();
 }
 function producto() {
   $('#m').innerHTML = `<p class="help">Cada cambio de cantidad en Zoho de un producto y el documento que lo explica.</p>
@@ -125,7 +125,7 @@ function producto() {
       document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { tab='documento'; shell(); $('#q').value=b.dataset.d; $('#b').click(); });
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
-  $('#b').onclick = go; $('#q').onkeydown = e => e.key==='Enter' && go();
+  $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
 }
 function documento() {
   $('#m').innerHTML = `<p class="help">Busca una factura, Bill, ajuste o recepción por su número y mira cada versión que vimos.</p>
@@ -145,7 +145,7 @@ function documento() {
         <td>${esc(e.change)} ${e.old_status?esc(e.old_status)+'→':''}${esc(e.new_status||'')}</td><td class="n">${e.old_qty??'–'} → ${e.new_qty??'–'}</td><td class="n">${fmt(e.delta)}</td></tr>`).join('')}</table>`;
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
-  $('#b').onclick = go; $('#q').onkeydown = e => e.key==='Enter' && go();
+  $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
 }
 async function start() {
   if (!sess()) return login();
