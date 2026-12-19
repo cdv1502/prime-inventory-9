@@ -22,7 +22,7 @@ td.num,th.num{text-align:right}.stat{display:grid;grid-template-columns:repeat(a
 .st-local{color:#b45309}.st-ok{color:#15803d}.st-rejected{color:#b91c1c}
 /* 9.0.0-lab.2 · más clara y rápida en teléfono y laptop */
 .prog{display:flex;align-items:center;gap:10px;margin:4px 0 8px;font-size:14px}.prog .bar{flex:1;height:10px;background:#dde3ea;border-radius:6px;overflow:hidden}.prog .bar i{display:block;height:100%;background:#15803d}
-.search{position:relative}.search input{padding-right:44px;font-size:17px}.search .clear{position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;background:none;font-size:18px;padding:8px 10px;color:#52606d;cursor:pointer}
+.search{position:relative;display:flex;gap:8px;align-items:center}.search input{flex:1;min-width:0;padding-right:44px;font-size:17px}.search .clear{position:absolute;right:108px;top:50%;transform:translateY(-50%);border:0;background:none;font-size:18px;padding:8px 10px;color:#52606d;cursor:pointer}
 .item{cursor:pointer;min-height:56px;border-left:5px solid #f0b400}.item.done{border-left-color:#15803d}.item.sel{outline:2px solid #008b8d;background:#eefafa}.item:active{background:#eef3f8}
 .qty{display:flex;flex-direction:column;align-items:flex-end}.qty small{font-size:11px;font-weight:600;color:#6b7785}.item.done .qty{color:#15803d}
 .iname{font-size:20px;font-weight:700;line-height:1.25}
@@ -80,4 +80,5 @@ table{background:var(--card)}th,td{border-bottom-color:var(--line)}th{background
 .listo{margin-top:6px}.listo .li{padding:5px 0;border-bottom:1px solid #eef1f4;font-size:14px}.listo .li.bad{color:#8a1010;font-weight:600}
 
 .newtag{display:inline-block;background:#7c3aed;color:#fff;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;vertical-align:middle}
-.newbtn{width:100%;margin-top:10px}
+.search .newbtn{flex:none;width:auto;white-space:nowrap;padding:0 12px;min-height:48px;margin:0}
+.search input::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
