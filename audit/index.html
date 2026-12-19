@@ -102,6 +102,7 @@
   .pick { background:var(--accsoft); }
   tr.chg td { background:#FBF1DA; }
   .dif.mas { color:var(--grn); } .dif.menos { color:var(--red); }
+  .pv { white-space:nowrap; } .pv.no { color:var(--amb); font-weight:600; }
   .warnbox { background:#FBF1DA; border:1px solid #DDAE52; color:#5a3b00; border-radius:12px; padding:10px; font-size:14px; }
 </style>
 </head>
@@ -110,6 +111,7 @@
 <div id="app"></div>
 <script type="module">
 import { CONFIG } from '../config.js';
+import { getCfg as palCfg, status as palStatus, upload as palUpload } from '../pallet/drive.js';
 const SESSION = 'audit.session'; // separada de Prime Inventory: en un teléfono prestado, cada app tiene su propia cuenta
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -206,6 +208,16 @@ async function uploadBlob(d, blob, tipo) {
     headers:{ apikey:CONFIG.key, Authorization:`Bearer ${await tok()}`, 'Content-Type':'image/jpeg', 'x-upsert':'false' }, body:blob });
   if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error('No se pudo subir: ' + (j.message || r.status)); }
   return write('evidencia', { kind:d.kind, doc_id:d.doc_id, path, tipo });
+}
+// ---- Videos de pallets y copia del papel en Drive (carpeta pallets → mes → número), vía el script de Google ----
+const palDoc = (number, refs) => ({ id:number, alt:String(refs || '').match(/SO-?\d+/gi) || [] });
+const palTag = s => !s ? '' : !s.found || !s.videos ? '<span class="pv no">🎥 sin video</span>'
+  : s.esperadas && s.videos < s.esperadas ? `<span class="pv no">🎥 ${s.videos} de ${s.esperadas}</span>` : `<span class="pv">🎥 ${s.videos}</span>`;
+const hora = () => new Date().toLocaleString('sv-SE', { timeZone:'America/New_York' }).slice(0, 16).replace(':', '.');
+async function aDrive(d, blob, name, mime) {
+  if (!palCfg() || d.kind !== 'inv') return '';
+  try { await palUpload(blob, { doc:d.number, alt:palDoc(d.number, d.refs).alt, sub:'invoice', name, mime }); return ' · copia en Drive ✓'; }
+  catch (e) { return ` · <span class="err">Drive: ${esc(e.message)}</span>`; }
 }
 const TIPOS = {
   no_cuadra_con_despacho: 'Factura no cuadra con lo que salió',
@@ -335,6 +347,9 @@ function lista(kind) {
           <div style="text-align:right"><span class="est ${esc(x.estado||'')}">${x.estado ? estTxt(kind, x.estado) : 'Sin marcar'}</span>${x.no_cuadra ? '<div class="m err">No cuadra</div>' : ''}</div></div>`).join('')
         : `<p class="help">${filtro==='sin_marcar' ? 'Todo marcado. 👍' : filtro==='no_cuadra' ? 'Nada con diferencias. 👍' : 'No hay documentos.'}</p>`;
       document.querySelectorAll('[data-n]').forEach(c => c.onclick = () => openDoc(c.dataset.n, kind));
+      if (!bill && palCfg() && xs.length) palStatus(xs.slice(0, 80).map(x => palDoc(x.number, x.refs))).then(st => {
+        document.querySelectorAll('[data-n]').forEach(c => { const m = c.querySelector('.m'); if (m && st[c.dataset.n]) m.insertAdjacentHTML('beforeend', ' · ' + palTag(st[c.dataset.n])); });
+      }).catch(() => {});
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
@@ -438,6 +453,7 @@ function documento() {
           <div class="btns3"><button data-e="completo">✅ Completo</button><button data-e="falto">⚠️ Faltó</button><button data-e="cambio">🔄 ${bill ? 'Otro' : 'Cambio'}</button></div>
           ${ev.length ? `<button class="go" id="ia" style="width:100%;margin-top:8px;background:#6941c6">🤖 Leer el papel con IA</button>` : ''}
           <div id="dl"></div><div id="dst" class="m"></div></div>` : ''}
+        ${d.kind === 'inv' ? `<div class="card" id="pal"><div class="t">🎥 Videos de pallets</div><div class="m" id="palm">${palCfg() ? 'Buscando en Drive…' : 'Para verlos aquí, abre una vez en este equipo el enlace de conexión de la página Pallet.'}</div></div>` : ''}
         <div class="card"><div class="t">Papel ${bill ? 'de lo que llegó' : 'firmado'} ${ev.length ? `(${ev.length} página${ev.length>1?'s':''})` : ''}</div>
           <div class="m">${ev.length ? 'Toca una página para verla grande. Si el papel tiene más hojas, escanea la siguiente.' : 'Todavía no hay papel. Pon la hoja sobre una mesa oscura y escanéala.'}</div>
           <label class="cam">📄 ${ev.length ? `Escanear página ${ev.length+1}` : 'Escanear papel'}<input id="cam" type="file" accept="image/*" capture="environment"></label>
@@ -455,6 +471,15 @@ function documento() {
         <table><tr><th>Visto</th><th>Producto</th><th>Cambio</th><th class="n">Cantidad</th><th class="n">Efecto</th></tr>${x.eventos.map(e => `<tr><td>${when(e.observed_at)}</td><td>${esc(e.name)}</td>
         <td>${esc(e.change)} ${e.old_status?esc(e.old_status)+'→':''}${esc(e.new_status||'')}</td><td class="n">${e.old_qty??'–'} → ${e.new_qty??'–'}</td><td class="n">${fmt(e.delta)}</td></tr>`).join('')}</table>
         </details>`;
+      if (d.kind === 'inv' && palCfg()) palStatus([palDoc(d.number, d.refs)]).then(st => {
+        const s = st[d.number], el = $('#palm'); if (!el) return;
+        const carpeta = s?.url ? ` <a href="${esc(s.url)}" target="_blank" rel="noopener">Abrir carpeta en Drive (${esc(s.name)})</a>` : '';
+        if (!s?.found || !s.videos) { $('#pal').classList.add('bad'); el.innerHTML = `⚠️ <b>No hay video de pallet.</b> Si salió en pallet, falta grabarlo en la página Pallet.${carpeta ? '<br>' + carpeta : ''}`; return; }
+        const falta = s.esperadas && s.videos < s.esperadas;
+        if (falta) $('#pal').classList.add('bad');
+        el.innerHTML = `${falta ? `⚠️ <b>Falta${s.esperadas - s.videos > 1 ? 'n' : ''} ${s.esperadas - s.videos} video${s.esperadas - s.videos > 1 ? 's' : ''}:</b> hay ${s.videos} de ${s.esperadas} pallets.` : `✅ <b>${s.videos} video${s.videos > 1 ? 's' : ''}</b>${s.esperadas ? ` (${s.esperadas} pallet${s.esperadas > 1 ? 's' : ''})` : ''}.`}
+          ${s.papeles ? ` · 📄 ${s.papeles} papel${s.papeles > 1 ? 'es' : ''} en Drive` : ''}<br>${carpeta}`;
+      }).catch(e => { const el = $('#palm'); if (el) el.innerHTML = `<span class="err">No se pudo ver Drive: ${esc(e.message)}</span>`; });
       document.querySelectorAll('[data-e]').forEach(bt => bt.onclick = async () => {
         const est = bt.dataset.e;
         document.querySelectorAll('[data-e]').forEach(z => z.classList.toggle('sel', z === bt));
@@ -566,7 +591,7 @@ function documento() {
           $('#camst').textContent = 'Abriendo el PDF…';
           const pdfjs = await import(PDFJS + 'pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
           const pdf = await pdfjs.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
-          const n = Math.min(pdf.numPages, 20);
+          const n = Math.min(pdf.numPages, 20), copia = aDrive(d, f, `Papel ${d.number} · ${hora()}.pdf`, 'application/pdf');
           for (let i = 1; i <= n; i++) {
             $('#camst').textContent = `Subiendo página ${i} de ${n}…`;
             const pg = await pdf.getPage(i), v1 = pg.getViewport({ scale:1 }), k = Math.min(3, 1700 / Math.max(v1.width, v1.height));
@@ -575,7 +600,8 @@ function documento() {
             await pg.render({ canvasContext:cx, viewport:vp }).promise;
             await uploadBlob(d, await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85)), 'escaneo');
           }
-          $('#camst').textContent = `${n} página${n>1?'s':''} guardada${n>1?'s':''} ✓`; await go();
+          $('#camst').textContent = 'Guardando copia en Drive…';
+          $('#camst').innerHTML = `${n} página${n>1?'s':''} guardada${n>1?'s':''} ✓${await copia}`; await new Promise(r => setTimeout(r, 1200)); await go();
         } catch (e) { $('#camst').innerHTML = `<span class="err">No se pudo leer el PDF: ${esc(e.message)}</span>`; }
       };
       $('#scrot').onclick = () => { sc.rot++; pinta(); };
@@ -584,7 +610,8 @@ function documento() {
       $('#scok').onclick = async () => {
         $('#scok').disabled = true; $('#camst').textContent = 'Guardando página…';
         try { const blob = await new Promise(r => sc.c.toBlob(r, 'image/jpeg', 0.85)); await uploadBlob(d, blob, sc.clean ? 'escaneo' : 'firmado');
-          $('#camst').textContent = 'Página guardada ✓'; await go(); }
+          if (palCfg() && d.kind === 'inv') $('#camst').textContent = 'Guardando copia en Drive…';
+          $('#camst').innerHTML = 'Página guardada ✓' + await aDrive(d, blob, `Escaneo ${d.number} · ${hora()}.jpg`, 'image/jpeg'); await new Promise(r => setTimeout(r, 1200)); await go(); }
         catch (e) { $('#scok').disabled = false; $('#camst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
       };
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }

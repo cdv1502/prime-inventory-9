@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pallet</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#0B3D27">
+<style>
+  :root { --bg:#F4F1EA; --card:#fff; --ink:#1B1F1D; --mut:#5E6A64; --line:#E2DDD2; --acc:#0B3D27; --accsoft:#DCEFE4; --red:#B42318; --amb:#8A5A00; --grn:#067647; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:17px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--acc); color:#fff; padding:14px 16px; display:flex; align-items:center; gap:10px; }
+  header h1 { margin:0; font-size:20px; }
+  header .st { margin-left:auto; font-size:13px; opacity:.85; }
+  main { max-width:560px; margin:0 auto; padding:14px 14px 60px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin-bottom:12px; }
+  .t { font-weight:700; font-size:18px; margin-bottom:6px; }
+  .m { color:var(--mut); font-size:15px; }
+  .chips { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:8px 0 10px; }
+  .chip { font:inherit; padding:12px 6px; border-radius:12px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  .chip.on { background:var(--acc); color:#fff; border-color:var(--acc); }
+  input { font:inherit; width:100%; padding:14px 12px; border:1px solid var(--line); border-radius:12px; background:#fff; }
+  input.big { font-size:28px; font-weight:700; text-align:center; letter-spacing:1px; }
+  button.go, label.go { display:block; width:100%; font:inherit; font-weight:700; padding:16px; border:0; border-radius:14px; background:var(--acc); color:#fff; cursor:pointer; text-align:center; margin-top:10px; }
+  button.go:disabled { opacity:.5; }
+  label.go.rec { background:#C4320A; font-size:21px; padding:22px 16px; }
+  label.go input, label.ghost input { display:none; }
+  button.ghost, label.ghost { display:block; width:100%; font:inherit; padding:13px; border:1px solid var(--line); border-radius:14px; background:#fff; color:var(--ink); cursor:pointer; text-align:center; margin-top:10px; }
+  button.link { font:inherit; background:none; border:0; color:var(--acc); text-decoration:underline; cursor:pointer; padding:0; }
+  .step { display:flex; align-items:center; justify-content:center; gap:16px; margin:6px 0; }
+  .step button { width:54px; height:54px; border-radius:50%; border:1px solid var(--line); background:#fff; font-size:28px; cursor:pointer; }
+  .step b { font-size:34px; min-width:50px; text-align:center; }
+  .q { border-top:1px solid var(--line); padding:10px 0; display:flex; gap:10px; align-items:center; }
+  .q:first-child { border-top:0; }
+  .q .n { font-weight:700; }
+  .bar { height:8px; background:#EEE9DE; border-radius:9px; overflow:hidden; margin-top:6px; }
+  .bar i { display:block; height:100%; background:var(--grn); width:0; transition:width .3s; }
+  .ok { color:var(--grn); font-weight:700; } .err { color:var(--red); } .warn { background:#FBF1DA; border:1px solid #DDAE52; color:#5a3b00; border-radius:12px; padding:10px 12px; font-size:15px; margin-bottom:12px; }
+  .done { background:var(--accsoft); border-color:#9BCFB1; }
+  code { word-break:break-all; font-size:13px; background:#F2EFE8; padding:6px; border-radius:8px; display:block; }
+</style>
+</head>
+<body>
+<header><h1>🎥 Pallet</h1><span class="st" id="st"></span></header>
+<main id="app"></main>
+<script type="module">
+import { getCfg, setCfg, clearCfg, linkFor, readLinkHash, validUrl, call, upload, status } from './drive.js';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const TIPOS = { inv:['Factura', ''], so:['SO', 'so '], est:['Estimate', 'est '] };
+const ORD = 'pallet.orden';
+
+// ---------- Cola de videos (se guarda en el teléfono: si se cierra la página, sigue después) ----------
+const db = await new Promise((ok, bad) => { const r = indexedDB.open('pallet', 1); r.onupgradeneeded = () => r.result.createObjectStore('q', { keyPath:'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error); });
+const tx = (mode, fn) => new Promise((ok, bad) => { const t = db.transaction('q', mode), s = t.objectStore('q'), r = fn(s); t.oncomplete = () => ok(r?.result); t.onerror = () => bad(t.error); });
+const qAll = () => tx('readonly', s => s.getAll());
+const qPut = it => tx('readwrite', s => s.put(it));
+const qDel = id => tx('readwrite', s => s.delete(id));
+let cola = [], prog = {}, subiendo = false, wake = null;
+
+let orden = (() => { try { return JSON.parse(localStorage.getItem(ORD)); } catch { return null; } })();
+const saveOrden = () => orden ? localStorage.setItem(ORD, JSON.stringify(orden)) : localStorage.removeItem(ORD);
+const docOf = o => TIPOS[o.tipo][1] + o.num;          // "18846", "so 09014", "est 678"
+const titulo = o => `${TIPOS[o.tipo][0]} ${o.num}`;
+
+// ---------- Conexión ----------
+async function conectar(c, msg) {
+  $('#app').innerHTML = `<div class="card"><div class="t">Conectando con Drive…</div></div>`;
+  history.replaceState(null, '', location.pathname); // la clave no se queda en la barra de direcciones
+  try { await call({ a:'ping' }, c); setCfg(c); main('✅ Conectado con Drive. Prime Audit en este equipo también ve los videos.'); }
+  catch (e) { setup(`${msg || ''} ${e.message}`); }
+}
+function setup(err = '') {
+  $('#st').textContent = 'Sin conectar';
+  $('#app').innerHTML = `<div class="card"><div class="t">Conectar con Drive (una vez)</div>
+    <div class="m">Esto lo hace Christian. Abre el enlace de conexión en este teléfono, o pega aquí los 2 datos del script de Google.</div>
+    <p class="m"><b>1.</b> Dirección de la aplicación web (termina en <b>/exec</b>)</p><input id="u" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+    <p class="m"><b>2.</b> Clave secreta (la del registro)</p><input id="k" type="text" placeholder="Clave" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button class="go" id="ok">Conectar</button><p class="err">${esc(err)}</p></div>`;
+  $('#ok').onclick = () => {
+    const c = { u:$('#u').value.trim(), k:$('#k').value.trim() };
+    if (!validUrl(c.u)) return setup('La dirección debe empezar con https://script.google.com/macros/s/ y terminar en /exec.');
+    if (c.k.length < 20) return setup('La clave está incompleta. Cópiala completa.');
+    conectar(c);
+  };
+}
+
+// ---------- Pantalla principal ----------
+const refresh = () => orden ? main() : pintaCola();
+async function main(aviso = '') {
+  if (!getCfg()) return setup('Hay que conectar otra vez.');
+  $('#st').textContent = 'Conectado';
+  if (!orden) return pedirOrden(aviso);
+  const mios = cola.filter(x => x.doc === docOf(orden));
+  const enDrive = orden.enDrive || 0, grabadas = Math.max(enDrive, ...mios.map(x => x.n), 0);
+  if (orden.total < grabadas) orden.total = grabadas;
+  const sig = grabadas + 1, faltan = sig <= orden.total;
+  $('#app').innerHTML = `${aviso ? `<div class="warn" style="background:var(--accsoft);border-color:#9BCFB1;color:var(--acc)">${esc(aviso)}</div>` : ''}
+    ${cola.some(x => !x.ok) ? '<div class="warn">⏳ <b>No cierres esta página</b> hasta que todos los videos digan ✅. Si se cierra, ábrela otra vez y sigue sola.</div>' : ''}
+    <div class="card ${faltan ? '' : 'done'}">
+      <div class="m">Orden</div><div class="t" style="font-size:26px">${esc(titulo(orden))} <button class="link" id="cambiar" style="font-size:15px;font-weight:400">cambiar</button></div>
+      ${enDrive ? `<div class="m">En Drive: <b>${enDrive} video${enDrive>1?'s':''}</b> de esta orden.</div>` : ''}
+      <div class="m" style="margin-top:8px">¿Cuántas pallets tiene la orden?</div>
+      <div class="step"><button id="menos" aria-label="Menos">−</button><b id="tot">${orden.total}</b><button id="mas" aria-label="Más">+</button></div>
+      ${faltan
+        ? `<label class="go rec">🎥 Grabar pallet ${sig} de ${orden.total}<input id="rec" type="file" accept="video/*" capture="environment"></label>
+           <label class="ghost">📁 Usar un video ya grabado<input id="fil" type="file" accept="video/*"></label>`
+        : `<p class="ok" style="text-align:center;font-size:19px;margin:12px 0 4px">✅ ${orden.total > 1 ? `Las ${orden.total} pallets están grabadas` : 'La pallet está grabada'}.</p>
+           <button class="ghost" id="otra">➕ Otra pallet</button><button class="go" id="sig">Siguiente orden</button>`}
+    </div>
+    <div class="card" id="lista"${cola.length ? '' : ' hidden'}><div class="t">Videos</div><div id="qs"></div></div>
+    <p class="m" style="text-align:center">Los videos van a Drive → pallets → mes → número → videos.</p>`;
+  $('#cambiar').onclick = () => { orden = null; saveOrden(); main(); };
+  $('#menos').onclick = () => { if (orden.total > Math.max(1, grabadas)) { orden.total--; saveOrden(); main(); } };
+  $('#mas').onclick = () => { orden.total++; saveOrden(); main(); };
+  if ($('#otra')) $('#otra').onclick = () => { orden.total++; saveOrden(); main(); };
+  if ($('#sig')) $('#sig').onclick = () => { orden = null; saveOrden(); main(); };
+  const pick = ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) agregar(f, sig); };
+  if ($('#rec')) $('#rec').onchange = pick;
+  if ($('#fil')) $('#fil').onchange = pick;
+  pintaCola();
+}
+
+function pedirOrden(aviso = '', err = '') {
+  let tipo = 'inv';
+  $('#app').innerHTML = `${aviso ? `<div class="warn" style="background:var(--accsoft);border-color:#9BCFB1;color:var(--acc)">${esc(aviso)}</div>` : ''}
+    <div class="card"><div class="t">¿Qué orden es?</div>
+    <div class="chips">${Object.entries(TIPOS).map(([k, [l]]) => `<button class="chip ${k===tipo?'on':''}" data-k="${k}">${l}</button>`).join('')}</div>
+    <input id="num" class="big" type="text" inputmode="numeric" placeholder="18846" autocomplete="off">
+    <p class="m" style="margin:6px 2px 0">Escribe solo el número del papel.</p>
+    <button class="go" id="seguir">Seguir</button><p class="err" id="e">${esc(err)}</p></div>
+    <div class="card" id="lista"${cola.length ? '' : ' hidden'}><div class="t">Videos</div><div id="qs"></div></div>
+    <details class="m" style="margin-top:24px"><summary>⚙️ Conectar otro teléfono (solo Christian)</summary>
+      <p>Manda este enlace al otro teléfono y ábrelo ahí. Tiene la clave: no lo compartas con nadie más.</p>
+      <code id="lnk"></code><button class="ghost" id="cp">📋 Copiar enlace</button><button class="ghost" id="wa">💬 Mandar por WhatsApp</button>
+      <button class="ghost" id="desc" style="color:var(--red)">Desconectar este teléfono</button></details>`;
+  const L = linkFor(getCfg()); $('#lnk').textContent = L;
+  $('#cp').onclick = async () => { try { await navigator.clipboard.writeText(L); $('#cp').textContent = '✅ Copiado'; } catch { $('#cp').textContent = 'Mantén presionado el enlace para copiarlo'; } };
+  $('#wa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(L), '_blank', 'noopener');
+  $('#desc').onclick = () => { clearCfg(); setup(); };
+  document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { tipo = b.dataset.k; document.querySelectorAll('[data-k]').forEach(z => z.classList.toggle('on', z === b)); $('#num').focus(); });
+  const go = async () => {
+    let num = $('#num').value.replace(/\D/g, '');
+    if (tipo === 'so') num = num.padStart(5, '0'); // igual que tus carpetas: "so 09014"
+    if (num.length < 2) { $('#e').textContent = 'Escribe el número.'; return; }
+    $('#seguir').disabled = true; $('#seguir').textContent = 'Buscando en Drive…';
+    const o = { tipo, num, total:1, enDrive:0 };
+    try { const s = (await status([{ id: docOf(o) }]))[docOf(o)]; if (s?.found) { o.enDrive = s.videos || 0; o.total = Math.max(1, s.esperadas || 0, o.enDrive); } }
+    catch (e) { if (/clave/i.test(e.message)) return setup(e.message); /* sin internet: seguimos igual, se sube después */ }
+    orden = o; saveOrden(); main();
+  };
+  $('#seguir').onclick = go; $('#num').onkeydown = e => { if (e.key === 'Enter') go(); };
+  pintaCola();
+}
+
+function pintaCola() {
+  const el = $('#qs'); if (!el) return;
+  $('#lista').hidden = !cola.length;
+  el.innerHTML = cola.map(x => {
+    const p = prog[x.id], pct = x.ok ? 100 : p ? Math.floor(p.done / p.total * 100) : 0;
+    return `<div class="q"><div style="flex:1"><div class="n">Pallet ${x.n} de ${x.m} · ${esc(x.titulo)}</div>
+      <div class="m">${x.ok ? '<span class="ok">✅ En Drive</span>' : x.err ? `<span class="err">⚠️ ${esc(x.err)}</span>` : p ? `Subiendo… ${pct}%` : 'Esperando…'} · ${(x.size/1048576).toFixed(0)} MB</div>
+      ${x.ok ? '' : `<div class="bar"><i style="width:${pct}%"></i></div>`}</div>
+      ${x.err ? `<button class="ghost" style="width:auto;margin:0" data-re="${x.id}">Reintentar</button>` : ''}</div>`;
+  }).join('');
+  el.querySelectorAll('[data-re]').forEach(b => b.onclick = async () => { const x = cola.find(z => z.id === b.dataset.re); x.err = ''; await qPut(x); subir(); pintaCola(); });
+}
+
+async function agregar(file, n) {
+  const ext = (file.name.match(/\.(\w{2,4})$/) || [, (file.type.split('/')[1] || 'mp4')])[1].toLowerCase();
+  const d = new Date(), hora = d.toLocaleString('sv-SE', { timeZone:'America/New_York' }).slice(0, 16).replace(':', '.');
+  const doc = docOf(orden);
+  const it = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, doc, titulo: titulo(orden), n, m: orden.total,
+    name: `Pallet ${n} de ${orden.total} · ${doc} · ${hora}.${ext}`, mime: file.type || 'video/mp4', size: file.size, blob: file, st: null, ok: false, err: '' };
+  try { await qPut(it); } catch { it.blob = file; } // si el teléfono no tiene espacio, se sube igual desde memoria
+  cola.push(it); main(); subir();
+}
+
+async function subir() {
+  if (subiendo) return; subiendo = true;
+  try { wake = await navigator.wakeLock?.request('screen'); } catch {}
+  try {
+    for (;;) {
+      const x = cola.find(z => !z.ok && !z.err); if (!x) break;
+      try {
+        await upload(x.blob, { doc: x.doc, sub: 'videos', name: x.name, mime: x.mime }, {
+          st: x.st,
+          onState: s => { x.st = s; qPut(x).catch(() => {}); },
+          onProgress: (done, total) => { prog[x.id] = { done, total }; pintaCola(); },
+        });
+        x.ok = true; x.blob = null; await qDel(x.id).catch(() => {});
+        if (orden && x.doc === docOf(orden)) { orden.enDrive = Math.max(orden.enDrive || 0, x.n); saveOrden(); }
+        setTimeout(() => { cola = cola.filter(z => z !== x); refresh(); }, 60000); // se queda 1 minuto como ✅
+      } catch (e) { x.err = e.message; await qPut(x).catch(() => {}); if (/clave/i.test(e.message)) { clearCfg(); break; } }
+      refresh();
+    }
+  } finally { subiendo = false; try { await wake?.release(); } catch {} wake = null; getCfg() ? refresh() : setup('Hay que conectar otra vez.'); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (subiendo && !wake) navigator.wakeLock?.request('screen').then(w => wake = w).catch(() => {}); else if (!subiendo) subir(); } });
+window.addEventListener('online', () => { cola.forEach(x => { if (x.err && /internet|Google/i.test(x.err)) x.err = ''; }); subir(); });
+
+// ---------- Arranque ----------
+cola = (await qAll().catch(() => [])).sort((a, b) => a.id.localeCompare(b.id));
+const link = readLinkHash();
+if (link) conectar(link, 'El enlace no funcionó:');
+else if (!getCfg()) setup();
+else { main(); if (cola.some(x => !x.ok)) subir(); }
+</script>
+</body>
+</html>
