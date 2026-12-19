@@ -140,7 +140,9 @@ function documento() {
       $('#r').innerHTML = `<div class="card"><div class="t">${K[d.kind]} ${esc(d.number)} · ${esc(d.party)}</div>
         <div class="m">Fecha ${esc(d.doc_date)} · Estado ${esc(d.status)} · Creado ${when(d.zoho_created)} · Última modificación ${when(d.zoho_modified)}</div></div>
         <table><tr><th>Producto</th><th>Cantidad</th><th>Efecto en Zoho</th></tr>${x.lineas.map(l => `<tr><td>${esc(l.name)}</td><td class="n">${l.qty}</td><td class="n">${fmt(l.effect)}</td></tr>`).join('')}</table>
-        <p class="help" style="margin-top:14px">Historial de cambios vistos</p>
+        <p class="help" style="margin-top:14px">Historial en Zoho (quién la cambió y cuándo)</p>
+        ${(x.historia||[]).length ? `<table><tr><th>Fecha</th><th>Quién</th><th>Qué pasó</th></tr>${x.historia.map(h => `<tr><td>${esc(h.fecha)} ${esc(h.hora||'')}</td><td>${esc(h.quien)}</td><td>${esc(h.texto)}</td></tr>`).join('')}</table>` : '<p class="help">Todavía no lo tenemos. Se carga solo en la próxima media hora.</p>'}
+        <p class="help" style="margin-top:14px">Cambios de cantidad que vimos</p>
         <table><tr><th>Visto</th><th>Producto</th><th>Cambio</th><th>Cantidad</th><th>Efecto</th></tr>${x.eventos.map(e => `<tr><td>${when(e.observed_at)}</td><td>${esc(e.name)}</td>
         <td>${esc(e.change)} ${e.old_status?esc(e.old_status)+'→':''}${esc(e.new_status||'')}</td><td class="n">${e.old_qty??'–'} → ${e.new_qty??'–'}</td><td class="n">${fmt(e.delta)}</td></tr>`).join('')}</table>`;
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
