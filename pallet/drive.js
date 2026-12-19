@@ -42,7 +42,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 export async function upload(blob, meta, { st = null, onState = () => {}, onProgress = () => {}, cfg = getCfg() } = {}) {
   const total = blob.size, mime = meta.mime || blob.type || 'application/octet-stream';
   let s = st?.id ? { ...st } : null, fails = 0;
-  const begin = async () => { const j = await call({ a: 'start', doc: meta.doc, alt: meta.alt || [], sub: meta.sub, name: meta.name, mime, size: total }, cfg); s = { id: j.id, next: 0, chunk: j.chunk, url: j.url, folder: j.folder }; onState(s); };
+  const begin = async () => { const j = await call({ a: 'start', doc: meta.doc, alt: meta.alt || [], desc: meta.desc ? 1 : 0, sub: meta.sub, name: meta.name, mime, size: total }, cfg); s = { id: j.id, next: 0, chunk: j.chunk, url: j.url, folder: j.folder }; onState(s); };
   for (;;) {
     try {
       if (!s) await begin();
@@ -85,3 +85,12 @@ export async function readNumber(blob, auth) {
   if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
   return j; // { factura, so, estimate, cliente, legible }
 }
+
+// ---- Papeles escaneados con la app de Drive (carpetas "invoice") → Prime Audit ----
+export const nuevos = (cfg = getCfg()) => call({ a: 'nuevos' }, cfg, 90000).then(j => j.files || []);
+export async function bajar(id, cfg = getCfg()) {
+  const j = await call({ a: 'bajar', id }, cfg, 120000), bin = atob(j.data), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Blob([u], { type: j.mime });
+}
+export const marcar = (id, cfg = getCfg()) => call({ a: 'marcar', id }, cfg);

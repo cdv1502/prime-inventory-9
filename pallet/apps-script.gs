@@ -17,6 +17,7 @@ const PALLETS_ID = '1U06U8-75wBHujm_T_yq-qgTYRGk7hRrb'; // carpeta "pallets"
 const TZ = 'America/New_York';
 const CHUNK = 4 * 1024 * 1024;                          // 4 MB por pedazo (múltiplo de 256 KB)
 const MESES_ATRAS = 3;                                   // busca carpetas existentes en los últimos 3 meses
+const MARCA = 'Prime Audit ✓';                           // papeles que Prime Audit ya tiene (no se vuelven a traer)
 
 function instalar() {
   const p = PropertiesService.getScriptProperties();
@@ -42,6 +43,9 @@ function doPost(e) {
     if (b.a === 'start') return out(start_(b));
     if (b.a === 'chunk') return out(chunk_(b));
     if (b.a === 'offset') return out(offset_(b));
+    if (b.a === 'nuevos') return out({ ok: true, files: nuevos_() });
+    if (b.a === 'bajar') return out(bajar_(b));
+    if (b.a === 'marcar') { const f = dePallets_(b.id); f.setDescription(MARCA + ' ' + Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm')); return out({ ok: true }); }
     return out({ ok: false, error: 'ACCION' });
   } catch (err) {
     return out({ ok: false, error: String(err && err.message || err) });
@@ -136,7 +140,7 @@ function start_(b) {
   const r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
     method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size) },
-    payload: JSON.stringify({ name: name, parents: [dest.getId()] })
+    payload: JSON.stringify({ name: name, parents: [dest.getId()], description: b.desc ? MARCA : '' })
   });
   const h = r.getAllHeaders(), loc = h.Location || h.location;
   if (r.getResponseCode() !== 200 || !loc) throw new Error('DRIVE ' + r.getResponseCode());
@@ -174,4 +178,36 @@ function answer_(r) {
   if (c === 308) { const h = r.getAllHeaders(), rg = h.Range || h.range || ''; const m = String(rg).match(/-(\d+)$/); return { ok: true, done: false, next: m ? Number(m[1]) + 1 : 0 }; }
   if (c === 404 || c === 410) throw new Error('SESION');
   throw new Error('DRIVE ' + c);
+}
+
+// ---------- Papeles escaneados con la app de Drive → Prime Audit ----------
+// Lista los PDF y fotos en las carpetas "invoice" (últimos 3 meses) que Prime Audit todavía no tiene.
+function nuevos_() {
+  const m = map_(), res = [], desde = Date.now() - 60 * 864e5;
+  Object.keys(m).forEach(k => {
+    const inv = sub_(m[k], 'invoice', false); if (!inv) return;
+    const it = inv.getFiles();
+    while (it.hasNext() && res.length < 40) {
+      const f = it.next(), mime = f.getMimeType();
+      if (!/^(application\/pdf|image\/)/.test(mime)) continue;
+      if (String(f.getDescription() || '').indexOf(MARCA) === 0) continue;
+      if (f.getDateCreated().getTime() < desde) continue;
+      res.push({ id: f.getId(), name: f.getName(), mime: mime, size: f.getSize(), carpeta: m[k].getName(), creado: f.getDateCreated().toISOString() });
+    }
+  });
+  return res;
+}
+
+// Solo archivos dentro de "pallets" (pallets → mes → número → invoice)
+function dePallets_(id) {
+  const f = DriveApp.getFileById(String(id));
+  let ps = f.getParents();
+  for (let lvl = 0; lvl < 4 && ps.hasNext(); lvl++) { const p = ps.next(); if (p.getId() === PALLETS_ID) return f; ps = p.getParents(); }
+  throw new Error('FUERA');
+}
+
+function bajar_(b) {
+  const f = dePallets_(b.id);
+  if (f.getSize() > 25 * 1024 * 1024) throw new Error('TAMANO');
+  return { ok: true, name: f.getName(), mime: f.getMimeType(), data: Utilities.base64Encode(f.getBlob().getBytes()) };
 }
