@@ -183,7 +183,7 @@ const TIPOS = {
   factura_draft_vieja: 'Factura en Draft vieja',
   negativo: 'Saldo negativo',
 };
-let tab = 'hoy', docKind = null, listFilter = 'sin_marcar';
+let tab = 'hoy', docKind = null, listFilter = 'sin_marcar', inputsChanged = () => {};
 const EST = { completo:'✅ Salió completo', falto:'⚠️ Faltó algo', cambio:'🔄 Se cambió un producto' };
 const ESTB = { completo:'✅ Llegó completo', falto:'⚠️ Faltó algo', cambio:'🔄 Llegó otro producto' };
 const estTxt = (k, e) => (k === 'bill' ? ESTB : EST)[e];
@@ -362,6 +362,7 @@ function documento() {
           ${nc.length ? `<p class="err" style="margin:8px 0 4px"><b>No cuadra con Zoho:</b></p>${nc.map(v => `<div class="m">• ${esc(v.name)}: Zoho dice <b>${v.zoho_qty}</b>, ${V} <b>${v.salio}</b>${v.cambio_por?` (cambiado por ${esc(v.cambio_por)})`:''}</div>`).join('')}${nc.some(v=>v.editada_despues)?'<div class="m err">Se cambió en Zoho después de marcarlo.</div>':''}
             ${caso ? `<div class="m" style="margin-top:6px">📁 Caso #${caso.id}: <b>${CASO[caso.estado]}</b> <button class="link" id="vc">ver casos</button></div>` : `<button class="go" id="oc" style="width:100%;margin-top:8px;background:var(--red)">📁 Abrir caso para el jefe</button>`}` : ''}
           <div class="btns3"><button data-e="completo">✅ Completo</button><button data-e="falto">⚠️ Faltó</button><button data-e="cambio">🔄 ${bill ? 'Otro' : 'Cambio'}</button></div>
+          ${ev.length ? `<button class="go" id="ia" style="width:100%;margin-top:8px;background:#6941c6">🤖 Leer el papel con IA</button>` : ''}
           <div id="dl"></div><div id="dst" class="m"></div></div>` : ''}
         <div class="card"><div class="t">Papel ${bill ? 'de lo que llegó' : 'firmado'} ${ev.length ? `(${ev.length} página${ev.length>1?'s':''})` : ''}</div>
           <div class="m">${ev.length ? 'Toca una página para verla grande. Si el papel tiene más hojas, escanea la siguiente.' : 'Todavía no hay papel. Pon la hoja sobre una mesa oscura y escanéala.'}</div>
@@ -389,14 +390,14 @@ function documento() {
         $('#dl').innerHTML = `<p class="help">${est==='falto' ? `Mira el papel. Toca ❌ en lo que no ${V}. Si ${V} menos, escribe el número.` : `Escribe cuánto ${V} y qué producto ${bill ? 'llegó en su lugar' : 'se mandó en su lugar'}.`} El número # es el mismo del papel.</p>
           <div class="lbar"><input id="lq" type="search" placeholder="Buscar en la lista…"><button class="link" id="lsolo">Ver solo lo que cambié</button></div>
           <div class="cnt" id="lcnt"></div>
-          <table><tr><th>#</th><th>Producto</th><th>${bill ? 'Bill' : 'Factura'}</th><th>${bill ? 'Llegó' : 'Salió'}</th></tr>${x.lineas.map((l,i) => `<tr data-row="${esc(l.item_id)}" data-txt="${esc((l.name||'').toLowerCase())}"><td class="pos">${l.pos ?? i+1}</td><td>${esc(l.name)}${est==='cambio'?`<div class="sub" data-sub="${esc(l.item_id)}" data-fact="${l.qty}">
+          <table><tr><th>#</th><th>Producto</th><th>${bill ? 'Bill' : 'Factura'}</th><th>${bill ? 'Llegó' : 'Salió'}</th></tr>${x.lineas.map((l,i) => `<tr data-row="${esc(l.item_id)}" data-txt="${esc((l.name||'').toLowerCase())}"><td class="pos">${l.pos ?? i+1}</td><td>${esc(l.name)}<div class="m ianota"></div>${est==='cambio'?`<div class="sub" data-sub="${esc(l.item_id)}" data-fact="${l.qty}">
             <input class="cp" type="search" placeholder="🔄 ${bill ? 'Llegó en su lugar' : 'Se mandó en su lugar'}… (busca)">
             <div class="res"></div>
             <div class="pick" hidden><span class="pn"></span> · cant. <input class="qn cq" type="number" inputmode="decimal" min="0" step="any"> <button class="link clr">quitar</button></div></div>`:''}</td><td class="n">${l.qty}${part(l.qty)}</td>
           <td class="n" style="white-space:nowrap"><input class="qn" data-s="${esc(l.item_id)}" data-fact="${l.qty}" type="number" inputmode="decimal" min="0" step="any" value="${l.qty}"><button class="nob" data-no="${esc(l.item_id)}" title="No ${V}">❌</button></td></tr>`).join('')}</table>
           <button class="go" id="dsave" style="width:100%;margin-top:8px">Guardar</button>`;
         let solo = false;
-        const marca = () => {
+        const marca = inputsChanged = () => {
           let n = 0;
           document.querySelectorAll('[data-row]').forEach(tr => {
             const inp = tr.querySelector('[data-s]'), box = tr.querySelector('.sub');
@@ -441,6 +442,25 @@ function documento() {
             cambio_item_id: box?.dataset.ci || '', cambio_por: box?.dataset.cn || '', cambio_qty: box?.dataset.ci ? Number(box.querySelector('.cq').value || 0) : '' };
         }));
       });
+      if ($('#ia')) $('#ia').onclick = async () => {
+        const bt = $('#ia'); bt.disabled = true; bt.textContent = '🤖 Leyendo el papel… (puede tardar 1 minuto)';
+        try {
+          const r = await fetch(`${CONFIG.url}/functions/v1/audit-read-slip`, { method:'POST', headers:H(await tok()), body:JSON.stringify({ kind:d.kind, doc_id:d.doc_id }) });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+          document.querySelector('[data-e="falto"]').click();
+          let dudas = 0;
+          for (const l of j.lineas) {
+            const inp = document.querySelector(`[data-s="${CSS.escape(l.item_id)}"]`); if (!inp) continue;
+            const tr = inp.closest('tr'), nt = tr.querySelector('.ianota');
+            if (l.salio === null) { dudas++; nt.innerHTML = `<b class="neg">❓ Revisa esta línea</b>${l.nota ? ' · ' + esc(l.nota) : ''}`; }
+            else { inp.value = l.salio; if (l.estado !== 'check') nt.textContent = `🤖 ${l.nota || (l.salio === 0 ? 'Sin check' : 'Cantidad cambiada')}`; }
+          }
+          inputsChanged();
+          $('#dst').innerHTML = `🤖 La IA leyó ${j.paginas} página${j.paginas>1?'s':''}. <b>Revisa lo amarillo</b> contra el papel y toca Guardar.${dudas ? ` Hay ${dudas} línea${dudas>1?'s':''} que no pudo leer.` : ''} <span class="m">(costó $${j.costo_usd})</span>`;
+          bt.textContent = '🤖 Leer otra vez'; bt.disabled = false;
+        } catch (e) { bt.disabled = false; bt.textContent = '🤖 Leer el papel con IA'; $('#dst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+      };
       if ($('#oc')) $('#oc').onclick = async () => { $('#oc').disabled = true;
         try { await write('caso_abrir', { kind:d.kind, doc_id:d.doc_id }); await go(); } catch (e) { $('#oc').disabled = false; $('#dst').innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
       if ($('#vc')) $('#vc').onclick = () => goTab('casos');
