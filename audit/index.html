@@ -230,6 +230,7 @@ let tab = 'hoy', docKind = null, added = new Set(), listFilter = 'sin_marcar', i
 const EST = { completo:'✅ Salió completo', falto:'⚠️ Faltó algo', cambio:'🔄 Se cambió un producto' };
 const ESTB = { completo:'✅ Llegó completo', falto:'⚠️ Faltó algo', cambio:'🔄 Llegó otro producto' };
 const estTxt = (k, e) => (k === 'bill' ? ESTB : EST)[e];
+const REC = { completo:'✅ Recibida en Zoho', parcial:'⚠️ Recibida en parte (Zoho)', pendiente:'⏳ Sin recibir en Zoho' };
 const CASO = { abierto:'Abierto', avisado:'Avisado al jefe', corregido:'Corregido en Zoho', cerrado:'Cerrado' };
 let autoIA = null; // al abrir un papel nuevo de Drive, la IA lo lee sola
 function openDoc(n, kind, ia) { autoIA = ia ? n : null; tab='documento'; shell(); docKind = kind || null; $('#q').value=n; $('#b').click(); }
@@ -243,7 +244,7 @@ function login(msg='') {
   $('#bt').onclick = async () => { try { await auth('password', { email:$('#em').value.trim(), password:$('#pw').value }); start(); } catch (e) { login(e.message); } };
 }
 function shell() {
-  $('#app').innerHTML = `<nav>${[['hoy','Hoy'],['despachos','Despachos'],['llegadas','Llegadas'],['casos','Casos'],['documento','Buscar']].map(([k,l]) =>
+  $('#app').innerHTML = `<nav>${[['hoy','Hoy'],['despachos','Invoices'],['llegadas','P.O.'],['casos','Casos'],['documento','Buscar']].map(([k,l]) =>
     `<button data-t="${k}" class="${k===tab?'on':''}">${l}</button>`).join('')}</nav><main id="m"></main>
     <p class="help" style="text-align:center;margin:18px 0 28px">${esc(sess()?.email || '')} · <button class="link" id="salir">Cerrar sesión</button></p>`;
   $('#salir').onclick = salir;
@@ -354,10 +355,10 @@ function hoy() {
           <div class="t">📦 Conteo «${esc(cc.campana.name)}» abierto</div>
           <div class="m">${cc.productos.length ? `${cc.productos.length} producto${cc.productos.length>1?'s':''} se movieron en Zoho después del corte${cc.pendientes ? ` · <b>${cc.pendientes} por decidir</b>` : ''}.` : '✅ Nada se movió en Zoho desde el corte.'} Toca para ver.</div></button>` : '';
       $('#r').innerHTML = conteoBox + `<div class="tiles">
-          ${tile(s.sin_marcar, 'Facturas sin marcar', 'últimos 14 días', 'despachos:sin_marcar')}
+          ${tile(s.sin_marcar, 'Invoices sin marcar', 'últimos 14 días', 'despachos:sin_marcar')}
           ${tile(s.no_cuadra, 'No cuadran con Zoho', 'lo que salió o llegó ≠ Zoho', 'despachos:no_cuadra', true)}
           ${tile(s.casos_abiertos, 'Casos abiertos', s.casos_corregidos_zoho ? `${s.casos_corregidos_zoho} ya cuadran en Zoho` : 'para avisar al jefe', 'casos:')}
-          ${tile(s.llegadas_sin_marcar, 'Llegadas sin marcar', 'Bills últimos 30 días', 'llegadas:sin_marcar')}
+          ${tile(s.llegadas_sin_marcar, 'P.O. sin marcar', s.po_por_recibir ? `${s.po_por_recibir} sin recibir en Zoho` : 'Purchase orders últimos 30 días', 'llegadas:sin_marcar')}
         </div>
         <div class="chips" style="margin-top:12px">
           <button class="chip" data-a="alertas:">🔔 Alertas (${s.alertas_7d ?? 0} esta semana)</button>
@@ -402,17 +403,17 @@ function despachos() { lista('inv'); }
 function llegadas() { lista('bill'); }
 function lista(kind) {
   const bill = kind === 'bill';
-  let filtro = ['sin_marcar','no_cuadra',''].includes(listFilter) ? listFilter : 'sin_marcar';
-  $('#m').innerHTML = `<p class="help">${bill ? 'Marca lo que de verdad llegó de cada Bill.' : 'Marca cómo salió cada factura.'} Si Zoho no cuadra, la app te avisa.</p>
+  let filtro = ['sin_marcar','no_cuadra','por_recibir',''].includes(listFilter) ? listFilter : 'sin_marcar';
+  $('#m').innerHTML = `<p class="help">${bill ? '<b>Purchase orders (P.O.)</b>: lo que compramos. Si Zoho ya la recibió, sale marcada sola ✅. Marca las que faltan.' : '<b>Invoices</b>: marca cómo salió cada factura.'} Si Zoho no cuadra, la app te avisa.</p>
     ${bill ? '' : `<label class="cam" style="margin-bottom:10px">📄 Escanear papel nuevo <small>(la IA busca la factura sola)</small><input id="nuevo" type="file" accept="image/*" capture="environment"></label><div id="nst" class="m" style="margin-bottom:8px"></div>`}
     <div class="chips" id="ch"></div>
-    <div class="bar"><input id="q" type="search" placeholder="Buscar ${bill ? 'Bill o proveedor' : 'factura, SO o cliente'}"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>`;
+    <div class="bar"><input id="q" type="search" placeholder="Buscar ${bill ? 'P.O., Bill o proveedor' : 'invoice, SO o cliente'}"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>`;
   if ($('#nuevo')) conectarBoton($('#nuevo').parentElement, $('#nuevo'));
   if ($('#nuevo')) $('#nuevo').onchange = ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) papelNuevo(f); };
   const chips = async () => {
     const s = await read('estado');
     const sm = bill ? s.llegadas_sin_marcar : s.sin_marcar;
-    $('#ch').innerHTML = [['sin_marcar',`Sin marcar (${sm ?? 0})`],['no_cuadra','No cuadran'],['','Todas']]
+    $('#ch').innerHTML = [['sin_marcar',`Sin marcar (${sm ?? 0})`], ...(bill ? [['por_recibir',`Sin recibir en Zoho (${s.po_por_recibir ?? 0})`]] : []),['no_cuadra','No cuadran'],['','Todas']]
       .map(([k,l]) => `<button class="chip ${k===filtro?'on':''}" data-f="${k}">${l}</button>`).join('');
     document.querySelectorAll('#ch .chip').forEach(b => b.onclick = () => { filtro = listFilter = b.dataset.f; go(); });
   };
@@ -422,9 +423,9 @@ function lista(kind) {
       chips();
       const xs = await read('despachos', { q:$('#q').value, filtro, kind });
       $('#r').innerHTML = xs.length ? xs.map(x => `<div class="card row" data-n="${esc(x.number)}">
-          <div><div class="t">${esc(x.number)} · ${esc(x.party)}</div><div class="m">${esc(x.doc_date)}${x.refs ? ` · ${esc(x.refs)}` : ''} · ${x.cajas ?? 0} cajas${x.fotos ? ` · 📷 ${x.fotos}` : ''}</div></div>
-          <div style="text-align:right"><span class="est ${esc(x.estado||'')}">${x.estado ? estTxt(kind, x.estado) : 'Sin marcar'}</span>${x.no_cuadra ? '<div class="m err">No cuadra</div>' : ''}</div></div>`).join('')
-        : `<p class="help">${filtro==='sin_marcar' ? 'Todo marcado. 👍' : filtro==='no_cuadra' ? 'Nada con diferencias. 👍' : 'No hay documentos.'}</p>`;
+          <div><div class="t">${bill && x.po ? `${esc(x.po)} · ` : ''}${esc(x.number)} · ${esc(x.party)}</div><div class="m">${esc(x.doc_date)}${!bill && x.refs ? ` · ${esc(x.refs)}` : ''}${bill && x.prs ? ` · ${esc(x.prs)}` : ''} · ${x.cajas ?? 0} cajas${x.fotos ? ` · 📷 ${x.fotos}` : ''}</div></div>
+          <div style="text-align:right">${x.estado ? `<span class="est ${esc(x.estado)}">${estTxt(kind, x.estado)}</span>` : bill && x.zoho_rec ? `<span class="est ${x.zoho_rec === 'completo' ? 'completo' : 'falto'}">${REC[x.zoho_rec]}</span>` : '<span class="est">Sin marcar</span>'}${x.no_cuadra ? '<div class="m err">No cuadra</div>' : ''}</div></div>`).join('')
+        : `<p class="help">${filtro==='sin_marcar' ? 'Todo marcado. 👍' : filtro==='por_recibir' ? 'Zoho ya recibió todas. 👍' : filtro==='no_cuadra' ? 'Nada con diferencias. 👍' : 'No hay documentos.'}</p>`;
       document.querySelectorAll('[data-n]').forEach(c => c.onclick = () => openDoc(c.dataset.n, kind));
       if (!bill && palCfg() && xs.length) palStatus(xs.slice(0, 80).map(x => palDoc(x.number, x.refs))).then(st => {
         document.querySelectorAll('[data-n]').forEach(c => { const m = c.querySelector('.m'); if (m && st[c.dataset.n]) m.insertAdjacentHTML('beforeend', ' · ' + palTag(st[c.dataset.n])); });
@@ -547,14 +548,15 @@ function documento() {
       // Solo el número (ej. 18846): prueba como factura y como SO.
       if (!x && /^\d{3,}$/.test(q0)) x = await read('documento', { q:'INV-' + q0, kind:'inv' }) || await read('documento', { q:'SO-' + q0.padStart(5, '0'), kind:'inv' });
       if (!x) { $('#r').innerHTML = '<p class="help">No lo tenemos. Solo se leen documentos modificados desde el 1 de diciembre.</p>'; return; }
-      const d = x.doc, K = { inv:'Factura', bill:'Bill', adj:'Ajuste', pr:'Recepción' };
+      const d = x.doc, K = { inv:'Invoice', bill:'P.O. · Bill', adj:'Ajuste', pr:'Recepción' }, rc = x.recibo;
       const ev = x.evidencias || []; docKind = d.kind;
       const edits = (x.eventos || []).filter(e => ['linea_agregada','linea_quitada','editado'].includes(e.change)), lastEdit = edits.map(e => e.zoho_modified).sort().pop();
       added = new Set(edits.filter(e => e.change === 'linea_agregada').map(e => e.item_id));
       const bill = d.kind === 'bill', V = bill ? 'llegó' : 'salió', nc = x.no_cuadra || [], caso = x.caso && x.caso.estado !== 'cerrado' ? x.caso : null;
       $('#r').innerHTML = `<div class="card"><div class="t">${K[d.kind]} ${esc(d.number)} · ${esc(d.party)}</div>
         <div class="m">Fecha ${esc(d.doc_date)} · Estado ${esc(d.status)} · Creado ${when(d.zoho_created)} · Última modificación ${when(d.zoho_modified)}</div>
-        ${d.refs ? `<div class="m">También se conoce como: <b>${esc(d.refs)}</b></div>` : ''}</div>
+        ${d.refs ? `<div class="m">También se conoce como: <b>${esc(d.refs)}</b></div>` : ''}
+        ${rc?.zoho_rec ? `<div class="m">Zoho: <b>${REC[rc.zoho_rec]}</b>${rc.prs ? ` · ${esc(rc.prs)}` : ''}${rc.zoho_rec !== 'completo' && rc.qty_yet ? ` · faltan ${rc.qty_yet} por recibir` : ''}</div>` : ''}</div>
         ${['inv','bill'].includes(d.kind) ? `<div class="card ${nc.length?'bad':''}"><div class="t">${bill ? '¿Qué llegó?' : '¿Cómo salió?'}</div>
           <div class="m">${x.despacho ? `Marcado: <b>${estTxt(d.kind, x.despacho.estado)}</b> · ${when(x.despacho.marked_at)}` : 'Todavía no está marcado.'}</div>
           ${nc.length ? `<p class="err" style="margin:8px 0 4px"><b>No cuadra con Zoho:</b></p>${nc.map(v => `<div class="m">• ${esc(v.name)}: Zoho dice <b>${v.zoho_qty}</b>, ${V} <b>${v.salio}</b>${v.cambio_por?` (cambiado por ${esc(v.cambio_por)})`:''}</div>`).join('')}${nc.some(v=>v.editada_despues)?'<div class="m err">Se cambió en Zoho después de marcarlo.</div>':''}
