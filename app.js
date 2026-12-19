@@ -159,6 +159,7 @@ function viewItem() {
   <div class="card"><div class="iname">${h(i.name)}</div><div class="muted">SKU ${h(i.sku || '—')}</div>
     <div class="unit">${h(i.unit)}</div><div>Total: <b>${t === null ? 'sin contar' : `${t} ${h(i.unit)}`}</b></div>
     ${S.me.role === 'owner' && i.stock !== undefined ? `<div class="muted">Zoho al corte: ${i.stock ?? '—'} ${h(i.zunit || '')}</div>` : ''}</div>
+  ${S.me.role === 'owner' && i.to && i.to !== S.me.user ? `<div class="warnbox">⚠ Este producto está asignado a <b>${h(S.members.find(m => m.user === i.to)?.name || 'otra persona')}</b>. Lo que cuentes aquí se <b>suma</b> a lo que cuente esa persona.</div>` : ''}
   ${notes()}
   ${S.saved === i.ref ? `<div class="okmsg big">✓ Guardado. ${nx ? `<button class="b go" data-open="${h(nx.ref)}">Siguiente sin contar →</button><div class="muted">${h(nx.name)}</div>` : 'No quedan más sin contar en esta lista.'}</div>` : ''}
   <div class="card"><label for="qty"><b>¿Cuántos encontraste?</b> <span class="muted">en ${h(i.unit)}${t !== null ? ' · se suma al total' : ''}</span></label>
