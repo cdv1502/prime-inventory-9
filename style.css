@@ -44,3 +44,4 @@ input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-
 .neg{color:#b42318}.pos{color:#1f7a3a}
 .recount{border-left:4px solid #1f5fa8}
 .stalebox{background:#fde8e8;border:1px solid #d33;color:#7a1010;border-radius:8px;padding:6px 8px;margin-top:6px;font-size:13px}
+.updbox{background:#e6f4ea;border:1px solid #1f7a3a;color:#123;border-radius:8px;padding:6px 8px;margin-top:6px;font-size:13px}.updbox .b{padding:4px 10px;margin-left:6px;width:auto;display:inline-block}

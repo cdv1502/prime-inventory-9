@@ -98,6 +98,7 @@ function header() {
     <div class="muted" style="color:#cfd8e3">${h(S.me?.name)} · <button class="devbtn" data-act="chdev" title="Cambiar equipo">📱 ${h(S.device)} ✎</button> · ${c ? h(c.name) : 'Sin campaña abierta'}</div>
     ${(() => { const old = pending()[0]; const min = old ? Math.floor((Date.now() - Date.parse(old.at)) / 60000) : 0;
       return min >= 10 ? `<div class="stalebox">⚠ Hay ${p} conteo(s) guardados solo en este equipo desde hace ${min} min. Están seguros aquí, pero busca wifi o señal para que lleguen a la central. No borres datos del navegador ni desinstales la app.</div>` : ''; })()}
+    ${S.updateReady ? `<div class="updbox">Versión nueva lista. Se aplica sola al terminar lo pendiente. <button class="b go" data-act="doupdate">Actualizar ahora</button></div>` : ''}
     ${S.chdev ? `<div class="devbox">${devSelect(S.device)}<div class="grid2" style="margin-top:6px"><button class="b go" data-act="savedev">Guardar</button><button class="b alt" data-act="nodev">Cancelar</button></div></div>` : ''}</header>`;
 }
 function nav() {
@@ -447,6 +448,7 @@ document.addEventListener('click', async ev => {
         S.tab = 'count'; S.err = null; S.msg = 'Contraseña guardada.'; await askPersistent(); await sync({ full: true });
       } catch (e) { S.err = /ACCESO/.test(e.message) ? 'Esta cuenta no tiene acceso a Prime Inventory 9.' : e.message; render(); }
       return; }
+    case 'doupdate': if (pending().length) { S.err = 'Primero deja que se suban los conteos pendientes (busca señal).'; render(); return; } location.reload(); return;
     case 'chdev': S.chdev = !S.chdev; render(); return;
     case 'nodev': S.chdev = false; render(); return;
     case 'savedev': { const v = $('#dev').value; if (v) { S.device = v; await kvSet('device', v); S.msg = `Este equipo ahora es ${v}. Los conteos nuevos saldrán como ${v}.`; } S.chdev = false; render(); return; }
@@ -540,11 +542,20 @@ window.addEventListener('online', () => sync());
 window.addEventListener('beforeunload', ev => { if (S.me && pending().length) { ev.preventDefault(); ev.returnValue = ''; } });
 window.addEventListener('offline', render);
 setInterval(() => { if (pending().length || Date.now() - Date.parse(S.lastSync || 0) > 60000) sync(); }, 15000);
+// Actualización automática: busca versión nueva cada 5 min y al volver a la app; se aplica sola cuando es seguro
+// (sin conteos pendientes, sin nada escrito y sin confirmación abierta). Los conteos están en IndexedDB y no se pierden.
+const safeToReload = () => !pending().length && !S.confirm && !S.syncing &&
+  ![...document.querySelectorAll('input,textarea')].some(el => el.type !== 'checkbox' && el.type !== 'search' && el.id !== 'q' && el.value);
+function applyUpdate() { if (S.updateReady && safeToReload()) location.reload(); }
 if ('serviceWorker' in navigator) {
   const had = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
-  // Cuando llega una versión nueva, recarga una vez (sin perder nada: los conteos están en IndexedDB).
-  navigator.serviceWorker.addEventListener('controllerchange', () => { const typing = [...document.querySelectorAll('input,textarea')].some(el => el.type !== 'checkbox' && el.value); if (had && !typing && !pending().length && session() && S.me && !sessionStorage.getItem('pi9.reloaded')) { sessionStorage.setItem('pi9.reloaded', '1'); location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    const check = () => reg.update().catch(() => {});
+    check(); setInterval(check, 5 * 60000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had) return; S.updateReady = true; applyUpdate(); if (S.updateReady) render(); });
+  setInterval(applyUpdate, 20000);
 }
 
 (async () => {
