@@ -39,6 +39,14 @@ async function fresh() {
   return s.access;
 }
 
+// Movimientos de Zoho durante el conteo (Prime Audit, solo lectura). Si falla, el informe sigue igual.
+export async function conteoMoves(campaign_id) {
+  try {
+    const r = await fetch(`${CONFIG.url}/rest/v1/rpc/audit_conteo`, {
+      method: 'POST', headers: headers(await fresh()), body: JSON.stringify({ op: 'estado', p: { campaign_id } }) });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
 export async function rpc(op, p = {}) {
   const r = await fetch(`${CONFIG.url}/rest/v1/rpc/pi9`, {
     method: 'POST', headers: headers(await fresh()), body: JSON.stringify({ op, p }) });

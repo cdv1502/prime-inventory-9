@@ -78,13 +78,16 @@ export function checkEntry(e, item) {
 export const ZOHO_HEADERS = ['Date', 'Status', 'Reference Number', 'Reason', 'Description', 'New Quantity on Hand',
   'Quantity Adjusted', 'Cost Price', 'Item Name', 'SKU', 'Item Description', 'Unit', 'Account', 'Branch Name', 'Warehouse Name'];
 
-// Solo diferencias (SHORTAGE / SURPLUS) de productos contables con ID de Zoho.
-// New Quantity on Hand = contado. Quantity Adjusted = contado − Zoho al corte.
+// Solo diferencias de productos contables con ID de Zoho.
+// Base = Zoho al corte + lo que se movió en Zoho ANTES de contar el producto (Prime Audit, "Movimientos durante el conteo").
+// New Quantity on Hand = contado. Quantity Adjusted = contado − base (es la columna que se importa).
+export const zohoBase = r => (r.zoho ?? 0) + (r.mov_ajuste ?? 0);
 export function zohoAdjustmentRows(rep, { date, reference, account = 'Inventory Adjustment' }) {
   const official = rep.campaign.mode === 'official';
-  return rep.rows.filter(r => r.zoho_id && r.kind === 'eligible' && ['SHORTAGE', 'SURPLUS'].includes(category(r)))
+  return rep.rows.filter(r => r.zoho_id && r.kind === 'eligible' && ['SHORTAGE', 'SURPLUS', 'MATCH'].includes(category(r)) && r.counted - zohoBase(r) !== 0)
     .map(r => [date, 'Draft', reference, official ? 'Physical inventory count' : 'TRAINING - DO NOT IMPORT',
-      `${rep.campaign.name} · counted ${r.counted} vs Zoho ${r.zoho} at cut`, r.counted, r.counted - r.zoho, '',
+      `${rep.campaign.name} · counted ${r.counted} vs Zoho ${r.zoho} at cut${r.mov_ajuste ? ` ${r.mov_ajuste > 0 ? '+' : ''}${r.mov_ajuste} moved in Zoho before counting` : ''}`,
+      r.counted, r.counted - zohoBase(r), '',
       r.name, r.sku || '', '', r.zunit || r.unit || '', account, '', '']);
 }
 const cell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s;
