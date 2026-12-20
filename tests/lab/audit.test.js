@@ -10,6 +10,9 @@ const e1 = M.createFolder('est 678'); e1.createFolder('invoice'); G.File('Scanne
 G.File('18846.pdf', M.getId(), 'application/pdf', fs.readFileSync(__dirname + '/scan.pdf'));
 G.File('Scanned_20261220-0915.pdf', M.getId(), 'application/pdf', fs.readFileSync(__dirname + '/scan.pdf'));
 const s99 = M.createFolder('so 09099'); G.File('so99.pdf', s99.createFolder('invoice').getId(), 'application/pdf', fs.readFileSync(__dirname + '/scan.pdf'));
+// Papel viejo (antes del 19-dic) ya marcado sin pegarse: la central lo tiene en la lista de atrasados
+const f42 = M.createFolder('18842'); const old42 = G.File('Scanned_20261218-1453.pdf', f42.createFolder('invoice').getId(), 'application/pdf', fs.readFileSync(__dirname + '/scan.pdf'), 'Prime Audit ✓ 2026-12-19 17:37');
+const ATR = [{ id: old42.getId(), carpeta: '18842', numero: 'INV-18842', name: 'Scanned_20261218-1453.pdf', mime: 'application/pdf' }];
 const FX = { estado: { ultima: { fin: new Date().toISOString() }, alertas: 563, eventos: 3049, no_cuadra: 0, alertas_7d: 215, documentos: 173, sin_marcar: 53, casos_abiertos: 0, llegadas_sin_marcar: 4, po_por_recibir: 4, casos_corregidos_zoho: 0 },
   bills: [{ kind: 'bill', doc_id: 'b1', number: '171', party: 'choice', doc_date: '2026-12-14', refs: 'PO-01384', po: 'PO-01384', prs: 'PR-00927', zoho_rec: 'completo', cajas: 63 },
     { kind: 'bill', doc_id: 'b2', number: '4003', party: 'THREE KING', doc_date: '2026-12-18', refs: 'PO-01388', po: 'PO-01388', zoho_rec: 'pendiente', qty_yet: 120, cajas: 120 }],
@@ -29,8 +32,9 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
     const tok = (q.headers().authorization || '').slice(7);
     if (p === '/auth/v1/token') { const b = q.postDataJSON(); return b.password === 'pw' ? j({ access_token: b.email === 'owner@lab' ? 'tok-o' : 'tok-c', refresh_token: 'r', expires_at: Date.now() / 1000 + 3600, user: { email: b.email } }) : j({ error_description: 'Invalid login credentials' }, 400); }
     if (tok === 'tok-c') return j({ message: 'Solo el titular puede ver la auditoría' }, 400);
-    if (p === '/rest/v1/rpc/audit_read') { const b = q.postDataJSON(); if (b.op === 'documento') return j(['INV-18846'].includes(b.p.q) ? { ...DOC, evidencias: S.ev } : null); return j(b.op === 'despachos' && b.p.kind === 'bill' ? FX.bills : FX[b.op] ?? []); }
+    if (p === '/rest/v1/rpc/audit_read') { const b = q.postDataJSON(); if (b.op === 'documento') return j(['INV-18846'].includes(b.p.q) ? { ...DOC, evidencias: S.ev } : b.p.q === 'INV-18842' ? { ...DOC, doc: { ...DOC.doc, doc_id: 'd42', number: 'INV-18842', party: 'Star Importers' }, evidencias: [] } : null); return j(b.op === 'despachos' && b.p.kind === 'bill' ? FX.bills : FX[b.op] ?? []); }
     if (p === '/rest/v1/rpc/audit_write') { const b = q.postDataJSON(); if (b.op === 'despacho') S.desp.push(b.p); if (b.op === 'evidencia') { S.ev.push({ id: S.ev.length + 1, path: b.p.path, tipo: b.p.tipo }); return j({ ok: true }); } return j({ ok: true }); }
+    if (p === '/rest/v1/rpc/audit_drive_atrasados') { const b = q.postDataJSON(); if (b.op === 'hecho') { const i = ATR.findIndex(x => x.id === b.p.id); if (i >= 0) ATR.splice(i, 1); return j({ ok: true }); } return j(ATR); }
     if (p === '/rest/v1/rpc/audit_conteo') return j({ campana: { name: 'practica', status: 'open' }, productos: [], pendientes: 0 });
     if (p === '/rest/v1/rpc/audit_pallet_registrar') { S.reg++; return j(true); }
     if (p.startsWith('/storage/v1/object/sign/')) return j({ signedURL: '/object/sign/x?t=1' });
@@ -48,7 +52,9 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
   ok('Hoy: cuadros con números', /53/.test(await pg.textContent('.tiles')));
   ok('registra el script de Pallet', S.reg === 1);
   await pg.waitForSelector('[data-rev]', { timeout: 60000 }).catch(() => {});
-  ok('Hoy trae los 2 papeles de 18846 (el de invoice y el que estaba suelto), 2 págs. cada uno', S.up.length === 4 && /INV-18846/.test(await pg.textContent('#drv')), `subidas ${S.up.length} · ${await pg.textContent('#drv')}`);
+  await pg.waitForFunction(() => /INV-18842/.test(document.querySelector('#drv')?.textContent || ''), null, { timeout: 30000 }).catch(() => {});
+  ok('papel atrasado de INV-18842 se pega a su factura y sale de la lista', S.up.filter(u => u.includes('/d42/')).length === 2 && ATR.length === 0 && /INV-18842/.test(await pg.textContent('#drv')), `subidas d42 ${S.up.filter(u => u.includes('/d42/')).length} · quedan ${ATR.length}`);
+  ok('Hoy trae los 2 papeles de 18846 (el de invoice y el que estaba suelto), 2 págs. cada uno', S.up.filter(u => !u.includes('/d42/')).length === 4 && /INV-18846/.test(await pg.textContent('#drv')), `subidas ${S.up.length} · ${await pg.textContent('#drv')}`);
   const suelto = Object.values(G.files).find(f => f.name === '18846.pdf');
   ok('18846.pdf suelto quedó en 18846/invoice', G.folders[suelto.parent].name === 'invoice' && G.folders[G.folders[suelto.parent].parent].name === '18846');
   const drvTxt = await pg.textContent('#drv');
