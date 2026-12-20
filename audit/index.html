@@ -219,6 +219,22 @@ function traerDeDrive(onMsg) {
       await palMarcar(f.id);
       hechos.push({ number:d.number, party:d.party, n });
     }
+    // Papeles de antes del 19-dic que se marcaron sin pegarse a su factura: la central tiene la lista y se traen uno por uno.
+    const atr = await rpc('audit_drive_atrasados', { op:'lista', p:{} }).catch(() => []);
+    for (const f of atr || []) {
+      const x = await read('documento', { q:f.numero, kind:'inv' }).catch(() => null);
+      if (!x?.doc) continue;
+      const d = x.doc;
+      onMsg?.(`📥 Trayendo el papel de ${d.number}…`);
+      try {
+        const blob = await palBajar(f.id);
+        let n = 1;
+        if (/pdf/i.test(f.mime || blob.type)) n = await pdfAPaginas(new Uint8Array(await blob.arrayBuffer()), b => uploadBlob(d, b, 'escaneo'));
+        else await uploadBlob(d, await toJpeg(blob, 2000), 'escaneo');
+        await rpc('audit_drive_atrasados', { op:'hecho', p:{ id:f.id } });
+        const h = hechos.find(z => z.number === d.number); if (h) h.n += n; else hechos.push({ number:d.number, party:d.party, n });
+      } catch (e) { /* se intenta otra vez la próxima vez que se abre Hoy */ }
+    }
     return { hechos, sinFactura:[...new Set(sinFactura)], sueltos };
   })().finally(() => { setTimeout(() => { importando = null; }, 1000); });
   return importando;
