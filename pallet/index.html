@@ -110,7 +110,7 @@ async function main(aviso = '') {
   const enDrive = orden.enDrive || 0, grabadas = Math.max(enDrive, ...mios.map(x => x.n), 0);
   const sig = grabadas + 1;
   const quieto = grabadas && orden.ultima && Date.now() - orden.ultima >= RECORDAR_MIN * 60000;
-  const desde = orden.ultima ? new Date(orden.ultima).toLocaleTimeString('es-US', { hour:'numeric', minute:'2-digit', hour12:true }) : '';
+  const desde = orden.ultima ? new Date(orden.ultima).toLocaleTimeString('es-US', { hour:'numeric', minute:'2-digit', hour12:true }).replace(/\.$/, '') : '';
   $('#app').innerHTML = `${aviso ? `<div class="warn" style="background:var(--accsoft);border-color:#9BCFB1;color:var(--acc)">${esc(aviso)}</div>` : ''}
     ${cola.some(x => !x.ok) ? `<div class="warn">⏳ <b>${NOMBRE}, no cierres esta página</b> hasta que todos los videos digan ✅. Si se cierra, ábrela otra vez y sigue sola.</div>` : ''}
     ${quieto ? `<div class="warn big" id="recuerda">🔔 <b>${NOMBRE}, ¿ya terminaste ${esc(titulo(orden))}?</b><br>La última pallet fue a las ${esc(desde)}. Si ya no quedan pallets, toca <b>✅ Terminar envío</b> abajo.</div>` : ''}
