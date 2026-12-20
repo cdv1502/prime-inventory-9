@@ -1,5 +1,5 @@
 // Guarda la app en el equipo para abrirla sin red. Los datos van aparte (IndexedDB).
-const CACHE = 'pi9-9.0.0-lab.25';
+const CACHE = 'pi9-9.0.0-lab.26';
 const FILES = ['./', 'index.html', 'app.js', 'api.js', 'store.js', 'logic.js', 'config.js', 'xlsx.js',
   'style.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
@@ -8,6 +8,8 @@ self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Prom
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  // Audit y Pallet son apps aparte: este guardado no las toca.
+  if (/\/(audit|pallet)\//.test(u.pathname)) return;
   e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
     if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
     return r;
