@@ -54,7 +54,8 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
 const TIPOS = { inv:['Invoice', ''], so:['SO', 'so '], est:['Estimate', 'est '] };
 const ORD = 'pallet.orden';
-const NOMBRE = 'ANIBAL';           // avisos personalizados para quien graba
+const NOM = 'pallet.nombre';      // quién usa ESTE teléfono (se pregunta una vez y queda guardado aquí)
+let NOMBRE = (localStorage.getItem(NOM) || '').replace(/[^\p{L} .-]/gu, '');
 const RECORDAR_MIN = 10;           // minutos sin grabar otra pallet → recordar "Terminar envío"
 const vibrar = p => { try { navigator.vibrate?.(p); } catch {} };
 
@@ -102,6 +103,7 @@ async function main(aviso = '') {
   if (!aviso && avisoFijo && Date.now() < avisoFijo.hasta && orden) aviso = avisoFijo.t;
   if (!getCfg()) return setup('Hay que conectar otra vez.');
   $('#st').textContent = 'Conectado';
+  if (!NOMBRE) return pedirNombre(aviso);
   if (!orden) return pedirOrden(aviso);
   // El envío queda abierto: se graba una pallet tras otra, sin saber antes cuántas son. Al final, "Terminar envío".
   const mios = cola.filter(x => x.doc === docOf(orden) && x.sub !== 'invoice');
@@ -142,6 +144,14 @@ async function main(aviso = '') {
   pintaCola();
 }
 
+function pedirNombre(aviso = '') {
+  $('#app').innerHTML = `${aviso ? `<div class="warn" style="background:var(--accsoft);border-color:#9BCFB1;color:var(--acc)">${esc(aviso)}</div>` : ''}
+    <div class="card"><div class="t">¿Quién usa este teléfono?</div>
+    <div class="m">Su nombre sale en los avisos. Se pregunta una sola vez.</div>
+    <input id="nom" class="big" type="text" value="${esc(NOMBRE || 'ANIBAL')}" autocomplete="off" autocapitalize="characters" maxlength="20">
+    <button class="go" id="nomok">Guardar</button></div>`;
+  $('#nomok').onclick = () => { const v = $('#nom').value.replace(/[^\p{L} .-]/gu, '').trim().toUpperCase().slice(0, 20); if (!v) return; NOMBRE = v; localStorage.setItem(NOM, v); main(); };
+}
 function pedirOrden(aviso = '', err = '') {
   let tipo = 'inv';
   $('#app').innerHTML = `${aviso ? `<div class="warn" style="background:var(--accsoft);border-color:#9BCFB1;color:var(--acc)">${esc(aviso)}</div>` : ''}
@@ -162,7 +172,8 @@ function pedirOrden(aviso = '', err = '') {
       <div id="qr" style="background:#fff;padding:10px;border-radius:12px;text-align:center"></div>
       <p>Este código tiene la clave: no dejes que otra persona le tome foto. También puedes copiar el enlace:</p>
       <code id="lnk"></code><button class="ghost" id="cp">📋 Copiar enlace</button><button class="ghost" id="wa">💬 Mandar por WhatsApp</button>
-      <button class="ghost" id="desc" style="color:var(--red)">Desconectar este teléfono</button></details>`;
+      <button class="ghost" id="desc" style="color:var(--red)">Desconectar este teléfono</button>
+      <button class="ghost" id="cnom">👤 Cambiar el nombre (ahora: ${esc(NOMBRE)})</button></details>`;
   const L = linkFor(getCfg()); $('#lnk').textContent = L;
   // El código QR se hace aquí mismo, en el equipo (la clave no sale a ningún sitio).
   $('details').ontoggle = () => { if (!$('details').open || $('#qr').firstChild) return;
@@ -172,6 +183,7 @@ function pedirOrden(aviso = '', err = '') {
   $('#cp').onclick = async () => { try { await navigator.clipboard.writeText(L); $('#cp').textContent = '✅ Copiado'; } catch { $('#cp').textContent = 'Mantén presionado el enlace para copiarlo'; } };
   $('#wa').onclick = () => window.open('https://wa.me/?text=' + encodeURIComponent(L), '_blank', 'noopener');
   $('#desc').onclick = () => { clearCfg(); setup(); };
+  $('#cnom').onclick = () => pedirNombre();
   const setTipo = k => { tipo = k; document.querySelectorAll('[data-k]').forEach(z => z.classList.toggle('on', z.dataset.k === k)); };
   document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { setTipo(b.dataset.k); alt = []; $('#num').focus(); });
   let alt = [], paginas = [], sc = null; // páginas escaneadas: se guardan en "invoice" de la misma carpeta
