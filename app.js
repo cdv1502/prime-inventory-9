@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves, uploadPhoto, uploadPhotoAt, photoUrls, explainDiffs } from './api.js';
 import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
 import { linesFor, totalFor, category, CATEGORIES, NEWCAT, totalsByUnit, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual, readiness } from './logic.js';
-import { buildXlsx, STYLE } from './xlsx.js';
+import { buildXlsx, STYLE, colName } from './xlsx.js';
 
 const $ = s => document.querySelector(s);
 const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -507,22 +507,53 @@ function causeFor(r, explain) {
   return [`${{ alta: 'Likely', media: 'Possible', baja: 'Unclear' }[x.confianza] || ''}: ${x.causa || ''}`, (x.documentos || []).join(', ')];
 }
 
+// Excel para la empresa: sobrio (un solo color), una hoja por grupo con solo las columnas que ese grupo necesita, sin hojas vacías.
+const SHEETS = { SHORTAGE: ['Shortage', 'Counted less than Zoho'], SURPLUS: ['Surplus', 'Counted more than Zoho'], MATCH: ['Match', 'Count equals Zoho'],
+  [NEWCAT]: ['New items', 'Not in Zoho. Create them in Zoho before adjusting stock'], UNCOUNTED: ['Not counted', 'In Zoho, not counted'],
+  UNRESOLVED: ['Unresolved', 'Under review or waiting to arrive'], 'NEW ITEMS PENDING REVIEW': ['Pending review', 'Zoho items with stock, not yet in the catalog'], 'EXCLUDED ITEMS': ['Excluded', 'Not part of this count'] };
 function reportWorkbook(rep, explain = {}) {
+  const fmtTime = t => t ? new Date(t).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
   const rows = rep.rows.map(r => ({ ...r, cat: category(r) }));
-  const head = ['Product', 'SKU', 'Count unit', 'Zoho unit', 'Zoho at cut', 'Counted', 'Difference', 'Zoho later read', 'Counted by', 'Zoho ID'];
-  const withCause = c => ['SHORTAGE', 'SURPLUS'].includes(c);
-  const meta = [`Prime Hookah Inc. · Irvington, NJ · ${rep.campaign.name} (${rep.campaign.mode === 'official' ? 'OFFICIAL' : 'TRAINING'})`,
-    `Zoho cut: ${rep.campaign.cut_synced_at} · Generated: ${rep.generated_at}`];
-  const summary = { name: 'SUMMARY', widths: [34, 12, 40, 40, 40], rows: [
-    { cells: [meta[0]], style: STYLE.title }, { cells: [meta[1]], style: STYLE.subtitle }, { cells: [] },
-    { cells: ['Category', 'Items', 'Counted (by unit)', 'Zoho (by unit)', 'Difference (by unit)'], style: STYLE.header },
-    ...CATEGORIES.map(c => { const g = rows.filter(r => r.cat === c); const f = o => Object.entries(o).map(([k, v]) => `${v} ${k}`).join(', ');
-      return { cells: [c, g.length, f(totalsByUnit(g, 'counted')), f(totalsByUnit(g, 'zoho')), f(totalsByUnit(g, 'diff'))] }; })] };
-  const sheets = CATEGORIES.map(c => ({ name: c.slice(0, 31), headerRow: 2, widths: [42, 18, 10, 10, 12, 12, 12, 14, 20, 22, ...(withCause(c) ? [60, 22] : [])],
-    rows: [{ cells: [meta[0]], style: STYLE.bold }, { cells: [c] , style: STYLE.bold }, { cells: withCause(c) ? [...head, 'Possible cause (suggestion only)', 'Documents'] : head, style: STYLE.header },
-      ...rows.filter(r => r.cat === c).map(r => ({ cells: [r.note ? `${r.name} (${r.note})` : r.name, r.sku, r.unit, r.zunit, r.zoho, r.counted, r.diff, r.zoho_now, r.by, r.zoho_id || (r.zstatus === 'new_in_count' ? `NOT IN ZOHO · added by ${r.added_by || '?'}${r.photo && rep.photoUrl?.[r.photo] ? ` · photo (link valid 30 days): ${rep.photoUrl[r.photo]}` : ''}` : ''), ...(withCause(c) ? causeFor(r, explain) : [])] }))],
-    print: { orientation: 'landscape', fitToWidth: 1, fitToHeight: 0, repeatRows: '$1:$3' } }));
-  return buildXlsx([summary, ...sheets], { title: `Prime Inventory ${rep.campaign.name}`, creator: 'Prime Inventory 9' });
+  const unit = r => r.unit && r.zunit && r.unit !== r.zunit ? `${r.unit} (Zoho: ${r.zunit})` : (r.unit || r.zunit || '');
+  const prod = r => r.note && r.cat !== NEWCAT ? `${r.name} (${r.note})` : r.name;
+  const f = o => Object.entries(o).map(([k, v]) => `${v} ${k}`).join(', ');
+  const T = (z, cell) => typeof cell === 'number' ? { value: cell, style: z ? STYLE.quantityStripe : STYLE.quantity } : { value: cell ?? '', style: z ? STYLE.textStripe : STYLE.text };
+  const body = list => list.map((cells, i) => ({ cells: cells.map(c => T(i % 2, c)) }));
+  const mode = rep.campaign.mode === 'official' ? 'Official count' : 'Training count (do not import)';
+  const used = CATEGORIES.filter(c => rows.some(r => r.cat === c));
+  const summary = { name: 'Summary', widths: [26, 9, 24, 24, 24], showGridLines: false, headerRow: 4, merges: ['A1:E1', 'A2:E2', 'A3:E3'], rows: [
+    { cells: ['Physical Inventory Report'], style: STYLE.title, height: 24 },
+    { cells: [`Prime Hookah Inc. · Irvington, NJ · ${rep.campaign.name} · ${mode}`], style: STYLE.subtitle },
+    { cells: [`Zoho cut ${fmtTime(rep.campaign.cut_synced_at)} · Generated ${fmtTime(rep.generated_at)} · Totals per unit (units are never mixed)`], style: STYLE.subtitle },
+    { cells: [] },
+    { cells: ['Category', 'Items', 'Counted', 'Zoho', 'Net difference'], style: STYLE.heading },
+    ...body(used.map(c => { const g = rows.filter(r => r.cat === c), [nm] = SHEETS[c] || [c];
+      return [nm, g.length, f(totalsByUnit(g, 'counted')), c === NEWCAT ? '' : f(totalsByUnit(g, 'zoho')), ['SHORTAGE', 'SURPLUS'].includes(c) ? f(totalsByUnit(g, 'diff')) : '']; }))],
+    print: { orientation: 'portrait', fitToWidth: 1, fitToHeight: 0 } };
+  const sheets = used.map(c => {
+    const g = rows.filter(r => r.cat === c), [nm, desc] = SHEETS[c] || [c, ''];
+    let head, w, data;
+    if (c === 'SHORTAGE' || c === 'SURPLUS') {
+      const later = g.some(r => typeof r.zoho_now === 'number' && r.zoho_now !== r.zoho), cause = g.some(r => causeFor(r, explain)[0]);
+      head = ['Product', 'SKU', 'Unit', 'Zoho', 'Counted', 'Difference', 'Counted by', ...(later ? ['Zoho now'] : []), ...(cause ? ['Possible cause (suggestion)', 'Documents'] : [])];
+      w = [44, 18, 12, 10, 10, 12, 16, ...(later ? [11] : []), ...(cause ? [56, 20] : [])];
+      data = g.map(r => [prod(r), r.sku, unit(r), r.zoho, r.counted, r.diff, r.by, ...(later ? [r.zoho_now] : []), ...(cause ? causeFor(r, explain) : [])]);
+    } else if (c === 'MATCH') {
+      head = ['Product', 'SKU', 'Unit', 'Quantity', 'Counted by']; w = [44, 18, 12, 10, 16];
+      data = g.map(r => [prod(r), r.sku, unit(r), r.counted, r.by]);
+    } else if (c === NEWCAT) {
+      const ph = g.some(r => r.photo && rep.photoUrl?.[r.photo]);
+      head = ['Product', 'Unit', 'Counted', 'Added by', 'Note', ...(ph ? ['Photo (link valid 30 days)'] : [])]; w = [44, 12, 10, 16, 36, ...(ph ? [40] : [])];
+      data = g.map(r => [r.name, unit(r), r.counted, r.added_by || r.by, r.note || '', ...(ph ? [rep.photoUrl?.[r.photo] || ''] : [])]);
+    } else {
+      head = ['Product', 'SKU', 'Unit', 'Zoho']; w = [44, 18, 12, 10];
+      data = g.map(r => [prod(r), r.sku, unit(r), r.zoho]);
+    }
+    return { name: nm, widths: w, headerRow: 1, showGridLines: false, merges: [`A1:${colName(head.length - 1)}1`],
+      rows: [{ cells: [`${nm} · ${g.length} item${g.length > 1 ? 's' : ''} · ${desc}`], style: STYLE.label, height: 20 }, { cells: head, style: STYLE.heading }, ...body(data)],
+      print: { orientation: 'landscape', fitToWidth: 1, fitToHeight: 0, repeatRows: '$1:$2' } };
+  });
+  return buildXlsx([summary, ...sheets], { title: `Physical Inventory Report ${rep.campaign.name}`, creator: 'Prime Inventory 9' });
 }
 
 function printReport(rep) {
