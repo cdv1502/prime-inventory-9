@@ -51,7 +51,7 @@ import { abrirFoto, renderScan, ajustarBordes, conectarBoton } from './scan.js';
 import { getCfg, setCfg, clearCfg, linkFor, readLinkHash, validUrl, call, upload, status, toJpeg, readNumber } from './drive.js';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
-const TIPOS = { inv:['Factura', ''], so:['SO', 'so '], est:['Estimate', 'est '] };
+const TIPOS = { inv:['Invoice', ''], so:['SO', 'so '], est:['Estimate', 'est '] };
 const ORD = 'pallet.orden';
 
 // ---------- Cola de videos (se guarda en el teléfono: si se cierra la página, sigue después) ----------
@@ -97,33 +97,27 @@ async function main(aviso = '') {
   if (!getCfg()) return setup('Hay que conectar otra vez.');
   $('#st').textContent = 'Conectado';
   if (!orden) return pedirOrden(aviso);
+  // El envío queda abierto: se graba una pallet tras otra, sin saber antes cuántas son. Al final, "Terminar envío".
   const mios = cola.filter(x => x.doc === docOf(orden) && x.sub !== 'invoice');
   const enDrive = orden.enDrive || 0, grabadas = Math.max(enDrive, ...mios.map(x => x.n), 0);
-  if (orden.total < grabadas) orden.total = grabadas;
-  const sig = grabadas + 1, faltan = sig <= orden.total;
+  const sig = grabadas + 1;
   $('#app').innerHTML = `${aviso ? `<div class="warn" style="background:var(--accsoft);border-color:#9BCFB1;color:var(--acc)">${esc(aviso)}</div>` : ''}
     ${cola.some(x => !x.ok) ? '<div class="warn">⏳ <b>No cierres esta página</b> hasta que todos los videos digan ✅. Si se cierra, ábrela otra vez y sigue sola.</div>' : ''}
-    <div class="card ${faltan ? '' : 'done'}">
-      <div class="m">Orden</div><div class="t" style="font-size:26px">${esc(titulo(orden))} <button class="link" id="cambiar" style="font-size:15px;font-weight:400">cambiar</button></div>
-      ${enDrive ? `<div class="m">En Drive: <b>${enDrive} video${enDrive>1?'s':''}</b> de esta orden.</div>` : ''}
-      <div class="m" style="margin-top:8px">¿Cuántas pallets tiene la orden?</div>
-      <div class="step"><button id="menos" aria-label="Menos">−</button><b id="tot">${orden.total}</b><button id="mas" aria-label="Más">+</button></div>
-      ${faltan
-        ? `<label class="go rec">🎥 Grabar pallet ${sig} de ${orden.total}<input id="rec" type="file" accept="video/*" capture="environment"></label>
-           <label class="ghost">📁 Usar un video ya grabado<input id="fil" type="file" accept="video/*"></label>`
-        : `<p class="ok" style="text-align:center;font-size:19px;margin:12px 0 4px">✅ ${orden.total > 1 ? `Las ${orden.total} pallets están grabadas` : 'La pallet está grabada'}.</p>
-           <button class="ghost" id="otra">➕ Otra pallet</button><button class="go" id="sig">Siguiente orden</button>`}
+    <div class="card">
+      <div class="m">Envío abierto</div><div class="t" style="font-size:26px">${esc(titulo(orden))} <button class="link" id="cambiar" style="font-size:15px;font-weight:400">cambiar</button></div>
+      <div class="m">${grabadas ? `Pallets grabadas: <b>${grabadas}</b>` : 'Todavía no hay pallets grabadas.'}</div>
+      <label class="go rec">🎥 Grabar pallet ${sig}<input id="rec" type="file" accept="video/*" capture="environment"></label>
+      <label class="ghost">📁 Usar un video ya grabado<input id="fil" type="file" accept="video/*"></label>
+      ${grabadas ? `<button class="go" id="fin" style="background:var(--grn);margin-top:14px">✅ Terminar envío (${grabadas} pallet${grabadas > 1 ? 's' : ''})</button>
+      <div class="m" style="text-align:center">Tócalo cuando ya no quedan pallets de esta orden.</div>` : ''}
     </div>
     <div class="card" id="lista"${cola.length ? '' : ' hidden'}><div class="t">Subiendo a Drive</div><div id="qs"></div></div>
     <p class="m" style="text-align:center">Los videos van a Drive → pallets → mes → número → videos.</p>`;
   $('#cambiar').onclick = () => { orden = null; saveOrden(); main(); };
-  $('#menos').onclick = () => { if (orden.total > Math.max(1, grabadas)) { orden.total--; saveOrden(); main(); } };
-  $('#mas').onclick = () => { orden.total++; saveOrden(); main(); };
-  if ($('#otra')) $('#otra').onclick = () => { orden.total++; saveOrden(); main(); };
-  if ($('#sig')) $('#sig').onclick = () => { orden = null; saveOrden(); main(); };
+  if ($('#fin')) $('#fin').onclick = () => { const t = titulo(orden); orden = null; saveOrden(); main(`✅ Envío ${t} terminado con ${grabadas} pallet${grabadas > 1 ? 's' : ''}.`); };
   const pick = ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) agregar(f, sig); };
-  if ($('#rec')) $('#rec').onchange = pick;
-  if ($('#fil')) $('#fil').onchange = pick;
+  $('#rec').onchange = pick;
+  $('#fil').onchange = pick;
   pintaCola();
 }
 
@@ -201,8 +195,8 @@ function pedirOrden(aviso = '', err = '') {
     if (tipo === 'so') num = num.padStart(5, '0'); // igual que tus carpetas: "so 09014"
     if (num.length < 2) { $('#e').textContent = 'Escribe el número.'; return; }
     $('#seguir').disabled = true; $('#seguir').textContent = 'Buscando en Drive…';
-    const o = { tipo, num, total:1, enDrive:0, alt };
-    try { const s = (await status([{ id: docOf(o), alt }]))[docOf(o)]; if (s?.found) { o.enDrive = s.videos || 0; o.total = Math.max(1, s.esperadas || 0, o.enDrive); } }
+    const o = { tipo, num, enDrive:0, alt };
+    try { const s = (await status([{ id: docOf(o), alt }]))[docOf(o)]; if (s?.found) o.enDrive = s.videos || 0; }
     catch (e) { if (/clave/i.test(e.message)) return setup(e.message); /* sin internet: seguimos igual, se sube después */ }
     orden = o; saveOrden();
     paginas.forEach((b, i) => agregarPapel(b, i + 1));
@@ -217,7 +211,7 @@ function pintaCola() {
   $('#lista').hidden = !cola.length;
   el.innerHTML = cola.map(x => {
     const p = prog[x.id], pct = x.ok ? 100 : p ? Math.floor(p.done / p.total * 100) : 0;
-    return `<div class="q"><div style="flex:1"><div class="n">${x.sub === 'invoice' ? `📄 Papel${x.name.match(/pág \d+/) ? ' ' + x.name.match(/pág \d+/)[0] : ''}` : `Pallet ${x.n} de ${x.m}`} · ${esc(x.titulo)}</div>
+    return `<div class="q"><div style="flex:1"><div class="n">${x.sub === 'invoice' ? `📄 Papel${x.name.match(/pág \d+/) ? ' ' + x.name.match(/pág \d+/)[0] : ''}` : `Pallet ${x.n}${x.m ? ` de ${x.m}` : ''}`} · ${esc(x.titulo)}</div>
       <div class="m">${x.ok ? '<span class="ok">✅ En Drive</span>' : x.err ? `<span class="err">⚠️ ${esc(x.err)}</span>` : p ? `Subiendo… ${pct}%` : 'Esperando…'} · ${x.size < 1048576 ? Math.ceil(x.size/1024) + ' KB' : (x.size/1048576).toFixed(0) + ' MB'}</div>
       ${x.ok ? '' : `<div class="bar"><i style="width:${pct}%"></i></div>`}</div>
       ${x.err ? `<button class="ghost" style="width:auto;margin:0" data-re="${x.id}">Reintentar</button>` : ''}</div>`;
@@ -236,8 +230,8 @@ async function agregar(file, n) {
   const ext = (file.name.match(/\.(\w{2,4})$/) || [, (file.type.split('/')[1] || 'mp4')])[1].toLowerCase();
   const d = new Date(), hora = d.toLocaleString('sv-SE', { timeZone:'America/New_York' }).slice(0, 16).replace(':', '.');
   const doc = docOf(orden);
-  const it = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, doc, alt: orden.alt || [], titulo: titulo(orden), sub: 'videos', n, m: orden.total,
-    name: `Pallet ${n} de ${orden.total} · ${doc} · ${hora}.${ext}`, mime: file.type || 'video/mp4', size: file.size, blob: file, st: null, ok: false, err: '' };
+  const it = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, doc, alt: orden.alt || [], titulo: titulo(orden), sub: 'videos', n,
+    name: `Pallet ${n} · ${doc} · ${hora}.${ext}`, mime: file.type || 'video/mp4', size: file.size, blob: file, st: null, ok: false, err: '' };
   try { await qPut(it); } catch { it.blob = file; } // si el teléfono no tiene espacio, se sube igual desde memoria
   cola.push(it); main(); subir();
 }
