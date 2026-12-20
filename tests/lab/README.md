@@ -9,5 +9,6 @@ node tests/lab/gas.test.js                 # script de Google (pallets en Drive)
 node tests/lab/pi9.test.js                 # PI9: conteo libre, aviso, ➕ Nuevo con foto, informe, Zoho CSV, respaldo
 node tests/lab/pallet.test.js              # Pallet: enlace, QR, papel → número, video a Drive
 PDFJS=/ruta/a/node_modules/ node tests/lab/audit.test.js   # Audit: login, papel de Drive → factura, IA, 🎥
+node tests/lab/credito.test.js            # Audit: cuadro de crédito de la IA (verde/amarillo/rojo, Recargar)
 ```
 `audit.test.js` necesita `pdfjs-dist@4.10.38` instalado (npm) y su ruta en `PDFJS`.

@@ -69,6 +69,8 @@
   .tile { display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; font:inherit; background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px; cursor:pointer; }
   .tile .big { font-size:32px; font-weight:700; line-height:1.1; } .tile small { color:var(--mut); font-size:12px; }
   .tile.bad { border-color:#fda29b; background:#fffbfa; } .tile.bad .big { color:var(--red); }
+  .credito.amarillo { border-color:#fec84b; background:#fffaeb; } .credito.rojo { border-color:#fda29b; background:#fef3f2; } .credito.rojo .t b { color:var(--red); }
+  .crbtn { display:flex; gap:14px; align-items:center; margin:8px 0 4px; flex-wrap:wrap; } a.go { text-decoration:none; display:inline-block; }
   small.part { display:inline-block; font-size:11px; color:var(--amb); background:#fffaeb; border-radius:6px; padding:0 6px; margin-left:4px; }
   .sub { margin-top:6px; } .sub .cp { width:100%; } .res { display:flex; flex-direction:column; gap:4px; margin-top:4px; max-height:220px; overflow:auto; }
   .opt { text-align:left; font:inherit; font-size:14px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; cursor:pointer; }
@@ -383,7 +385,8 @@ function hoy() {
       const conteoBox = cc?.campana && cc.campana.status !== 'closed' ? `<button class="card ${cc.pendientes ? 'bad' : ''}" data-a="conteo:" style="width:100%;text-align:left;font:inherit;cursor:pointer">
           <div class="t">📦 Conteo «${esc(cc.campana.name)}» abierto</div>
           <div class="m">${cc.productos.length ? `${cc.productos.length} producto${cc.productos.length>1?'s':''} se movieron en Zoho después del corte${cc.pendientes ? ` · <b>${cc.pendientes} por decidir</b>` : ''}.` : '✅ Nada se movió en Zoho desde el corte.'} Toca para ver.</div></button>` : '';
-      $('#r').innerHTML = conteoBox + `<div class="tiles">
+      const cr = await rpc('audit_credito', { op:'estado', p:{} }).catch(() => null);
+      $('#r').innerHTML = conteoBox + creditoBox(cr) + `<div class="tiles">
           ${tile(s.sin_marcar, 'Invoices sin marcar', 'últimos 14 días', 'despachos:sin_marcar')}
           ${tile(s.no_cuadra, 'No cuadran con Zoho', 'lo que salió o llegó ≠ Zoho', 'despachos:no_cuadra', true)}
           ${tile(s.casos_abiertos, 'Casos abiertos', s.casos_corregidos_zoho ? `${s.casos_corregidos_zoho} ya cuadran en Zoho` : 'para avisar al jefe', 'casos:')}
@@ -396,8 +399,43 @@ function hoy() {
           <button class="chip" data-a="conteo:">📦 Movimientos durante el conteo</button>
         </div>`;
       document.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const [t, f] = b.dataset.a.split(':'); goTab(t, f || ''); });
+      conectarCredito();
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   })();
+}
+// Crédito de la IA: lo cargado en la cuenta de Anthropic menos lo que gastaron las lecturas. Amarillo < $1.50, rojo < $0.50.
+const RECARGA_URL = 'https://platform.claude.com/settings/billing';
+function creditoBox(c) {
+  if (!c) return '';
+  const q = Number(c.queda), nivel = c.error_saldo || q < 0.5 ? 'rojo' : q < 1.5 ? 'amarillo' : 'ok';
+  const msg = c.error_saldo ? '⛔ La IA dijo que no hay saldo. Recarga para seguir leyendo papeles.'
+    : nivel === 'rojo' ? '⛔ Queda muy poco. Recarga ya.' : nivel === 'amarillo' ? '⚠️ Queda poco. Recarga pronto.' : 'Alcanza bien.';
+  const sem = Number(c.gasto_7d) > 0 ? ` · esta semana gastó $${Number(c.gasto_7d).toFixed(2)}` : '';
+  return `<div class="card credito ${nivel}"><div class="t">🤖 Crédito de la IA: <b>$${q.toFixed(2)}</b> de $${Number(c.cargado).toFixed(2)}</div>
+    <div class="m">${msg}${sem}</div>
+    <div class="crbtn"><a class="go" href="${RECARGA_URL}" target="_blank" rel="noopener">💳 Recargar</a>
+      <button class="link" id="crya">Ya recargué</button> <button class="link" id="craj">Corregir saldo</button></div>
+    <div id="crf" hidden></div>
+    <div class="m">Es un cálculo de la app. El saldo exacto está en la página de Recargar (cuenta shipping@).</div></div>`;
+}
+function conectarCredito() {
+  const f = $('#crf'); if (!f) return;
+  const pedir = (op, titulo, ayuda) => {
+    f.hidden = false;
+    f.innerHTML = `<div class="m" style="margin-top:8px"><b>${titulo}</b> ${ayuda}</div>
+      <div style="display:flex;gap:8px;margin-top:6px"><input id="crm" type="number" inputmode="decimal" min="0" step="0.01" placeholder="$" style="width:120px"><button class="go" id="crok">Guardar</button><button class="link" id="crno">Cancelar</button></div><div id="crst" class="m"></div>`;
+    $('#crm').focus();
+    $('#crno').onclick = () => { f.hidden = true; f.innerHTML = ''; };
+    $('#crok').onclick = async () => {
+      const m = Number($('#crm').value);
+      if (!$('#crm').value || !(m >= 0)) { $('#crst').textContent = 'Escribe un número.'; return; }
+      $('#crok').disabled = true;
+      try { await rpc('audit_credito', { op, p:{ monto:m } }); hoy(); }
+      catch (e) { $('#crok').disabled = false; $('#crst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+    };
+  };
+  $('#crya').onclick = () => pedir('recarga', '¿Cuánto recargaste?', 'Escribe los dólares que agregaste.');
+  $('#craj').onclick = () => pedir('ajuste', '¿Cuánto saldo dice la página de Recargar?', 'Escribe el número que ves ahí, y la app se pone igual.');
 }
 async function conteo() {
   $('#m').innerHTML = `<div id="r">Cargando…</div>`;
@@ -727,7 +765,7 @@ function documento() {
           if (/solo/.test($('#lsolo').textContent)) $('#lsolo').click();
           $('#dst').innerHTML = `🤖 La IA leyó ${j.paginas} página${j.paginas>1?'s':''}. Abajo quedan <b>solo los faltantes y cambios</b>. Revísalos contra el papel y toca Guardar.${dudas ? ` Hay ${dudas} línea${dudas>1?'s':''} que no pudo leer.` : ''} <span class="m">(costó $${j.costo_usd})</span>`;
           bt.textContent = '🤖 Leer otra vez'; bt.disabled = false;
-        } catch (e) { bt.disabled = false; bt.textContent = '🤖 Leer el papel con IA'; $('#dst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+        } catch (e) { bt.disabled = false; bt.textContent = '🤖 Leer el papel con IA'; $('#dst').innerHTML = `<span class="err">${esc(e.message)}</span>${/saldo|cr[eé]dito|l[ií]mite/i.test(e.message) ? ` <a href="${RECARGA_URL}" target="_blank" rel="noopener">💳 Recargar</a>` : ''}`; }
       };
       if ($('#oc')) $('#oc').onclick = async () => { $('#oc').disabled = true;
         try { await write('caso_abrir', { kind:d.kind, doc_id:d.doc_id }); await go(); } catch (e) { $('#oc').disabled = false; $('#dst').innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
