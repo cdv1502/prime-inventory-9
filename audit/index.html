@@ -671,7 +671,7 @@ function documento() {
           ${ev.length ? `<button class="go" id="ia" style="width:100%;margin-top:8px;background:#6941c6">🤖 Leer el papel con IA</button>` : ''}
           <div id="dl"></div><div id="dst" class="m"></div></div>` : ''}
         ${d.kind === 'inv' ? (x.delivery
-          ? `<div class="card" id="pal"><div class="t">🚚 Delivery</div><div class="m">Salió en delivery: no lleva video de pallet. Solo escanea el papel.</div><button class="link" id="dvx" style="margin-top:6px">No es delivery, salió en pallet</button></div>`
+          ? `<div class="card" id="pal"><div class="t">🚚 Delivery</div><div class="m">Salió en delivery${x.delivery_auto ? ' (lo sé porque tiene <b>VAN-</b>)' : ''}: no lleva video de pallet. Solo escanea el papel.</div><button class="link" id="dvx" style="margin-top:6px">No es delivery, salió en pallet</button></div>`
           : `<div class="card" id="pal"><div class="t">🎥 Videos de pallets</div><div class="m" id="palm">${palCfg() ? 'Buscando en Drive…' : 'Para verlos aquí, abre una vez en este equipo el enlace de conexión de la página Pallet.'}</div><button class="ghost" id="dvy" style="margin-top:8px">🚚 Es delivery (sin pallet)</button></div>`) : ''}
         <div class="card"><div class="t">Papel ${bill ? 'de lo que llegó' : 'firmado'} ${ev.length ? `(${ev.length} página${ev.length>1?'s':''})` : ''}</div>
           <div class="m">${ev.length ? 'Toca una página para verla grande. Si el papel tiene más hojas, escanea la siguiente.' : 'Todavía no hay papel. Pon la hoja sobre una mesa oscura y escanéala.'}</div>
