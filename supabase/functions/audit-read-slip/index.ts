@@ -104,6 +104,12 @@ Deno.serve(async (req) => {
     if (!test && !inp.paths.length) return out({ error: "Primero escanea el papel." }, 400);
     if (Number(inp.gasto_mes) >= LIMITE_MES) return out({ error: `Se llegó al límite de $${LIMITE_MES} este mes.` }, 400);
 
+    // Si el papel se subió más de una vez, usar solo la última subida (fotos tomadas hasta 15 min antes de la más nueva).
+    // El nombre de cada foto es la hora en que se subió (milisegundos).
+    const ts = (p: string) => Number((p.split("/").pop() ?? "").split(".")[0]) || 0;
+    const ult = Math.max(0, ...inp.paths.map(ts));
+    const viejas = inp.paths.filter((p: string) => ult && ts(p) && ts(p) < ult - 15 * 60 * 1000).length;
+    if (ult) inp.paths = inp.paths.filter((p: string) => !ts(p) || ts(p) >= ult - 15 * 60 * 1000);
     const imgs: any[] = [];
     for (const p of inp.paths) {
       const { data: f, error: fe } = await db.storage.from("audit-evidence").download(p);
@@ -183,7 +189,7 @@ Deno.serve(async (req) => {
       }
       return { pos: l.pos, item_id: l.item_id, name: l.name, facturado: Number(l.qty), estado, salio, nota };
     });
-    return out({ lineas, comentario: r.parsed_output.comentario, paginas: imgs.length, revisadas: ver.size, costo_usd: Number(cost.toFixed(4)), gasto_mes: Number(inp.gasto_mes) + cost });
+    return out({ lineas, comentario: r.parsed_output.comentario, paginas: imgs.length, paginas_viejas: viejas, revisadas: ver.size, costo_usd: Number(cost.toFixed(4)), gasto_mes: Number(inp.gasto_mes) + cost });
   } catch (e) {
     return out({ error: String((e as Error).message ?? e).slice(0, 200) }, 500);
   }
