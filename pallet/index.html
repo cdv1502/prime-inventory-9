@@ -39,6 +39,7 @@
   .bar { height:8px; background:#EEE9DE; border-radius:9px; overflow:hidden; margin-top:6px; }
   .bar i { display:block; height:100%; background:var(--grn); width:0; transition:width .3s; }
   .ok { color:var(--grn); font-weight:700; } .err { color:var(--red); } .warn { background:#FBF1DA; border:1px solid #DDAE52; color:#5a3b00; border-radius:12px; padding:10px 12px; font-size:15px; margin-bottom:12px; }
+    .warn.big { font-size:18px; border-width:2px; }
   .done { background:var(--accsoft); border-color:#9BCFB1; }
   code { word-break:break-all; font-size:13px; background:#F2EFE8; padding:6px; border-radius:8px; display:block; }
 </style>
@@ -53,6 +54,9 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
 const TIPOS = { inv:['Invoice', ''], so:['SO', 'so '], est:['Estimate', 'est '] };
 const ORD = 'pallet.orden';
+const NOMBRE = 'ANIBAL';           // avisos personalizados para quien graba
+const RECORDAR_MIN = 10;           // minutos sin grabar otra pallet → recordar "Terminar envío"
+const vibrar = p => { try { navigator.vibrate?.(p); } catch {} };
 
 // ---------- Cola de videos (se guarda en el teléfono: si se cierra la página, sigue después) ----------
 const db = await new Promise((ok, bad) => { const r = indexedDB.open('pallet', 1); r.onupgradeneeded = () => r.result.createObjectStore('q', { keyPath:'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error); });
@@ -93,7 +97,9 @@ function setup(err = '') {
 
 // ---------- Pantalla principal ----------
 const refresh = () => orden ? main() : pintaCola();
+let avisoFijo = null; // un aviso que se queda 1 minuto aunque la pantalla se actualice
 async function main(aviso = '') {
+  if (!aviso && avisoFijo && Date.now() < avisoFijo.hasta && orden) aviso = avisoFijo.t;
   if (!getCfg()) return setup('Hay que conectar otra vez.');
   $('#st').textContent = 'Conectado';
   if (!orden) return pedirOrden(aviso);
@@ -101,20 +107,35 @@ async function main(aviso = '') {
   const mios = cola.filter(x => x.doc === docOf(orden) && x.sub !== 'invoice');
   const enDrive = orden.enDrive || 0, grabadas = Math.max(enDrive, ...mios.map(x => x.n), 0);
   const sig = grabadas + 1;
+  const quieto = grabadas && orden.ultima && Date.now() - orden.ultima >= RECORDAR_MIN * 60000;
+  const desde = orden.ultima ? new Date(orden.ultima).toLocaleTimeString('es-US', { hour:'numeric', minute:'2-digit', hour12:true }) : '';
   $('#app').innerHTML = `${aviso ? `<div class="warn" style="background:var(--accsoft);border-color:#9BCFB1;color:var(--acc)">${esc(aviso)}</div>` : ''}
-    ${cola.some(x => !x.ok) ? '<div class="warn">⏳ <b>No cierres esta página</b> hasta que todos los videos digan ✅. Si se cierra, ábrela otra vez y sigue sola.</div>' : ''}
+    ${cola.some(x => !x.ok) ? `<div class="warn">⏳ <b>${NOMBRE}, no cierres esta página</b> hasta que todos los videos digan ✅. Si se cierra, ábrela otra vez y sigue sola.</div>` : ''}
+    ${quieto ? `<div class="warn big" id="recuerda">🔔 <b>${NOMBRE}, ¿ya terminaste ${esc(titulo(orden))}?</b><br>La última pallet fue a las ${esc(desde)}. Si ya no quedan pallets, toca <b>✅ Terminar envío</b> abajo.</div>` : ''}
     <div class="card">
       <div class="m">Envío abierto</div><div class="t" style="font-size:26px">${esc(titulo(orden))} <button class="link" id="cambiar" style="font-size:15px;font-weight:400">cambiar</button></div>
       <div class="m">${grabadas ? `Pallets grabadas: <b>${grabadas}</b>` : 'Todavía no hay pallets grabadas.'}</div>
       <label class="go rec">🎥 Grabar pallet ${sig}<input id="rec" type="file" accept="video/*" capture="environment"></label>
       <label class="ghost">📁 Usar un video ya grabado<input id="fil" type="file" accept="video/*"></label>
+      <div id="cambia"></div>
       ${grabadas ? `<button class="go" id="fin" style="background:var(--grn);margin-top:14px">✅ Terminar envío (${grabadas} pallet${grabadas > 1 ? 's' : ''})</button>
-      <div class="m" style="text-align:center">Tócalo cuando ya no quedan pallets de esta orden.</div>` : ''}
+      <div class="m" style="text-align:center">${NOMBRE}: tócalo cuando ya no quedan pallets de esta orden.</div>` : ''}
     </div>
     <div class="card" id="lista"${cola.length ? '' : ' hidden'}><div class="t">Subiendo a Drive</div><div id="qs"></div></div>
     <p class="m" style="text-align:center">Los videos van a Drive → pallets → mes → número → videos.</p>`;
-  $('#cambiar').onclick = () => { orden = null; saveOrden(); main(); };
-  if ($('#fin')) $('#fin').onclick = () => { const t = titulo(orden); orden = null; saveOrden(); main(`✅ Envío ${t} terminado con ${grabadas} pallet${grabadas > 1 ? 's' : ''}.`); };
+  $('#cambiar').onclick = () => {
+    if (!grabadas) { orden = null; saveOrden(); return main(); }
+    // No dejar un envío abierto sin querer
+    vibrar([200, 100, 200]);
+    $('#cambia').innerHTML = `<div class="warn big">⚠️ <b>${NOMBRE}, el envío ${esc(titulo(orden))} sigue abierto</b> (${grabadas} pallet${grabadas > 1 ? 's' : ''}).<br>¿Ya no quedan pallets de esta orden?
+      <button class="go" id="finya" style="background:var(--grn);margin-top:10px">✅ Sí, terminar y empezar otra</button>
+      <button class="ghost" id="nofin">↩️ No, sigo grabando esta</button></div>`;
+    $('#cambia').scrollIntoView({ behavior:'smooth', block:'center' });
+    $('#finya').onclick = () => $('#fin').click();
+    $('#nofin').onclick = () => { $('#cambia').innerHTML = ''; };
+  };
+  if (quieto) vibrar([300, 150, 300]);
+  if ($('#fin')) $('#fin').onclick = () => { const t = titulo(orden); orden = null; avisoFijo = null; saveOrden(); main(`✅ Gracias ${NOMBRE}. Envío ${t} terminado con ${grabadas} pallet${grabadas > 1 ? 's' : ''}.`); };
   const pick = ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) agregar(f, sig); };
   $('#rec').onchange = pick;
   $('#fil').onchange = pick;
@@ -233,7 +254,10 @@ async function agregar(file, n) {
   const it = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, doc, alt: orden.alt || [], titulo: titulo(orden), sub: 'videos', n,
     name: `Pallet ${n} · ${doc} · ${hora}.${ext}`, mime: file.type || 'video/mp4', size: file.size, blob: file, st: null, ok: false, err: '' };
   try { await qPut(it); } catch { it.blob = file; } // si el teléfono no tiene espacio, se sube igual desde memoria
-  cola.push(it); main(); subir();
+  orden.ultima = Date.now(); saveOrden();
+  cola.push(it); vibrar(150);
+  avisoFijo = { t:`👍 ${NOMBRE}, pallet ${n} guardada. ¿Hay otra pallet? Grábala. Si no queda ninguna, toca ✅ Terminar envío.`, hasta: Date.now() + 60000 };
+  main(); subir();
 }
 
 async function subir() {
@@ -259,6 +283,10 @@ async function subir() {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (subiendo && !wake) navigator.wakeLock?.request('screen').then(w => wake = w).catch(() => {}); else if (!subiendo) subir(); } });
 window.addEventListener('online', () => { cola.forEach(x => { if (x.err && /internet|Google/i.test(x.err)) x.err = ''; }); subir(); });
+
+// Recordatorio: si pasan ${RECORDAR_MIN} minutos sin otra pallet, la pantalla se lo recuerda (y vibra).
+setInterval(() => { if (orden?.ultima && document.visibilityState === 'visible' && !$('#recuerda') && !$('#cambia')?.innerHTML
+  && Date.now() - orden.ultima >= RECORDAR_MIN * 60000 && !document.activeElement?.matches('input')) main(); }, 30000);
 
 // ---------- Arranque ----------
 cola = (await qAll().catch(() => [])).sort((a, b) => a.id.localeCompare(b.id));
