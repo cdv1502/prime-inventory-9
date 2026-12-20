@@ -44,7 +44,7 @@ const jpg = __dirname + '/test.jpg';
     const t = (await c.textContent('main')).match(/Total: ([^ ]+)/)?.[1];
     ok('un registro rechazado no debe cambiar el total (sigue 5)', t === '5', 'total local = ' + t); }
   // --- new item with photo
-  await c.click('[data-act=back]'); await c.fill('#q', 'tanya lab mini'); await c.waitForTimeout(200);
+  await c.click('[data-act=back] >> visible=true'); await c.fill('#q', 'tanya lab mini'); await c.waitForTimeout(200);
   ok('sin resultados sugiere ➕ Nuevo', /Nuevo/.test(await c.textContent('.list')));
   await c.click('[data-act=newitem]');
   ok('nombre se llena con la búsqueda', (await c.inputValue('#nname')) === 'TANYA LAB MINI');
@@ -55,7 +55,7 @@ const jpg = __dirname + '/test.jpg';
   await c.fill('#qty', '4'); await c.click('[data-act=add]'); await c.click('[data-act=ok]'); await c.waitForTimeout(800);
   await c.setInputFiles('#iphoto', jpg); await c.waitForTimeout(1200);
   ok('Cambiar foto (simulado)', /Foto guardada/.test(await c.textContent('main')));
-  await c.click('[data-act=back]'); await c.click('[data-act=newitem]'); await c.fill('#nname', 'TANYA LAB MINI'); await c.click('[data-act=oknew]'); await c.waitForTimeout(800);
+  await c.click('[data-act=back] >> visible=true'); await c.click('[data-act=newitem]'); await c.fill('#nname', 'TANYA LAB MINI'); await c.click('[data-act=oknew]'); await c.waitForTimeout(800);
   ok('nombre repetido avisa "Ya existe"', /Ya existe/.test(await c.textContent('main')));
   await c.click('[data-act=cancelnew]');
   // counter tab Mi jornada

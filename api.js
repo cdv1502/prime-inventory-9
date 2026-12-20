@@ -96,6 +96,13 @@ export async function uploadPhoto(blob) {
   if (!r.ok) { const j = await r.json().catch(() => null); throw new Error(j?.message || `Foto: error ${r.status}`); }
   return path;
 }
+// Sube una foto a una ruta dada del bucket pi9-fotos (fotos de producto cambiadas por el titular).
+export async function uploadPhotoAt(path, blob) {
+  const r = await fetch(`${CONFIG.url}/storage/v1/object/pi9-fotos/${path}`, {
+    method: 'POST', headers: { ...headers(await fresh()), 'Content-Type': 'image/jpeg' }, body: blob });
+  if (!r.ok) { const j = await r.json().catch(() => null); throw new Error(j?.message || `Foto: error ${r.status}`); }
+  return path;
+}
 // Enlaces temporales para ver las fotos (por defecto 7 días).
 export async function photoUrls(paths, expiresIn = 7 * 86400) {
   if (!paths.length) return {};

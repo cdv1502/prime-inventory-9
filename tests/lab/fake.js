@@ -13,7 +13,7 @@ function pi9(S, user, op, p) {
   const by = id => Object.values(USERS).find(x => x.id === id).name;
   S.calls.push(op);
   if (op === 'me') return { user: u, name: user.name, role: user.role, campaign: camp, server_at: new Date().toISOString() };
-  if (op === 'tasks') return { campaign: camp.id, items: S.cut.filter(x => user.role === 'owner' ? ['eligible','review','pending_arrival'].includes(x.kind) : x.kind === 'eligible').map(x => ({ ref: x.item_ref, sku: x.sku, name: x.name, unit: x.count_unit, kind: x.kind, ...(user.role === 'owner' ? { stock: x.zoho_stock, zunit: x.zoho_unit } : { lim: x.zoho_stock >= 0 ? Math.ceil((x.zoho_stock * 2 + 5) / 10) * 10 : null }), new: x.zoho_status === 'new_in_count', note: x.note ?? null, photo: x.photo ?? null })) };
+  if (op === 'tasks') return { campaign: camp.id, items: S.cut.filter(x => user.role === 'owner' ? ['eligible','review','pending_arrival'].includes(x.kind) : x.kind === 'eligible').map(x => ({ ref: x.item_ref, sku: x.sku, name: x.name, unit: x.count_unit, kind: x.kind, ...(user.role === 'owner' ? { stock: x.zoho_stock, zunit: x.zoho_unit } : { lim: x.zoho_stock >= 0 ? Math.ceil((x.zoho_stock * 2 + 5) / 10) * 10 : null }), new: x.zoho_status === 'new_in_count', note: x.note ?? null, photo: x.photo ?? null, zoho: x.zoho_id ?? null, pic: (S.pics || {})[x.zoho_id] ?? null, ...(user.role === 'owner' ? { cand: (S.cands || {})[x.zoho_id] ?? null } : {}) })) };
   if (op === 'push') { const ok = [], bad = [];
     for (const e of p.entries) {
       const prev = S.entries.find(x => x.id === e.id);
@@ -36,6 +36,9 @@ function pi9(S, user, op, p) {
     const ref = 'NEW-' + crypto.randomBytes(5).toString('hex');
     S.cut.push({ item_ref: ref, name: p.name.trim().toUpperCase(), kind: 'eligible', count_unit: p.unit, zoho_status: 'new_in_count', added_by: u, note: p.note || null, photo: /^new\/[0-9a-f-]{36}\.jpg$/.test(p.photo || '') ? p.photo : null });
     return { ref }; }
+  if (op === 'set_pic' || op === 'pic_decide') { if (user.role !== 'owner') throw 'SOLO_TITULAR';
+    if (op === 'set_pic') { if (!/^pic\/[0-9A-Za-z]+-[0-9a-f]{8}$/.test(p.pic || '') || !S.cut.some(x => x.zoho_id === p.zoho)) throw 'FOTO'; (S.pics = S.pics || {})[p.zoho] = p.pic; return { ok: true }; }
+    if (!(S.cands || {})[p.zoho]) throw 'PRODUCTO'; (S.decided = S.decided || []).push([p.zoho, p.ok]); delete S.cands[p.zoho]; return { ok: true }; }
   if (op === 'set_photo') { const c = S.cut.find(x => x.item_ref === p.ref && x.zoho_status === 'new_in_count'); if (!c) throw 'PRODUCTO'; c.photo = p.photo; return { ok: true }; }
   if (user.role !== 'owner') throw 'SOLO_TITULAR';
   if (op === 'members') return Object.values(USERS).map(m => ({ user: m.id, name: m.name, role: m.role, active: true }));
@@ -59,6 +62,9 @@ async function install(page, S, emailRef) {
     try {
       if (path === '/auth/v1/token') { const b = req.postDataJSON(); const em = b.email || emailRef.email; const x = USERS[em]; if (!x || (b.password && b.password !== 'pw')) return json({ error_description: 'Invalid login credentials' }, 400);
         return json({ access_token: 'tok-' + x.id, refresh_token: 'r', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { email: em } }); }
+      // Enlaces firmados de fotos: no piden sesión (igual que Supabase)
+      if (req.method() === 'GET' && path.startsWith('/storage/v1/object/sign/pi9-fotos/')) { const f = (S.picFiles || {})[path.slice('/storage/v1/object/sign/pi9-fotos/'.length)] || __dirname + '/test.jpg';
+        return route.fulfill({ status: 200, contentType: 'image/jpeg', body: require('fs').readFileSync(f), headers: { 'access-control-allow-origin': '*' } }); }
       if (!user) return json({ message: 'JWT invalid' }, 401);
       if (path === '/rest/v1/rpc/pi9') { const b = req.postDataJSON(); return json(pi9(S, user, b.op, b.p || {})); }
       if (path === '/rest/v1/rpc/audit_conteo') { if (user.role !== 'owner') return json({ message: 'SIN_PERMISO' }, 400);
