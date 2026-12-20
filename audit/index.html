@@ -821,6 +821,7 @@ async function start() {
     shell();
   } catch (e) { if (/SIN_SESION|JWT|refresh/i.test(e.message)) { localStorage.removeItem(SESSION); login(); } else { $('#app').innerHTML = `<main><p class="err">${/due|owner|ACCESO|permission|denied/i.test(e.message) ? 'Esta cuenta no tiene acceso a Prime Audit.' : esc(e.message)}</p><button class="go" id="salir">Cerrar sesión</button></main>`; $('#salir').onclick = salir; } }
 }
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
 start();
 </script>
 </body>
