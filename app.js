@@ -1,6 +1,6 @@
 // Prime Inventory 9 · página única. Pantallas en español; informes para la empresa en inglés.
 import { CONFIG } from './config.js';
-import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves, uploadPhoto, photoUrls, explainDiffs } from './api.js';
+import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves, uploadPhoto, uploadPhotoAt, photoUrls, explainDiffs } from './api.js';
 import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
 import { linesFor, totalFor, category, CATEGORIES, NEWCAT, totalsByUnit, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual, readiness } from './logic.js';
 import { buildXlsx, STYLE } from './xlsx.js';
@@ -22,6 +22,8 @@ async function load() {
   S.me = await kvGet('me');
   S.campaign = await kvGet('campaign');
   S.items = (await kvGet('items')) || [];
+  S.pic = (await kvGet('pics')) || {};
+  for (const [k, v] of Object.entries(S.pic)) if (!Array.isArray(v) || v[1] < Date.now() || String(v[0]).startsWith('blob:')) delete S.pic[k];
   S.entries = await allEntries();
   S.lastSync = await kvGet('lastSync');
 }
@@ -130,6 +132,7 @@ function visibleList() {
   if (S.filter === 'pend') list = list.filter(i => tot.get(i.ref) === null);
   if (S.filter === 'hecho') list = list.filter(i => tot.get(i.ref) !== null);
   if (S.me.role === 'owner' && S.filter === 'mio') list = list.filter(i => i.to === S.me.user);
+  if (S.me.role === 'owner' && S.filter === 'fotos') list = list.filter(i => i.cand);
   if (S.me.role === 'owner' && S.filter === 'dif') list = list.filter(i => isDiff(i, tot.get(i.ref)))
     .sort((a, b) => Math.abs(tot.get(b.ref) - b.stock) - Math.abs(tot.get(a.ref) - a.stock));
   return { list, tot };
@@ -152,15 +155,16 @@ function listPane() {
   const pct = all.length ? Math.round(done * 100 / all.length) : 0;
   const { list, tot } = visibleList();
   const shown = list;
+  wantPics(shown.map(i => picOf(i, 't')));
   const who = new Map(shown.map(i => [i.ref, new Set(linesFor(ents, i.ref).filter(l => !l.voided && l.by).map(l => l.by))]));
   return `<div class="prog"><div class="bar"><i style="width:${pct}%"></i></div><span><b>${done}</b> de ${all.length} contados</span></div>
     <div class="search"><input id="q" type="search" placeholder="🔍 Buscar: nombre, sabor o SKU" value="${h(S.q)}" autocomplete="off">${S.q ? '<button class="clear" data-act="clearq" aria-label="Borrar búsqueda">✕</button>' : ''}<button class="b alt newbtn" data-act="newitem" title="Producto nuevo (no está en Zoho)">➕ Nuevo</button></div>
     ${newItemBox()}
-    <div class="chips">${[['pend', 'Sin contar'], ['hecho', 'Contados'], ['todo', 'Todos'], ...(S.me.role === 'owner' ? [['dif', 'Diferencias']] : [])]
+    <div class="chips">${[['pend', 'Sin contar'], ['hecho', 'Contados'], ['todo', 'Todos'], ...(S.me.role === 'owner' ? [['dif', 'Diferencias']] : []), ...(S.me.role === 'owner' && all.some(i => i.cand) ? [['fotos', `🌐 Fotos por aprobar (${all.filter(i => i.cand).length})`]] : [])]
       .map(([k, l]) => `<button data-filter="${k}" class="${S.filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="muted">${list.length} productos</div>
     <div class="list">${shown.length ? shown.map(i => { const t = tot.get(i.ref); return `<div class="item ${t === null ? '' : 'done'} ${S.open === i.ref ? 'sel' : ''}" data-open="${h(i.ref)}">
-      <div class="n"><div>${i.new ? '<span class="newtag">NUEVO</span> ' : ''}${h(i.name)}</div><div class="muted">${h(i.sku || (i.new ? 'no está en Zoho' : ''))}${S.me.role === 'owner' && isDiff(i, t) ? ` · Zoho ${i.stock} · <b class="${t < i.stock ? 'neg' : 'pos'}">${t - i.stock > 0 ? '+' : ''}${t - i.stock}</b>` : ''}${t !== null && who.get(i.ref) ? ` · por ${h([...who.get(i.ref)].join(' y '))}` : ''}${recounted(ents, i.ref) ? ' · <b>↻ recontado</b>' : ''}</div></div>
+      ${thumb(i)}<div class="n"><div>${i.new ? '<span class="newtag">NUEVO</span> ' : ''}${h(i.name)}</div><div class="muted">${h(i.sku || (i.new ? 'no está en Zoho' : ''))}${S.me.role === 'owner' && isDiff(i, t) ? ` · Zoho ${i.stock} · <b class="${t < i.stock ? 'neg' : 'pos'}">${t - i.stock > 0 ? '+' : ''}${t - i.stock}</b>` : ''}${t !== null && who.get(i.ref) ? ` · por ${h([...who.get(i.ref)].join(' y '))}` : ''}${recounted(ents, i.ref) ? ' · <b>↻ recontado</b>' : ''}</div></div>
       <div class="qty ${t === null ? 'none' : ''}">${t === null ? 'sin contar' : `✓ ${t}`}<small>${h(i.unit)}</small></div></div>`; }).join('')
       : `<div class="card muted">${S.filter === 'pend' && !S.q ? '🎉 No quedan productos sin contar.' : `No hay productos con esa búsqueda en esta lista.${S.q && !S.newItem ? ' Si no existe, toca <b>➕ Nuevo</b> arriba.' : ''}`}</div>`}
 
@@ -179,6 +183,55 @@ async function loadPhotos(paths) {
   const need = [...new Set(paths.filter(p => p && !S.photoUrl[p]))];
   if (!need.length || !navigator.onLine) return;
   try { Object.assign(S.photoUrl, await photoUrls(need)); render(); } catch {}
+}
+// ---------- Fotos de producto (copiadas de Zoho, de internet aprobadas o tomadas por el titular) ----------
+// i.pic = ruta base en pi9-fotos; '-t.jpg' es la chica (lista) y '-m.jpg' la grande. Los enlaces firmados duran 7 días
+// y se guardan en el equipo para no pedirlos cada vez (así el teléfono también usa su caché de imágenes).
+S.pic = {}; S.picWant = new Set(); let picTimer = null;
+const picOf = (i, size) => i.pic ? `${i.pic}-${size}.jpg` : (size === 'm' && i.photo ? i.photo : null);
+const picUrl = path => { const e = path && S.pic[path]; return e && e[1] > Date.now() ? e[0] : null; };
+function wantPics(paths) {
+  for (const p of paths) if (p && !picUrl(p)) S.picWant.add(p);
+  if (S.picWant.size && !picTimer) picTimer = setTimeout(fetchPics, 30);
+}
+async function fetchPics() {
+  const need = [...S.picWant]; S.picWant.clear();
+  if (!need.length || !navigator.onLine || !session()) { picTimer = null; return; }
+  let got = false;
+  try {
+    for (let k = 0; k < need.length; k += 300) {
+      const m = await photoUrls(need.slice(k, k + 300));
+      for (const [p, u] of Object.entries(m)) { S.pic[p] = [u, Date.now() + 6 * 86400000]; got = true; }
+    }
+    if (got) await kvSet('pics', S.pic);
+  } catch {}
+  picTimer = null; if (got) render();
+}
+const thumb = i => { const u = picUrl(picOf(i, 't')); return `<div class="lt">${u ? `<img src="${h(u)}" alt="" loading="lazy" decoding="async">` : '<span>📦</span>'}</div>`; };
+// Achica una foto a un tamaño máximo (para la foto del producto: 640 px grande y 160 px para la lista).
+async function shrinkTo(file, max, q = 0.78) {
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(res, 'image/jpeg', q));
+}
+// Modo "escribiendo": en el teléfono, con el teclado abierto, solo se ve el producto (foto chica + nombre),
+// la pregunta y el número, para que el teclado no tape nada. Se quita al cerrar el teclado.
+const touch = () => matchMedia('(pointer: coarse)').matches && !wide();
+function setTyping(on) {
+  if (on === document.body.classList.contains('typing')) return;
+  document.body.classList.toggle('typing', on);
+  if (on) requestAnimationFrame(() => scrollTo(0, 0));
+}
+function qtyPreview() {
+  const el = $('#qtyprev'), inp = $('#qty'); if (!el || !inp) return;
+  const n = parseInt(inp.value, 10), cur = Number(el.dataset.t || 0), u = el.dataset.u || '';
+  const b = $('[data-act=add]');
+  if (Number.isFinite(n) && n > 0) {
+    el.innerHTML = `Vas a agregar <b>${n} ${h(u)}</b> → total <b class="pos">${cur + n} ${h(u)}</b>`; el.hidden = false;
+    if (b) b.textContent = `Agregar ${n}`;
+  } else { el.hidden = true; if (b) b.textContent = 'Agregar'; }
 }
 const photoBtn = (id, label) => `<label class="b alt photobtn">📷 ${label}<input type="file" accept="image/*" capture="environment" id="${id}" hidden></label>`;
 const UNITS = ['MC', 'CASE', 'DISPLAY', 'SACK', 'OTHER'];
@@ -201,7 +254,7 @@ function viewCount() {
 
 function viewItem() {
   const i = S.items.find(x => x.ref === S.open);
-  if (i.photo && !S.photoUrl[i.photo]) setTimeout(() => loadPhotos([i.photo]));
+  wantPics([picOf(i, 'm'), picOf(i, 't')]);
   const lines = linesFor(campaignEntries(), i.ref);
   const t = totalFor(campaignEntries(), i.ref);
   const cf = S.confirm;
@@ -213,11 +266,20 @@ function viewItem() {
   const others = [...byOther.keys()];
   const otherTxt = [...byOther].map(([b, q]) => `<b>${h(b)}</b> (${q} ${h(i.unit)})`).join(' y ');
   const warn = cf?.op === 'count' ? unusual({ qty: cf.qty, total: t, stock: S.me.role === 'owner' ? i.stock : null, lim: i.lim }) : [];
-  return `${wide() ? '' : '<button class="b alt" data-act="back">← Volver a la lista</button>'}
-  <div class="card"><div class="iname">${i.new ? '<span class="newtag">NUEVO</span> ' : ''}${h(i.name)}</div><div class="muted">${i.new ? `No está en Zoho${i.note ? ` · ${h(i.note)}` : ''}` : `SKU ${h(i.sku || '—')}`}</div>
-    ${i.new ? `<div class="photorow">${i.photo ? (S.photoUrl[i.photo] ? `<a href="${S.photoUrl[i.photo]}" target="_blank" rel="noopener"><img class="thumb" src="${S.photoUrl[i.photo]}" alt="Foto"></a>` : '<span class="muted">Cargando foto…</span>') : '<span class="muted">Sin foto</span>'}${photoBtn('iphoto', i.photo ? 'Cambiar foto' : 'Agregar foto')}</div>` : ''}
+  return `${wide() ? '' : '<button class="b alt backbtn" data-act="back">← Volver a la lista</button>'}
+  <div class="mini">${(() => { const u = picUrl(picOf(i, 'm')) || picUrl(picOf(i, 't')); return u ? `<a href="${h(u)}" target="_blank" rel="noopener"><img src="${h(u)}" alt=""></a>` : '<span class="ph">📦</span>'; })()}<div><div class="iname">${h(i.name)}</div><div class="muted">${h(i.unit)} · total ahora: <b>${t === null ? 'sin contar' : `${t} ${h(i.unit)}`}</b></div></div>${wide() ? '' : '<button class="b alt back" data-act="back" aria-label="Volver a la lista">←</button>'}</div>
+  <div class="card icard"><div class="iname">${i.new ? '<span class="newtag">NUEVO</span> ' : ''}${h(i.name)}</div><div class="muted">${i.new ? `No está en Zoho${i.note ? ` · ${h(i.note)}` : ''}` : `SKU ${h(i.sku || '—')}`}</div>
+    ${(() => { const big = picOf(i, 'm'); const u = picUrl(big);
+      if (!big) return i.new ? '' : `<div class="nopic">Sin foto${S.me.role === 'owner' && i.zoho ? '' : ' · el titular puede agregarla'}</div>`;
+      return u ? `<a href="${h(u)}" target="_blank" rel="noopener"><img class="bigph" src="${h(u)}" alt="Foto de ${h(i.name)}"></a><div class="hint">Toca la foto para verla completa${i.pic && i.pic.startsWith('zoho/') ? ' · foto de Zoho' : i.pic && i.pic.startsWith('web/') ? ' · foto de internet (aprobada)' : ''}</div>` : '<div class="bigph wait">Cargando foto…</div>'; })()}
+    ${i.new ? `<div class="photorow">${photoBtn('iphoto', i.photo ? 'Cambiar foto' : 'Agregar foto')}</div>` : ''}
+    ${!i.new && i.zoho && S.me.role === 'owner' ? `<div class="photorow">${photoBtn('zphoto', i.pic ? '¿Foto equivocada? Cambiarla' : 'Tomar foto')}</div>` : ''}
     <div class="unit">${h(i.unit)}</div><div>Total: <b>${t === null ? 'sin contar' : `${t} ${h(i.unit)}`}</b></div>
     ${S.me.role === 'owner' && i.stock !== undefined ? `<div class="muted">Zoho al corte: ${i.stock ?? '—'} ${h(i.zunit || '')}</div>` : ''}</div>
+  ${S.me.role === 'owner' && i.cand ? `<div class="card cand"><b>🌐 Encontré esta foto en internet. ¿Es este producto?</b>
+    <img class="bigph" src="${h(i.cand.url)}" alt="Foto sugerida" referrerpolicy="no-referrer">
+    ${i.cand.page ? `<div class="hint"><a href="${h(i.cand.page)}" target="_blank" rel="noopener">Ver la página de donde sale</a></div>` : ''}
+    <div class="grid2" style="margin-top:8px"><button class="b go" data-act="picyes">✓ Sí, usar esta</button><button class="b alt" data-act="picno">✗ No corresponde</button></div></div>` : ''}
   ${notes()}
   ${S.saved === i.ref ? `<div class="okmsg big">✓ Guardado. ${nx ? `<button class="b go" data-open="${h(nx.ref)}">${S.filter === 'dif' ? 'Siguiente diferencia →' : 'Siguiente sin contar →'}</button><div class="muted">${h(nx.name)}</div>` : 'No quedan más sin contar en esta lista.'}</div>` : ''}
   ${others.length ? `<div class="warnbox">⚠ Ya lo contó ${otherTxt}. Lo que agregues aquí se <b>suma</b>. Agrega solo si lo encontraste en <b>otro lugar</b>. ${S.me.role === 'owner' ? 'Si quieres corregir el total, usa <b>Reconteo</b>.' : 'Si el total está mal, avisa al titular.'}</div>` : ''}
@@ -226,13 +288,14 @@ function viewItem() {
       <div class="muted">Se anularán ${live.length} registro(s) anteriores con el motivo "Reconteo" y quedará solo esta cantidad. Queda todo en el historial.</div>
       <div class="grid2" style="margin-top:8px"><button class="b go" data-act="okrecount">Guardar reconteo</button><button class="b alt" data-act="cancel">Cancelar</button></div>`
     : `<button class="b alt" style="margin-top:6px" data-act="recount">↻ Reconteo (reemplaza ${t} ${h(i.unit)})</button>`}</div>` : ''}
-  <div class="card"><label for="qty"><b>¿Cuántos encontraste?</b> <span class="muted">en ${h(i.unit)}${t !== null ? ' · se suma al total' : ''}</span></label>
+  <div class="card qcard"><label for="qty"><b>¿Cuántos encontraste?</b> <span class="muted">en ${h(i.unit)}${t !== null ? ' · se suma al total' : ''}</span></label>
     <div class="stepper"><button class="b alt" data-act="minus" aria-label="Menos">−</button><input id="qty" type="number" inputmode="numeric" min="1" step="1" placeholder="0" enterkeyhint="done"><button class="b alt" data-act="plus" aria-label="Más">+</button></div>
+    <div class="preview" id="qtyprev" data-t="${t ?? 0}" data-u="${h(i.unit)}" hidden></div>
     <div class="grid2" style="margin-top:8px"><button class="b go" data-act="add">Agregar</button><button class="b alt" data-act="zero">No hay ninguno (0)</button></div>
     ${cf && (cf.op === 'count' || cf.op === 'zero') ? `<div class="confirm">${cf.op === 'zero' ? `¿Confirmas que buscaste y <b>no hay ninguno</b> de este producto?` : `¿Agregar <b>${cf.qty} ${h(i.unit)}</b>? El total pasará a <b>${(t ?? 0) + cf.qty} ${h(i.unit)}</b>.`}${cf.op === 'count' && others.length ? `<div class="warnbox">⚠ Ya lo contó ${otherTxt}. ¿Estos ${cf.qty} están en <b>otro lugar</b>? Si es el mismo lugar que ya contaron, toca <b>Cancelar</b>.</div>` : ''}${warn.map(w => `<div class="warnbox">⚠ ${h(w)}</div>`).join('')}<div class="muted">Enter = Confirmar · Esc = Cancelar</div>
       <div class="grid2" style="margin-top:8px"><button class="b go" data-act="ok">Confirmar</button><button class="b alt" data-act="cancel">Cancelar</button></div></div>` : ''}
   </div>
-  <div class="card"><b>Registros</b>${lines.length ? '' : '<div class="muted">Todavía no hay registros.</div>'}
+  <div class="card regs"><b>Registros</b>${lines.length ? '' : '<div class="muted">Todavía no hay registros.</div>'}
     ${lines.map((l, n) => `<div class="line ${l.voided ? 'void' : ''}"><div style="flex:1">
       <b>${l.op === 'zero' ? '0 (cero verificado)' : `${l.qty} ${h(i.unit)}`}</b>${l.corrected ? ` <span class="muted">(antes ${l.original})</span>` : ''}
       <div class="muted">${h(l.by || '')} · ${h(l.device || '')} · ${fmtTime(l.at)} · <span class="st-${stateOf(l)}">${{ local: 'en este equipo', ok: 'confirmado', rejected: 'rechazado' }[stateOf(l)]}</span>${l.reason ? ` · ${h(l.reason)}` : ''}</div></div>
@@ -403,6 +466,8 @@ function render() {
   for (const [id, v] of Object.entries(keep)) { const el = document.getElementById(id); if (el && id !== 'q' && el.value !== v && v !== '') el.value = v; }
   if (S.focusQty && $('#qty')) { S.focusQty = false; $('#qty').focus(); }
   else if (focus && $('#' + focus)) { const el = $('#' + focus); el.focus(); try { el.setSelectionRange(pos, pos); } catch {} }
+  if (!$('#qty')) setTyping(false);
+  qtyPreview();
 }
 
 // ---------- Acciones ----------
@@ -465,8 +530,32 @@ function printReport(rep) {
 
 document.addEventListener('input', ev => {
   if (ev.target.id === 'q') { S.q = ev.target.value; render(); }
+  if (ev.target.id === 'qty') qtyPreview();
+});
+document.addEventListener('focusin', ev => { if (ev.target.id === 'qty' && touch()) setTyping(true); });
+// Respaldo por si el teléfono no avisa que cerró el teclado: si se sale de la cantidad y la pantalla está entera, volver a la vista normal.
+document.addEventListener('focusout', ev => { if (ev.target.id === 'qty') setTimeout(() => {
+  if (document.activeElement?.id !== 'qty' && (!window.visualViewport || window.visualViewport.height > innerHeight * 0.85)) setTyping(false); }, 400); });
+// El teclado se cerró (la pantalla visible vuelve a su alto): mostrar de nuevo la foto grande y lo demás.
+window.visualViewport?.addEventListener('resize', () => {
+  if (window.visualViewport.height > innerHeight * 0.85 && document.body.classList.contains('typing')) setTyping(false);
 });
 document.addEventListener('change', async ev => {
+  if (ev.target.id === 'zphoto' && ev.target.files?.[0]) {
+    const it = S.items.find(x => x.ref === S.open); if (!it?.zoho) return;
+    if (!navigator.onLine) { S.err = 'Para cambiar la foto necesitas internet.'; render(); return; }
+    try { S.err = null; S.msg = 'Subiendo foto…'; render();
+      const f = ev.target.files[0], m = await shrinkTo(f, 640), tb = await shrinkTo(f, 160);
+      const base = `pic/${it.zoho}-${crypto.randomUUID().slice(0, 8)}`;
+      await uploadPhotoAt(`${base}-m.jpg`, m); await uploadPhotoAt(`${base}-t.jpg`, tb);
+      await rpc('set_pic', { zoho: it.zoho, pic: base });
+      const exp = Date.now() + 6 * 86400000;
+      S.pic[`${base}-m.jpg`] = [URL.createObjectURL(m), exp]; S.pic[`${base}-t.jpg`] = [URL.createObjectURL(tb), exp];
+      const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items);
+      S.msg = 'Foto cambiada. Todos la verán así.';
+    } catch (e) { S.msg = null; S.err = `No se pudo subir la foto: ${e.message}`; }
+    render(); return;
+  }
   if ((ev.target.id === 'nphoto' || ev.target.id === 'iphoto') && ev.target.files?.[0]) {
     let blob; try { blob = await shrink(ev.target.files[0]); } catch { S.err = 'No se pudo leer la foto. Intenta otra vez.'; render(); return; }
     if (ev.target.id === 'nphoto') {
@@ -478,7 +567,7 @@ document.addEventListener('change', async ev => {
     try { S.err = null; S.msg = 'Subiendo foto…'; render();
       const path = await uploadPhoto(blob); await rpc('set_photo', { ref: S.open, photo: path });
       const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items);
-      S.photoUrl[path] = URL.createObjectURL(blob); S.msg = 'Foto guardada.';
+      S.pic[path] = [URL.createObjectURL(blob), Date.now() + 6 * 86400000]; S.msg = 'Foto guardada.';
     } catch (e) { S.msg = null; S.err = `No se pudo subir la foto: ${e.message}`; }
     render(); return;
   }
@@ -556,7 +645,13 @@ document.addEventListener('click', async ev => {
           : `No se pudo crear: ${e.message}`;
       }
       render(); return; }
-    case 'plus': case 'minus': { const el = $('#qty'); const v = Math.max(0, (Number(el.value) || 0) + (d.act === 'plus' ? 1 : -1)); el.value = v || ''; return; }
+    case 'plus': case 'minus': { const el = $('#qty'); const v = Math.max(0, (Number(el.value) || 0) + (d.act === 'plus' ? 1 : -1)); el.value = v || ''; qtyPreview(); return; }
+    case 'picyes': case 'picno': {
+      if (!item?.zoho) return;
+      await ownerCall(() => rpc('pic_decide', { zoho: item.zoho, ok: d.act === 'picyes' }),
+        () => d.act === 'picyes' ? 'Foto aprobada. En unos minutos aparece en este producto para todos.' : 'Listo, esa foto no se usa.');
+      try { const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items); } catch {}
+      render(); return; }
     case 'cancel': S.confirm = null; render(); return;
     case 'add': { S.saved = null; const q = Number($('#qty').value); if (!Number.isInteger(q) || q <= 0) { S.err = 'Escribe una cantidad entera mayor que 0'; render(); return; }
       S.confirm = { op: 'count', qty: q }; S.err = null; render(); return; }

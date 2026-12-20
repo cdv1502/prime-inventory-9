@@ -84,3 +84,24 @@ table{background:var(--card)}th,td{border-bottom-color:var(--line)}th{background
 .search input::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
 .photorow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px}.thumb{width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid #cbd2d9;display:block}.photobtn{background:var(--accsoft,#e8eef7);color:var(--accink,#142438);font-weight:600;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;width:auto;padding:0 14px;min-height:48px;cursor:pointer}
 .explaincard{margin-top:10px}tr.explain td{background:#fffbea;font-size:13px;line-height:1.35;border-top:0}.conf{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;margin-right:4px;color:#fff}.conf-alta{background:#15803d}.conf-media{background:#b45309}.conf-baja{background:#6b7280}
+/* Fotos de producto (lab.27) */
+.lt{width:56px;height:56px;flex:none;border-radius:10px;border:1px solid var(--line,#dde3ea);background:#fff;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.lt img{width:100%;height:100%;object-fit:contain;display:block}.lt span{font-size:22px;opacity:.35}
+.item{gap:10px}
+.bigph{width:100%;height:260px;object-fit:contain;background:#fff;border-radius:14px;border:1px solid var(--line,#dde3ea);display:block;margin:8px 0}
+.bigph.wait{display:flex;align-items:center;justify-content:center;color:var(--mut,#6b7785);font-size:14px}
+.hint{font-size:12px;color:var(--mut,#6b7785);text-align:center;margin-bottom:4px}
+.nopic{margin:8px 0;padding:10px;border:1px dashed var(--line,#cbd2d9);border-radius:12px;color:var(--mut,#6b7785);font-size:14px;text-align:center}
+.cand{border:2px solid var(--warnline,#DDAE52)}
+.preview{background:#E6F4EC;border:1px solid #9fd3b5;border-radius:12px;padding:8px 10px;margin-top:8px;font-size:16px}
+.preview[hidden]{display:none}
+/* Modo escribiendo (teléfono con teclado abierto): producto chico arriba + pregunta + número, nada más */
+.mini{display:none;gap:10px;align-items:center;background:var(--card,#fff);border:1px solid var(--line,#dde3ea);border-radius:14px;padding:8px;margin:8px 0}
+.mini img,.mini .ph{width:84px;height:84px;object-fit:contain;background:#fff;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;font-size:26px}
+.mini .iname{font-size:17px}
+body.typing .mini{display:flex}
+body.typing .top,body.typing .backbtn,body.typing .icard,body.typing .regs,body.typing .recount,body.typing .cand,body.typing nav,body.typing main>.okmsg:not(.big){display:none}
+body.typing .qcard{margin-top:6px}
+body.typing #qty{border:3px solid var(--bar,#5B8FD1)}
+.mini .back{flex:none;width:44px;min-height:44px;padding:0;font-size:22px;margin-left:auto}
+body.typing main{padding-top:6px}
