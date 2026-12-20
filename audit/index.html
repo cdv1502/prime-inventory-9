@@ -377,26 +377,22 @@ async function ocultos() {
 }
 const DRV = 'audit.drive.nuevos2';
 const DRV_DESDE = '2026-12-19T21:55:00Z'; // solo papeles escaneados desde aquí
-sessionStorage.removeItem('audit.drive.nuevos');
+sessionStorage.removeItem('audit.drive.nuevos'); sessionStorage.removeItem(DRV); // la lista vieja de «Revisar» ya no se usa
 const DRV_AV = 'audit.drive.avisos';
 function pintaDrive() {
   const el = $('#drv'); if (!el) return;
-  const L = JSON.parse(sessionStorage.getItem(DRV) || '[]'), A = JSON.parse(sessionStorage.getItem(DRV_AV) || '{}');
+  const A = JSON.parse(sessionStorage.getItem(DRV_AV) || '{}');
   // Papeles que están en Drive pero no se pudieron pegar a una factura: se dice cuáles y qué hacer.
   const av = (A.sueltos?.length ? `<div class="warnbox" style="margin-bottom:10px">📄 <b>Papel${A.sueltos.length > 1 ? 'es' : ''} sin número en el nombre</b>, suelto${A.sueltos.length > 1 ? 's' : ''} en la carpeta del mes:<br>${A.sueltos.map(n => `• ${esc(n)}`).join('<br>')}<br>Cámbiale el nombre al número de la orden (ejemplo <b>18847</b>) y la próxima vez se guarda solo en su carpeta.</div>` : '')
     + (A.sinFactura?.length ? `<p class="help">⏳ Papeles en Drive esperando su factura en Zoho: ${A.sinFactura.map(esc).join(', ')}. Se pegan solos cuando la factura aparezca.</p>` : '');
-  el.innerHTML = av + (L.length ? `<div class="card"><div class="t">📥 ${L.length} papel${L.length > 1 ? 'es' : ''} nuevo${L.length > 1 ? 's' : ''} de Drive</div>
-    <div class="m">Ya están pegados a su factura. Toca uno: la IA lee los checks y tú solo revisas.</div>
-    ${L.map(h => `<div class="row" style="margin-top:8px"><div><b>${esc(h.number)}</b> · ${esc(h.party)} <span class="m">(${h.n} pág.)</span></div><button class="go" data-rev="${esc(h.number)}">Revisar</button></div>`).join('')}</div>` : '');
-  el.querySelectorAll('[data-rev]').forEach(b => b.onclick = () => {
-    sessionStorage.setItem(DRV, JSON.stringify(L.filter(h => h.number !== b.dataset.rev))); openDoc(b.dataset.rev, 'inv', true); });
+  // Los papeles traídos de Drive ya quedan pegados dentro de cada factura ("Papel firmado"): aquí no se listan.
+  el.innerHTML = av;
 }
 function hoy() {
   $('#m').innerHTML = `<div id="drv"></div><div id="r">Cargando…</div>`;
   pintaDrive();
   if (palCfg()) traerDeDrive(m => { const el = $('#drv'); if (el && !el.querySelector('.card')) el.innerHTML = `<p class="help">${esc(m)}</p>`; })
-    .then(r => { if (!r) return; const L = JSON.parse(sessionStorage.getItem(DRV) || '[]');
-      r.hechos.forEach(h => { if (!L.some(z => z.number === h.number)) L.push(h); }); sessionStorage.setItem(DRV, JSON.stringify(L));
+    .then(r => { if (!r) return; const el = $('#drv'); if (el) el.innerHTML = '';
       sessionStorage.setItem(DRV_AV, JSON.stringify({ sueltos:r.sueltos, sinFactura:r.sinFactura })); pintaDrive(); })
     .catch(e => { const el = $('#drv'); if (el) el.innerHTML = `<p class="help err">No pude revisar Drive: ${esc(e.message)}</p>`; });
   (async () => {
