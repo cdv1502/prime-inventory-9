@@ -172,6 +172,7 @@ async function uploadBlob(d, blob, tipo) {
 }
 // ---- Videos de pallets y copia del papel en Drive (carpeta pallets → mes → número), vía el script de Google ----
 const palDoc = (number, refs) => ({ id:number, alt:String(refs || '').match(/SO-?\d+/gi) || [] });
+const esTruck = refs => /(^|[^a-z])central\b/i.test(String(refs || '')); // "CENTRAL 35…" = salió en truck (pallets)
 const palTag = s => !s ? '' : !s.found || !s.videos ? '<span class="pv no">🎥 sin video</span>'
   : s.esperadas && s.videos < s.esperadas ? `<span class="pv no">🎥 ${s.videos} de ${s.esperadas}</span>` : `<span class="pv">🎥 ${s.videos}</span>`;
 const hora = () => new Date().toLocaleString('sv-SE', { timeZone:'America/New_York' }).slice(0, 16).replace(':', '.');
@@ -525,7 +526,7 @@ function lista(kind) {
       const xs = await read('despachos', { q:$('#q').value, filtro, kind });
       const pick = filtro === 'sin_marcar';
       $('#r').innerHTML = xs.length ? xs.map(x => `<div class="card row" data-n="${esc(x.number)}"${x.delivery ? ' data-dv="1"' : ''}>
-          ${pick ? `<input type="checkbox" class="pk" data-pick="${esc(x.doc_id)}" ${sel.has(x.doc_id) ? 'checked' : ''} aria-label="Elegir ${esc(x.number)}">` : ''}<div style="flex:1"><div class="t">${bill && x.po ? `${esc(x.po)} · ` : ''}${esc(x.number)} · ${esc(x.party)}</div><div class="m">${esc(x.doc_date)}${!bill && x.refs ? ` · ${esc(x.refs)}` : ''}${bill && x.prs ? ` · ${esc(x.prs)}` : ''} · ${x.cajas ?? 0} cajas${x.fotos ? ` · 📷 ${x.fotos}` : ''}${x.delivery ? ' · <span class="pv">🚚 Delivery</span>' : ''}</div></div>
+          ${pick ? `<input type="checkbox" class="pk" data-pick="${esc(x.doc_id)}" ${sel.has(x.doc_id) ? 'checked' : ''} aria-label="Elegir ${esc(x.number)}">` : ''}<div style="flex:1"><div class="t">${bill && x.po ? `${esc(x.po)} · ` : ''}${esc(x.number)} · ${esc(x.party)}</div><div class="m">${esc(x.doc_date)}${!bill && x.refs ? ` · ${esc(x.refs)}` : ''}${bill && x.prs ? ` · ${esc(x.prs)}` : ''} · ${x.cajas ?? 0} cajas${x.fotos ? ` · 📷 ${x.fotos}` : ''}${x.delivery ? ' · <span class="pv">🚚 Delivery</span>' : !bill && esTruck(x.refs) ? ' · <span class="pv">🚛 Truck</span>' : ''}</div></div>
           <div style="text-align:right">${x.estado ? `<span class="est ${esc(x.estado)}">${estTxt(kind, x.estado)}</span>` : bill && x.zoho_rec ? `<span class="est ${x.zoho_rec === 'completo' ? 'completo' : 'falto'}">${REC[x.zoho_rec]}</span>` : '<span class="est">Sin marcar</span>'}${x.no_cuadra ? '<div class="m err">No cuadra</div>' : ''}</div></div>`).join('')
         : `<p class="help">${filtro==='sin_marcar' ? 'Todo marcado. 👍' : filtro==='por_recibir' ? 'Zoho ya recibió todas. 👍' : filtro==='no_cuadra' ? 'Nada con diferencias. 👍' : 'No hay documentos.'}</p>`;
       document.querySelectorAll('[data-n]').forEach(c => c.onclick = () => openDoc(c.dataset.n, kind));
@@ -672,7 +673,7 @@ function documento() {
           <div id="dl"></div><div id="dst" class="m"></div></div>` : ''}
         ${d.kind === 'inv' ? (x.delivery
           ? `<div class="card" id="pal"><div class="t">🚚 Delivery</div><div class="m">Salió en delivery${x.delivery_auto ? ' (lo sé porque tiene <b>VAN-</b>)' : ''}: no lleva video de pallet. Solo escanea el papel.</div><button class="link" id="dvx" style="margin-top:6px">No es delivery, salió en pallet</button></div>`
-          : `<div class="card" id="pal"><div class="t">🎥 Videos de pallets</div><div class="m" id="palm">${palCfg() ? 'Buscando en Drive…' : 'Para verlos aquí, abre una vez en este equipo el enlace de conexión de la página Pallet.'}</div><button class="ghost" id="dvy" style="margin-top:8px">🚚 Es delivery (sin pallet)</button></div>`) : ''}
+          : `<div class="card" id="pal"><div class="t">🎥 Videos de pallets${esTruck(d.refs) ? ' · 🚛 Truck (Central)' : ''}</div><div class="m" id="palm">${palCfg() ? 'Buscando en Drive…' : 'Para verlos aquí, abre una vez en este equipo el enlace de conexión de la página Pallet.'}</div><button class="ghost" id="dvy" style="margin-top:8px">🚚 Es delivery (sin pallet)</button></div>`) : ''}
         <div class="card"><div class="t">Papel ${bill ? 'de lo que llegó' : 'firmado'} ${ev.length ? `(${ev.length} página${ev.length>1?'s':''})` : ''}</div>
           <div class="m">${ev.length ? 'Toca una página para verla grande. Si el papel tiene más hojas, escanea la siguiente.' : 'Todavía no hay papel. Pon la hoja sobre una mesa oscura y escanéala.'}</div>
           <label class="cam">📄 ${ev.length ? `Escanear página ${ev.length+1}` : 'Escanear papel'}<input id="cam" type="file" accept="image/*" capture="environment"></label>
