@@ -8,12 +8,14 @@ function makeGas(code, key) {
     f.getFoldersByName = n => iter(Object.values(folders).filter(x => x.parent === id && x.name === n));
     f.getFolders = () => iter(Object.values(folders).filter(x => x.parent === id));
     f.getFiles = () => iter(Object.values(files).filter(x => x.parent === id));
+    f.getFilesCount = () => Object.values(files).filter(x => x.parent === id).length;
     f.createFolder = n => Folder(n, id);
     f.getParents = () => iter(parent ? [folders[parent]] : []);
     folders[id] = f; return f; }
   function File(name, parent, mime, bytes, desc = '', created = new Date()) { const id = 'D' + (++nid); const f = { id, name, parent, mime, bytes, desc, created };
     f.getId = () => id; f.getName = () => name; f.getMimeType = () => mime; f.getSize = () => bytes.length; f.getDescription = () => f.desc;
     f.setDescription = d => { f.desc = d; return f; }; f.getDateCreated = () => created; f.getParents = () => iter([folders[parent]]);
+    f.moveTo = d => { f.parent = d.getId(); parent = d.getId(); return f; }; f.getParents = () => iter([folders[f.parent]]);
     f.getBlob = () => ({ getBytes: () => [...bytes].map(b => b > 127 ? b - 256 : b) });
     files[id] = f; return f; }
   const root = Folder('pallets', null, '1U06U8-75wBHujm_T_yq-qgTYRGk7hRrb');
