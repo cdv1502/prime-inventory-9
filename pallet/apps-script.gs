@@ -182,8 +182,12 @@ function answer_(r) {
 
 // ---------- Papeles escaneados con la app de Drive → Prime Audit ----------
 // Lista los PDF y fotos en las carpetas "invoice" (últimos 3 meses) que Prime Audit todavía no tiene.
+// Antes, pone en su sitio los papeles que quedaron fuera de "invoice" (ver ordenar_).
 function nuevos_() {
-  const m = map_(), res = [], desde = Date.now() - 60 * 864e5;
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  let m, sueltos;
+  try { const o = ordenar_(); m = o.m; sueltos = o.sueltos; } finally { lock.releaseLock(); }
+  const res = sueltos.slice(0, 10), desde = Date.now() - 60 * 864e5;
   Object.keys(m).forEach(k => {
     const inv = sub_(m[k], 'invoice', false); if (!inv) return;
     const it = inv.getFiles();
@@ -196,6 +200,37 @@ function nuevos_() {
     }
   });
   return res;
+}
+
+// Número al principio del nombre del archivo: "18847.pdf", "18847 firmado.pdf", "SO 08957.pdf", "INV-18846 (1).pdf"
+function numDeNombre_(n) {
+  const m = String(n || '').toLowerCase().match(/^\s*(?:inv|invoice|factura)?[\s#\-_]*(so|est)?[\s#\-_]*0*(\d{3,7})(?!\d)/);
+  return m ? (m[1] ? m[1] + ' ' + (m[1] === 'so' ? ('0000' + m[2]).slice(-5) : m[2]) : m[2]) : '';
+}
+const esPapel_ = f => /^(application\/pdf|image\/)/.test(f.getMimeType());
+
+// Papeles guardados en el lugar equivocado → a su carpeta "invoice":
+//  · sueltos en el mes (pallets → 2026-12 → 18847.pdf)  → por el número del nombre
+//  · en la carpeta del número, fuera de "invoice"        (pallets → 2026-12 → 18847 → x.pdf)
+// Los que no tienen número en el nombre se quedan donde están y se avisan en Prime Audit.
+function ordenar_() {
+  const m = map_(), sueltos = [];
+  months_().forEach(mon => {
+    const it = mon.getFiles();
+    while (it.hasNext()) {
+      const f = it.next(); if (!esPapel_(f)) continue;
+      const num = numDeNombre_(f.getName()), k = key_(num);
+      if (!k) { if (f.getDateCreated().getTime() > Date.now() - 60 * 864e5 && String(f.getDescription() || '').indexOf(MARCA) !== 0) sueltos.push({ id: f.getId(), name: f.getName(), mime: f.getMimeType(), size: f.getSize(), carpeta: '', suelto: mon.getName(), creado: f.getDateCreated().toISOString() }); continue; }
+      let dest = m[k];
+      if (!dest) { dest = mon.createFolder(folderName_(num)); dest.createFolder('invoice'); dest.createFolder('videos'); m[k] = dest; }
+      f.moveTo(sub_(dest, 'invoice', true));
+    }
+  });
+  Object.keys(m).forEach(k => {
+    const it = m[k].getFiles();
+    while (it.hasNext()) { const f = it.next(); if (esPapel_(f)) f.moveTo(sub_(m[k], 'invoice', true)); }
+  });
+  return { m: m, sueltos: sueltos };
 }
 
 // Solo archivos dentro de "pallets" (pallets → mes → número → invoice)

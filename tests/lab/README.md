@@ -5,9 +5,10 @@ Corren en un navegador sin pantalla (Playwright) contra una central **simulada**
 ```
 node tests/lab/serve.js "$PWD" 8099 &      # sirve la app en http://localhost:8099
 node tests/lab/logic.test.mjs              # reglas: totales, registros rechazados, plantilla Zoho
-node tests/lab/gas.test.js                 # script de Google (pallets en Drive), simulado
+node tests/lab/gas.test.js                 # script de Google (pallets en Drive), simulado; incluye papeles mal guardados
 node tests/lab/pi9.test.js                 # PI9: conteo libre, aviso, ➕ Nuevo con foto, informe, Zoho CSV, respaldo
-node tests/lab/pallet.test.js              # Pallet: enlace, QR, papel → número, video a Drive
+node tests/lab/pallet.test.js              # Pallet: envío abierto, cortes de internet, página cerrada, SO/estimate/iPhone, clave mala
+node tests/lab/pi9_sinred.test.js          # PI9: contar sin internet, cerrar la app, volver → se manda una sola vez
 PDFJS=/ruta/a/node_modules/ node tests/lab/audit.test.js   # Audit: login, papel de Drive → factura, IA, 🎥
 node tests/lab/credito.test.js            # Audit: cuadro de crédito de la IA (verde/amarillo/rojo, Recargar)
 ```

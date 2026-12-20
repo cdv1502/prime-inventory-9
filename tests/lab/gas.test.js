@@ -40,3 +40,54 @@ ok('bajar fuera de pallets se niega', P({ a: 'bajar', id: outside.getId() }).err
 const sc = P({ a: 'start', doc: '18846', sub: 'invoice', desc: 1, name: 'scan.jpg', mime: 'image/jpeg', size: 4 }); P({ a: 'chunk', id: sc.id, start: 0, data: Buffer.from('abcd').toString('base64') });
 ok('copia de Audit no vuelve a importarse', P({ a: 'nuevos' }).files.length === 0);
 ok('sesión vencida → SESION', P({ a: 'chunk', id: 'nope', start: 0, data: '' }).error === 'SESION');
+// ---- Papeles mal guardados (caso real 19-dic: "18847.pdf" quedó suelto en pallets/2026-12) ----
+{
+  const mon = Object.values(G.folders).find(f => f.name === mes && f.parent === G.root.getId());
+  const f47 = mon.createFolder('18847'); f47.createFolder('invoice'); f47.createFolder('videos');
+  const suelto = G.File('18847.pdf', mon.getId(), 'application/pdf', Buffer.from('%PDF 47'));
+  const enRaiz = G.File('foto factura.jpg', fso.getId(), 'image/jpeg', Buffer.from('jpg'));
+  const nuevoNum = G.File('SO 9020 firmado.pdf', mon.getId(), 'application/pdf', Buffer.from('%PDF so'));
+  const sinNum = G.File('Scanned_20261220-1012.pdf', mon.getId(), 'application/pdf', Buffer.from('%PDF ?'));
+  const video = G.File('algo.mp4', mon.getId(), 'video/mp4', Buffer.from('v'));
+  const n2 = P({ a: 'nuevos' }).files;
+  const padre = f => G.folders[f.parent], abuelo = f => G.folders[padre(f).parent];
+  ok('18847.pdf suelto → 18847/invoice', padre(suelto).name === 'invoice' && abuelo(suelto).name === '18847');
+  ok('papel en raíz de "so 09014" → so 09014/invoice', padre(enRaiz).name === 'invoice' && abuelo(enRaiz).name === 'so 09014');
+  ok('"SO 9020 firmado.pdf" → carpeta nueva "so 09020"/invoice', padre(nuevoNum).name === 'invoice' && abuelo(nuevoNum).name === 'so 09020', abuelo(nuevoNum).name);
+  ok('sin número en el nombre: se queda y se avisa', padre(sinNum) === mon && n2.some(x => x.id === sinNum.getId() && x.suelto === mes && x.carpeta === ''));
+  ok('video suelto no se toca', padre(video) === mon);
+  ok('nuevos trae 18847, so 09014, so 09020 y el suelto', ['18847', 'so 09014', 'so 09020', ''].every(c => n2.some(x => x.carpeta === c)), JSON.stringify(n2.map(x => [x.name, x.carpeta])));
+  ok('bajar funciona para el suelto', Buffer.from(P({ a: 'bajar', id: sinNum.getId() }).data, 'base64').toString() === '%PDF ?');
+  P({ a: 'marcar', id: sinNum.getId() });
+  ok('suelto marcado ya no se avisa', !P({ a: 'nuevos' }).files.some(x => x.id === sinNum.getId()));
+  const st2 = P({ a: 'status', docs: [{ id: 'INV-18847' }] }).docs['INV-18847'];
+  ok('status 18847 cuenta el papel movido', st2.papeles === 1, JSON.stringify(st2));
+}
+// ---- Más casos de subida ----
+{
+  // corte a mitad: Google recibió el pedazo pero la respuesta se perdió → offset dice dónde seguir
+  const big = Buffer.alloc(10 * 1024 * 1024 + 123, 5);
+  const s1 = P({ a: 'start', doc: '18846', sub: 'videos', name: 'Pallet 2 · 18846.mp4', mime: 'video/mp4', size: big.length });
+  P({ a: 'chunk', id: s1.id, start: 0, data: big.slice(0, s1.chunk).toString('base64') });
+  const o = P({ a: 'offset', id: s1.id });
+  ok('offset tras corte = 4 MB', o.ok && !o.done && o.next === s1.chunk, JSON.stringify(o));
+  const dup = P({ a: 'chunk', id: s1.id, start: 0, data: big.slice(0, s1.chunk).toString('base64') });
+  ok('pedazo repetido no se pega dos veces (Drive lo rechaza)', !dup.ok);
+  let nx = o.next, rr; while (true) { rr = P({ a: 'chunk', id: s1.id, start: nx, data: big.slice(nx, nx + s1.chunk).toString('base64') }); if (rr.done || !rr.ok) break; nx = rr.next; }
+  ok('video de 10 MB completo e idéntico', rr.done && Buffer.compare(Buffer.from(G.files[rr.fileId].bytes), big) === 0);
+  // iPhone .mov y nombre con caracteres raros
+  const mov = P({ a: 'start', doc: '18846', sub: 'videos', name: 'Pallet 3 / 18846: "x"?.mov', mime: 'video/quicktime', size: 3 });
+  ok('video de iPhone (.mov) aceptado', mov.ok);
+  // sub raro → siempre videos; INV-0018846 → misma carpeta
+  const raro = P({ a: 'start', doc: 'INV-0018846', sub: '../../otra', name: 'x.mp4', mime: 'video/mp4', size: 3 });
+  ok('"INV-0018846" va a la misma carpeta 18846', raro.ok && raro.folder === '18846');
+  const vf = Object.values(G.folders).filter(f => f.name === '18846');
+  ok('no se duplicó la carpeta 18846', vf.length === 1);
+  ok('tamaño 0 rechazado', P({ a: 'start', doc: '18846', sub: 'videos', name: 'x.mp4', mime: 'video/mp4', size: 0 }).error === 'TAMANO');
+  ok('acción desconocida', P({ a: 'borrar' }).error === 'ACCION');
+  ok('marcar fuera de pallets se niega', P({ a: 'marcar', id: outside.getId() }).error === 'FUERA');
+  // SO con alt: la factura INV-18850 cuyo SO es 09014 usa la carpeta "so 09014"
+  const alt = P({ a: 'start', doc: '18850', alt: ['SO-09014'], sub: 'invoice', name: 'p.jpg', mime: 'image/jpeg', size: 3 });
+  ok('factura con SO usa la carpeta del SO', alt.folder === 'so 09014');
+}
+console.log('FIN', require('util').format('%d carpetas', Object.keys(G.folders).length));

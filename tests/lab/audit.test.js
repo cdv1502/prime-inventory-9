@@ -6,6 +6,10 @@ const M = G.root.createFolder(mes); const f1 = M.createFolder('18846'); const v 
 G.File('18846 Pallet 1 de 2.mp4', v.getId(), 'video/mp4', Buffer.from('x'));
 G.File('Scanned_20261219.pdf', inv.getId(), 'application/pdf', fs.readFileSync(__dirname + '/scan.pdf'));
 const e1 = M.createFolder('est 678'); e1.createFolder('invoice'); G.File('Scanned_est.pdf', e1.getFoldersByName('invoice').next().getId(), 'application/pdf', fs.readFileSync(__dirname + '/scan.pdf'));
+// Mal guardados (caso real 19-dic): PDF suelto en el mes con el número en el nombre, otro sin número, y un SO sin factura todavía
+G.File('18846.pdf', M.getId(), 'application/pdf', fs.readFileSync(__dirname + '/scan.pdf'));
+G.File('Scanned_20261220-0915.pdf', M.getId(), 'application/pdf', fs.readFileSync(__dirname + '/scan.pdf'));
+const s99 = M.createFolder('so 09099'); G.File('so99.pdf', s99.createFolder('invoice').getId(), 'application/pdf', fs.readFileSync(__dirname + '/scan.pdf'));
 const FX = { estado: { ultima: { fin: new Date().toISOString() }, alertas: 563, eventos: 3049, no_cuadra: 0, alertas_7d: 215, documentos: 173, sin_marcar: 53, casos_abiertos: 0, llegadas_sin_marcar: 4, po_por_recibir: 4, casos_corregidos_zoho: 0 },
   bills: [{ kind: 'bill', doc_id: 'b1', number: '171', party: 'choice', doc_date: '2026-12-14', refs: 'PO-01384', po: 'PO-01384', prs: 'PR-00927', zoho_rec: 'completo', cajas: 63 },
     { kind: 'bill', doc_id: 'b2', number: '4003', party: 'THREE KING', doc_date: '2026-12-18', refs: 'PO-01388', po: 'PO-01388', zoho_rec: 'pendiente', qty_yet: 120, cajas: 120 }],
@@ -44,7 +48,12 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
   ok('Hoy: cuadros con números', /53/.test(await pg.textContent('.tiles')));
   ok('registra el script de Pallet', S.reg === 1);
   await pg.waitForSelector('[data-rev]', { timeout: 60000 }).catch(() => {});
-  ok('Hoy trae solo el papel de Drive (PDF 2 págs.)', S.up.length === 2 && /INV-18846/.test(await pg.textContent('#drv')), `subidas ${S.up.length} · ${await pg.textContent('#drv')}`);
+  ok('Hoy trae los 2 papeles de 18846 (el de invoice y el que estaba suelto), 2 págs. cada uno', S.up.length === 4 && /INV-18846/.test(await pg.textContent('#drv')), `subidas ${S.up.length} · ${await pg.textContent('#drv')}`);
+  const suelto = Object.values(G.files).find(f => f.name === '18846.pdf');
+  ok('18846.pdf suelto quedó en 18846/invoice', G.folders[suelto.parent].name === 'invoice' && G.folders[G.folders[suelto.parent].parent].name === '18846');
+  const drvTxt = await pg.textContent('#drv');
+  ok('avisa el papel sin número en el nombre', /Scanned_20261220-0915\.pdf/.test(drvTxt) && /Cámbiale el nombre/.test(drvTxt), drvTxt);
+  ok('avisa el SO que espera factura, no el estimate', /so 09099/.test(drvTxt) && !/est 678/.test(drvTxt), drvTxt);
   const pdfFile = Object.values(G.files).find(f => f.name === 'Scanned_20261219.pdf');
   ok('PDF marcado en Drive (no se vuelve a traer)', /^Prime Audit ✓/.test(pdfFile.desc));
   const estF = Object.values(G.files).find(f => f.name === 'Scanned_est.pdf');

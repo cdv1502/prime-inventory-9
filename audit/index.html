@@ -201,14 +201,15 @@ function traerDeDrive(onMsg) {
   if (!palCfg()) return Promise.resolve(null);
   if (importando) return importando;
   importando = (async () => {
-    const hechos = [], sinFactura = [];
+    const hechos = [], sinFactura = [], sueltos = [];
     const fs = await palNuevos();
     for (const f of fs) {
       // Papeles escaneados antes de empezar con Prime Audit: no se traen, solo se marcan para no volver a verlos.
       if (!f.creado || f.creado < DRV_DESDE) { await palMarcar(f.id).catch(() => {}); continue; }
+      if (f.suelto) { sueltos.push(`${f.name} (en pallets → ${f.suelto})`); continue; }
       const q = carpetaAQ(f.carpeta);
       const x = q ? await read('documento', { q, kind:'inv' }).catch(() => null) : null;
-      if (!x?.doc) { sinFactura.push(f.carpeta); continue; }
+      if (!x?.doc) { if (!/^est/i.test(f.carpeta)) sinFactura.push(f.carpeta); continue; } // los estimates no tienen factura: se dejan
       const d = x.doc;
       onMsg?.(`📥 Trayendo el papel de ${d.number}…`);
       const blob = await palBajar(f.id);
@@ -218,7 +219,7 @@ function traerDeDrive(onMsg) {
       await palMarcar(f.id);
       hechos.push({ number:d.number, party:d.party, n });
     }
-    return { hechos, sinFactura:[...new Set(sinFactura)] };
+    return { hechos, sinFactura:[...new Set(sinFactura)], sueltos };
   })().finally(() => { setTimeout(() => { importando = null; }, 1000); });
   return importando;
 }
@@ -361,12 +362,16 @@ async function ocultos() {
 const DRV = 'audit.drive.nuevos2';
 const DRV_DESDE = '2026-12-19T21:55:00Z'; // solo papeles escaneados desde aquí
 sessionStorage.removeItem('audit.drive.nuevos');
+const DRV_AV = 'audit.drive.avisos';
 function pintaDrive() {
   const el = $('#drv'); if (!el) return;
-  const L = JSON.parse(sessionStorage.getItem(DRV) || '[]');
-  el.innerHTML = L.length ? `<div class="card"><div class="t">📥 ${L.length} papel${L.length > 1 ? 'es' : ''} nuevo${L.length > 1 ? 's' : ''} de Drive</div>
+  const L = JSON.parse(sessionStorage.getItem(DRV) || '[]'), A = JSON.parse(sessionStorage.getItem(DRV_AV) || '{}');
+  // Papeles que están en Drive pero no se pudieron pegar a una factura: se dice cuáles y qué hacer.
+  const av = (A.sueltos?.length ? `<div class="warnbox" style="margin-bottom:10px">📄 <b>Papel${A.sueltos.length > 1 ? 'es' : ''} sin número en el nombre</b>, suelto${A.sueltos.length > 1 ? 's' : ''} en la carpeta del mes:<br>${A.sueltos.map(n => `• ${esc(n)}`).join('<br>')}<br>Cámbiale el nombre al número de la orden (ejemplo <b>18847</b>) y la próxima vez se guarda solo en su carpeta.</div>` : '')
+    + (A.sinFactura?.length ? `<p class="help">⏳ Papeles en Drive esperando su factura en Zoho: ${A.sinFactura.map(esc).join(', ')}. Se pegan solos cuando la factura aparezca.</p>` : '');
+  el.innerHTML = av + (L.length ? `<div class="card"><div class="t">📥 ${L.length} papel${L.length > 1 ? 'es' : ''} nuevo${L.length > 1 ? 's' : ''} de Drive</div>
     <div class="m">Ya están pegados a su factura. Toca uno: la IA lee los checks y tú solo revisas.</div>
-    ${L.map(h => `<div class="row" style="margin-top:8px"><div><b>${esc(h.number)}</b> · ${esc(h.party)} <span class="m">(${h.n} pág.)</span></div><button class="go" data-rev="${esc(h.number)}">Revisar</button></div>`).join('')}</div>` : '';
+    ${L.map(h => `<div class="row" style="margin-top:8px"><div><b>${esc(h.number)}</b> · ${esc(h.party)} <span class="m">(${h.n} pág.)</span></div><button class="go" data-rev="${esc(h.number)}">Revisar</button></div>`).join('')}</div>` : '');
   el.querySelectorAll('[data-rev]').forEach(b => b.onclick = () => {
     sessionStorage.setItem(DRV, JSON.stringify(L.filter(h => h.number !== b.dataset.rev))); openDoc(b.dataset.rev, 'inv', true); });
 }
@@ -375,7 +380,8 @@ function hoy() {
   pintaDrive();
   if (palCfg()) traerDeDrive(m => { const el = $('#drv'); if (el && !el.querySelector('.card')) el.innerHTML = `<p class="help">${esc(m)}</p>`; })
     .then(r => { if (!r) return; const L = JSON.parse(sessionStorage.getItem(DRV) || '[]');
-      r.hechos.forEach(h => { if (!L.some(z => z.number === h.number)) L.push(h); }); sessionStorage.setItem(DRV, JSON.stringify(L)); pintaDrive(); })
+      r.hechos.forEach(h => { if (!L.some(z => z.number === h.number)) L.push(h); }); sessionStorage.setItem(DRV, JSON.stringify(L));
+      sessionStorage.setItem(DRV_AV, JSON.stringify({ sueltos:r.sueltos, sinFactura:r.sinFactura })); pintaDrive(); })
     .catch(e => { const el = $('#drv'); if (el) el.innerHTML = `<p class="help err">No pude revisar Drive: ${esc(e.message)}</p>`; });
   (async () => {
     try {
