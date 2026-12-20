@@ -33,9 +33,11 @@ const SCHEMA = {
 const ESTADOS = new Set(["check", "sin_check", "cantidad_cambiada", "no_se_ve"]);
 
 const REGLAS_MANO = `HANDWRITTEN QUANTITIES (very important):
-- The warehouse rule is: when the printed quantity has an X on it, the number handwritten NEXT TO IT (usually to its LEFT, sometimes highlighted) is what REALLY shipped. It can be lower or higher than the printed quantity (higher = extra units sent, often to replace a missing flavor).
-- People correct themselves: a handwritten number may be scribbled over, struck through, overwritten or blacked out, and a NEW number written beside it (often further left). A scribbled/overwritten number is CANCELLED. The real quantity is the clean, NOT crossed-out handwritten number.
-- Look at each handwritten digit closely. Common confusions: 5 vs 2 vs 3, 1 vs 7, 4 vs 9, 6 vs 0. A messy blob with several strokes on top is a cancelled number, not a digit to read.
+- The warehouse rule is: when the printed quantity has an X on it, a number handwritten on THE SAME ROW is what REALLY shipped. It can be lower or higher than the printed quantity (higher = extra units sent, often to replace a missing flavor).
+- Scan the WHOLE ROW, not only the area next to the quantity. Handwritten numbers are often written further LEFT, in the empty space at the end of the product description, far from the quantity column.
+- People correct themselves: a first number is often highlighted and then scribbled over / overwritten / blacked out (it looks like a messy blob of several digits on top of each other), and the NEW number is written cleanly further left. The messy overwritten number is CANCELLED. The real quantity is the CLEAN handwritten number, even if it is far from the quantity.
+- If a row has a messy/overwritten number AND a clean number, always use the clean number. If it only has a messy number, you are not sure.
+- Look at each handwritten digit closely. Common confusions: 5 vs 2 vs 3, 1 vs 7, 4 vs 9, 6 vs 0.
 - A handwritten "-1" means one less (qty 2 with "-1" shipped 1).`;
 
 const SYSTEM = `You read scanned warehouse packing slips (printed invoices) for Prime Hookah.
@@ -57,8 +59,8 @@ const SCHEMA_V = {
       type: "object", additionalProperties: false, required: ["pos", "numeros_a_mano", "cantidad_salio", "seguro", "nota"],
       properties: {
         pos: { type: "integer" },
-        numeros_a_mano: { type: "array", items: { type: "object", additionalProperties: false, required: ["valor", "tachado"],
-          properties: { valor: { type: "string" }, tachado: { type: "boolean" } } } },
+        numeros_a_mano: { type: "array", items: { type: "object", additionalProperties: false, required: ["valor", "tachado", "limpio", "donde"],
+          properties: { valor: { type: "string" }, tachado: { type: "boolean" }, limpio: { type: "boolean" }, donde: { type: "string" } } } },
         cantidad_salio: { type: ["number", "null"] },
         seguro: { type: "boolean" },
         nota: { type: "string" },
@@ -68,11 +70,11 @@ const SCHEMA_V = {
 const SYSTEM_V = `You double-check specific lines of scanned warehouse packing slips (printed invoices) for Prime Hookah.
 You get some page images and a short list of line numbers to check. For each of those lines only:
 - Find the printed line by its line number on the left.
-- List EVERY handwritten number near its quantity (numeros_a_mano), and mark tachado=true for any that is scribbled over, struck through, overwritten or blacked out.
-- cantidad_salio = how many units REALLY shipped: a pen check with no handwritten number = the printed qty; no check and no handwritten number = 0; otherwise the clean (not cancelled) handwritten number.
+- Read the row from its left edge to its right edge. List EVERY handwritten number anywhere on that row (numeros_a_mano): "donde" = where it is (e.g. "after the description", "next to the qty", "on the qty"); tachado=true if it is scribbled over, struck through, overwritten, blacked out or looks like several digits on top of each other; limpio=true if it is written cleanly once.
+- cantidad_salio = how many units REALLY shipped: a pen check with no handwritten number = the printed qty; no check and no handwritten number = 0; otherwise the clean (not cancelled) handwritten number. A clean number always beats a messy one on the same row.
 - seguro=false if you are not sure of the digit.
 ${REGLAS_MANO}
-"nota": short, in simple Spanish (for example: "2 tachado, escrito 5").`;
+"nota": short, in simple Spanish (for example: "2 rayado, escrito 5").`;
 
 const b64 = (b: Uint8Array) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
 
@@ -145,7 +147,7 @@ Deno.serve(async (req) => {
       try {
         const rv: any = await client.messages.parse({
           model: MODEL_V, max_tokens: 16000, system: SYSTEM_V,
-          output_config: { effort: "medium", format: jsonSchemaOutputFormat(SCHEMA_V) },
+          output_config: { effort: "high", format: jsonSchemaOutputFormat(SCHEMA_V) },
           messages: [{ role: "user", content: [...usar.flatMap((n: number) => [{ type: "text", text: `Page ${n}:` }, imgs[n - 1]]),
             { type: "text", text: `Invoice ${inp.doc.number}. Check ONLY these lines:\n${lv}` }] }],
         });
@@ -173,7 +175,8 @@ Deno.serve(async (req) => {
         } else {
           const tach = (v.numeros_a_mano ?? []).filter((n: any) => n.tachado).map((n: any) => n.valor);
           const vn = v.nota || (tach.length ? `${tach.join(", ")} tachado, sale ${vq}` : `Escrito a mano: ${vq}`);
-          if (estado === "cantidad_cambiada" && salio === vq && v.seguro) nota = vn;
+          const simple = (v.numeros_a_mano ?? []).length <= 1 && !tach.length; // un solo número, sin correcciones
+          if (estado === "cantidad_cambiada" && salio === vq && v.seguro && simple) nota = vn;
           else { nota = `❓ Revisa: ${vn}${salio !== null && salio !== vq ? ` (primera lectura: ${salio})` : ""}`; }
           salio = vq; estado = "cantidad_cambiada"; // así la app muestra la nota
         }
