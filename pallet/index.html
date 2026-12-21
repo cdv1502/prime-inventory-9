@@ -49,7 +49,7 @@
 <main id="app"></main>
 <script type="module">
 import { abrirFoto, renderScan, ajustarBordes, conectarBoton } from './scan.js';
-import { getCfg, setCfg, clearCfg, linkFor, readLinkHash, validUrl, call, upload, status, toJpeg, readNumber } from './drive.js';
+import { getCfg, setCfg, clearCfg, linkFor, readLinkHash, parseLink, validUrl, call, upload, status, toJpeg, readNumber } from './drive.js';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
 const TIPOS = { inv:['Invoice', ''], so:['SO', 'so '], est:['Estimate', 'est '] };
@@ -82,12 +82,35 @@ async function conectar(c, msg) {
 function setup(err = '') {
   $('#st').textContent = 'Sin conectar';
   $('#app').innerHTML = `<div class="card"><div class="t">Conectar con Drive (una vez)</div>
-    <div class="m">Esto lo hace Christian. Abre el enlace de conexión en este teléfono, o pega aquí los 2 datos del script de Google.</div>
+    <div class="m">Esto lo hace Christian. En el otro teléfono abre Pallet → ⚙️ Conectar otro teléfono, y aquí toca:</div>
+    <label class="go">📷 Escanear el código QR<input id="qrin" type="file" accept="image/*" capture="environment" hidden></label>
+    <p class="m" id="qrm"></p>
+    <details class="m"><summary>O pegar los 2 datos a mano</summary>
     <p class="m"><b>1.</b> Dirección de la aplicación web (termina en <b>/exec</b>)</p><input id="u" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
     <p class="m"><b>2.</b> Clave secreta (la del registro)</p><input id="k" type="text" placeholder="Clave" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <button class="go" id="ok">Conectar</button><p class="err">${esc(err)}</p></div>`;
+    <button class="go" id="ok">Conectar</button></details><p class="err">${esc(err)}</p></div>`;
   // Lo que escribes se guarda mientras vas a copiar el otro dato
   ['u', 'k'].forEach(id => { const el = $('#' + id); el.value = sessionStorage.getItem('pallet.draft.' + id) || ''; el.oninput = () => sessionStorage.setItem('pallet.draft.' + id, el.value); });
+  // Foto del QR → se lee aquí mismo en el teléfono (la clave no sale a ningún sitio)
+  $('#qrin').onchange = async ev => {
+    const f = ev.target.files?.[0]; ev.target.value = ''; if (!f) return;
+    $('#qrm').textContent = 'Leyendo el código…';
+    try {
+      if (!window.jsQR) await new Promise((ok, bad) => { const sc = document.createElement('script'); sc.src = 'jsqr.js'; sc.onload = ok; sc.onerror = bad; document.head.appendChild(sc); });
+      const bmp = await createImageBitmap(f), c = document.createElement('canvas');
+      let txt = null;
+      for (const max of [1200, 800, 1800]) { // a veces se lee mejor en otro tamaño
+        const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+        c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+        const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0, c.width, c.height);
+        const r = window.jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+        if (r?.data) { txt = r.data; break; }
+      }
+      const cfg = parseLink(txt);
+      if (!cfg) { $('#qrm').innerHTML = '<span class="err">No pude leer el código. Acércate más, que salga todo el cuadro y sin reflejo, y prueba otra vez.</span>'; return; }
+      conectar(cfg, 'El código no funcionó:');
+    } catch (e) { $('#qrm').innerHTML = `<span class="err">No pude leer la foto: ${esc(e.message)}</span>`; }
+  };
   $('#ok').onclick = () => {
     const c = { u:$('#u').value.trim(), k:$('#k').value.trim() };
     if (!validUrl(c.u)) return setup('La dirección debe empezar con https://script.google.com/macros/s/ y terminar en /exec.');
@@ -168,7 +191,7 @@ function pedirOrden(aviso = '', err = '') {
     <button class="go" id="seguir">Seguir</button><p class="err" id="e">${esc(err)}</p></div>
     <div class="card" id="lista"${cola.length ? '' : ' hidden'}><div class="t">Subiendo a Drive</div><div id="qs"></div></div>
     <details class="m" style="margin-top:24px"><summary>⚙️ Conectar otro teléfono (solo Christian)</summary>
-      <p><b>Con el otro teléfono:</b> abre la cámara y apunta a este código. Toca el enlace que sale. Listo.</p>
+      <p><b>Con el otro teléfono:</b> abre Pallet (o su ícono) y toca <b>📷 Escanear el código QR</b>. Tómale foto a este código. Listo.</p>
       <div id="qr" style="background:#fff;padding:10px;border-radius:12px;text-align:center"></div>
       <p>Este código tiene la clave: no dejes que otra persona le tome foto. También puedes copiar el enlace:</p>
       <code id="lnk"></code><button class="ghost" id="cp">📋 Copiar enlace</button><button class="ghost" id="wa">💬 Mandar por WhatsApp</button>

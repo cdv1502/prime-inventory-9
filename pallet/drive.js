@@ -6,8 +6,10 @@ export function getCfg() { try { const c = JSON.parse(localStorage.getItem(CFG))
 export function setCfg(c) { localStorage.setItem(CFG, JSON.stringify({ u: c.u, k: c.k })); }
 export function clearCfg() { localStorage.removeItem(CFG); }
 export const linkFor = c => `${location.origin}${location.pathname.replace(/\/(audit|pallet)\/.*$/, '/')}pallet/#c=${btoa(JSON.stringify({ u: c.u, k: c.k })).replace(/=+$/, '')}`;
-export function readLinkHash() {
-  const m = location.hash.match(/[#&]c=([A-Za-z0-9+/_-]+)/); if (!m) return null;
+export const readLinkHash = () => parseLink(location.hash);
+// Lee el enlace de conexión (de la barra de direcciones o de un código QR)
+export function parseLink(txt) {
+  const m = String(txt || '').match(/[#&]c=([A-Za-z0-9+/_-]+)/); if (!m) return null;
   try { const c = JSON.parse(atob(m[1].replace(/-/g, '+').replace(/_/g, '/'))); return c.u && c.k ? c : null; } catch { return null; }
 }
 export const validUrl = u => /^https:\/\/script\.google\.com\/(a\/[^/]+\/)?macros\/s\/[\w-]+\/exec$/.test(String(u || '').trim());
