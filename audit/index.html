@@ -706,13 +706,14 @@ function ordenes() {
             <span class="m"> · ${esc(o.so_date || '')} · ${soEst(o.status)}${o.invoiced_status === 'partially_invoiced' ? ' · facturada en parte' : ''} · ${nn(o.cajas)} sin facturar</span></summary>
             ${o.reference ? `<div class="m">Ref: ${esc(o.reference)}</div>` : ''}
             ${String(o.so_id).startsWith('inv:') ? `<div style="margin:6px 0"><button class="ghost" data-fac="${esc(o.number)}">Abrir la factura para marcarla</button></div>`
-              : `<div class="somarca" data-so="${esc(o.so_id)}">${soMarcaTxt(o.marca)}<button class="go" data-mso="${esc(o.so_id)}" style="margin:6px 0">✍️ ${o.marca ? 'Cambiar lo que salió' : 'Marcar qué salió'}</button><div class="soext" data-n="${esc(o.number)}"></div></div>`}
+              : `<div class="somarca" data-so="${esc(o.so_id)}">${soMarcaTxt(o.marca)}<button class="go" data-mso="${esc(o.so_id)}" style="margin:6px 0">✍️ ${o.marca ? 'Cambiar lo que salió' : 'Marcar qué salió'}</button><div class="sopap" data-so="${esc(o.so_id)}"></div><div class="soext" data-n="${esc(o.number)}"></div></div>`}
             <table><tr><th>Producto</th><th>Sin facturar</th><th>Zoho dice</th></tr>${o.lineas.map(l => `<tr><td>${esc(l.name)}</td><td class="n">${nn(l.pendiente)}</td>
               <td class="n ${Number(l.saldo ?? 0) - Number(l.pendiente) < 0 ? 'neg' : ''}">${nn(l.saldo ?? 0)}</td></tr>`).join('')}</table></details>`).join('')
           : '<p class="help">✅ No hay órdenes sin factura.</p>';
         $('#l').querySelectorAll('[data-fac]').forEach(b => b.onclick = () => openDoc(b.dataset.fac, 'inv'));
         $('#l').querySelectorAll('details.card').forEach(dt => dt.addEventListener('toggle', () => { const e = dt.querySelector('.soext[data-n]'); if (dt.open && e && !e.dataset.ok) { e.dataset.ok = 1; extras(e, 'so', e.dataset.n); } }));
         $('#l').querySelectorAll('[data-mso]').forEach(b => b.onclick = () => soMarcar(O.find(o => o.so_id === b.dataset.mso), b.closest('details'), go));
+        $('#l').querySelectorAll('.sopap[data-so]').forEach(e => soPapel(e, O.find(o => o.so_id === e.dataset.so)));
       };
       document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { vista = b.dataset.v; document.querySelectorAll('[data-v]').forEach(x => x.classList.toggle('on', x === b)); go().catch(e => { $('#l').innerHTML = `<p class="err">${esc(e.message)}</p>`; }); });
       $('#b').onclick = () => go().catch(e => { $('#l').innerHTML = `<p class="err">${esc(e.message)}</p>`; });
@@ -805,6 +806,27 @@ async function agregados() {
 }
 // Marcar una Sales Order (sin factura todavía) con lo que salió. Al llegar la factura, se pasa sola.
 const soMarcaTxt = m => !m ? '' : `<div class="m">${m.estado === 'falto' ? '⚠️ Marcada: faltó algo' : '✅ Marcada: salió completa'} · ${when(m.marked_at)}${m.aplicado_inv ? ` · pasada a <b>${esc(m.aplicado_inv)}</b>` : ' · pasa sola a la factura cuando el jefe la haga'}</div>`;
+// Subir el papel de una Sales Order sin factura. Pasa solo a la factura cuando el jefe la hace. La IA no lo lee sola.
+function soPapel(el, o) {
+  if (!el || !o) return;
+  const n = Number(o.papeles || 0);
+  el.innerHTML = `<label class="ghost" style="display:inline-block;margin:4px 0;cursor:pointer">📎 ${n ? 'Subir más papel' : 'Subir el papel (PDF o foto)'}
+      <input type="file" accept="application/pdf,image/*" multiple hidden></label>
+    <div class="m">${n ? `📄 ${n} página${n > 1 ? 's' : ''} subida${n > 1 ? 's' : ''} · pasa${n > 1 ? 'n' : ''} sola${n > 1 ? 's' : ''} a la factura cuando el jefe la haga` : ''}</div><div class="m sopst"></div>`;
+  el.querySelector('input').onchange = async ev => {
+    const fs = [...ev.target.files]; if (!fs.length) return;
+    const st = el.querySelector('.sopst'), d = { kind:'so', doc_id:o.so_id, number:o.number };
+    let k = 0;
+    try {
+      for (const f of fs) {
+        if (/pdf/i.test(f.type) || /\.pdf$/i.test(f.name)) k += await pdfAPaginas(new Uint8Array(await f.arrayBuffer()), (b, i, t) => { st.textContent = `Subiendo página ${i} de ${t}…`; return uploadBlob(d, b, 'escaneo'); });
+        else { st.textContent = 'Subiendo foto…'; await uploadBlob(d, await toJpeg(f, 2000), 'escaneo'); k++; }
+      }
+      o.papeles = n + k; soPapel(el, o);
+      el.querySelector('.sopst').textContent = `✓ Subido (${k} página${k > 1 ? 's' : ''}).`;
+    } catch (e) { st.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  };
+}
 function soMarcar(o, card, recargar) {
   const prev = new Map((o.marca?.lineas || []).map(l => [l.item_id, Number(l.salio)]));
   const L = o.lineas.filter(l => l.item_id);
@@ -826,8 +848,9 @@ function soMarcar(o, card, recargar) {
   });
   box.querySelector('#sotodo').onclick = () => box.querySelectorAll('.pzi').forEach(row => { row.querySelector('input').value = row.dataset.q; pinta(row); });
   const cerrar = () => {
-    box.innerHTML = `${soMarcaTxt(o.marca)}<button class="go" data-mso="${esc(o.so_id)}" style="margin:6px 0">✍️ ${o.marca ? 'Cambiar lo que salió' : 'Marcar qué salió'}</button><div class="soext"></div>`;
+    box.innerHTML = `${soMarcaTxt(o.marca)}<button class="go" data-mso="${esc(o.so_id)}" style="margin:6px 0">✍️ ${o.marca ? 'Cambiar lo que salió' : 'Marcar qué salió'}</button><div class="sopap"></div><div class="soext"></div>`;
     box.querySelector('[data-mso]').onclick = () => soMarcar(o, card, recargar);
+    soPapel(box.querySelector('.sopap'), o);
     extras(box.querySelector('.soext'), 'so', o.number);
   };
   box.querySelector('#socancel').onclick = cerrar;
