@@ -8,6 +8,11 @@ const ORT = process.env.ORT_DIST; const OUT = process.env.OUT;
 const R = []; const ok = (n, c, i = '') => { R.push(c); console.log(c ? 'PASS' : 'FAIL', n, i); };
 (async () => {
   const S = make(); S.pics = {}; S.picFiles = {};
+  // Dos productos nuevos con fotos de antes: una en estante (se convierte) y una ya blanca (no se toca).
+  const P1 = 'new/11111111-1111-4111-8111-111111111111.jpg', P2 = 'new/22222222-2222-4222-8222-222222222222.jpg';
+  S.picFiles[P1] = __dirname + '/estante.jpg'; S.picFiles[P2] = __dirname + '/blanca.jpg';
+  const nw = (ref, name, photo) => ({ item_ref: ref, name, kind: 'eligible', count_unit: 'MC', zoho_status: 'new_in_count', added_by: 'x', photo });
+  S.cut.push(nw('NEW-aaa', 'MIRAGE GR 2009', P1), nw('NEW-bbb', 'KM GROMMETS', P2));
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ ...devices['Galaxy S9+'] }); const p = await ctx.newPage();
   p.on('console', m => console.log('console:', m.text().slice(0, 200))); p.on('requestfailed', q => console.log('reqfail', q.url().slice(0, 120), q.failure()?.errorText));
@@ -21,6 +26,13 @@ const R = []; const ok = (n, c, i = '') => { R.push(c); console.log(c ? 'PASS' :
   await p.goto(BASE);
   await p.fill('#email', 'owner@lab'); await p.fill('#pw', 'pw'); if (await p.locator('#dev').count()) await p.selectOption('#dev', 'S23');
   await p.click('[data-act=login]'); await p.waitForSelector('.prog'); await p.waitForTimeout(500);
+  await p.waitForFunction(() => /fotos? de productos nuevos ahora con fondo blanco/.test(document.body.innerText), null, { timeout: 60000 }).catch(() => {});
+  const c1 = S.cut.find(x => x.item_ref === 'NEW-aaa').photo, c2 = S.cut.find(x => x.item_ref === 'NEW-bbb').photo;
+  ok('foto vieja en estante → convertida sola (sin botón)', c1 !== P1 && /^new\/[0-9a-f-]{36}\.jpg$/.test(c1), c1);
+  ok('foto que ya era blanca no se toca', c2 === P2);
+  ok('aviso "1 foto … con fondo blanco"', /1 foto de productos nuevos ahora con fondo blanco/.test(await p.evaluate(() => document.body.innerText)));
+  await p.reload(); await p.waitForSelector('.prog'); await p.waitForTimeout(4000);
+  ok('no se repite al reabrir', S.cut.find(x => x.item_ref === 'NEW-aaa').photo === c1 && !/ahora con fondo blanco/.test(await p.evaluate(() => document.body.innerText)));
   await p.fill('#q', 'FLAVOR 0004'); await p.waitForTimeout(200); await p.click('[data-open=R4]'); await p.waitForTimeout(300);
   await p.evaluate(() => document.activeElement?.blur()); await p.evaluate(() => document.body.classList.remove('typing'));
   ok('casilla "Fondo blanco" marcada por defecto', await p.locator('.wbgchk').isChecked());

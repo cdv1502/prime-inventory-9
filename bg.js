@@ -23,13 +23,20 @@ function load() {
 // ¿El modelo ya está en el equipo? (para avisar que la primera vez tarda)
 export async function bgCached() { try { return !!(await (await caches.open('pi9-modelo-1')).match(MODEL)); } catch { return false; } }
 // Devuelve un JPG con el producto sobre fondo blanco, recortado con un margen. max = lado mayor.
+// ¿La foto ya tiene fondo blanco? (las 4 esquinas casi blancas)
+export async function looksWhite(file) {
+  const img = await createImageBitmap(file), c = new OffscreenCanvas(img.width, img.height), x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, 0, 0);
+  return [[1, 1], [img.width - 2, 1], [1, img.height - 2], [img.width - 2, img.height - 2]]
+    .every(([a, b]) => Math.min(...x.getImageData(a, b, 1, 1).data.slice(0, 3)) > 240);
+}
 export async function whiteBg(file, max = 1280) {
   const { ort, s } = await load();
   const img = await createImageBitmap(file);
   const k = Math.min(1, max / Math.max(img.width, img.height));
   const W = Math.round(img.width * k), H = Math.round(img.height * k);
   // entrada del modelo: 320x320, normalizada
-  const sc = new OffscreenCanvas(SIZE, SIZE), sx = sc.getContext('2d'); sx.drawImage(img, 0, 0, SIZE, SIZE);
+  const sc = new OffscreenCanvas(SIZE, SIZE), sx = sc.getContext('2d', { willReadFrequently: true }); sx.drawImage(img, 0, 0, SIZE, SIZE);
   const px = sx.getImageData(0, 0, SIZE, SIZE).data, n = SIZE * SIZE, inp = new Float32Array(3 * n);
   const mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225];
   for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) inp[c * n + i] = (px[i * 4 + c] / 255 - mean[c]) / std[c];

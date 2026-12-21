@@ -76,7 +76,7 @@ async function sync({ full = false } = {}) {
   } catch (e) {
     if (String(e.message) === 'SIN_SESION' || /JWT|ACCESO/.test(e.message)) { S.err = 'Sesión vencida o sin permiso. Vuelve a entrar.'; }
     else S.err = navigator.onLine ? `No se pudo sincronizar: ${e.message}` : null;
-  } finally { S.syncing = false; if (sig() !== before || full) render(); else renderHeader(); }
+  } finally { S.syncing = false; if (sig() !== before || full) render(); else renderHeader(); setTimeout(autoWhite, 1500); }
 }
 function renderHeader() {
   const el = document.querySelector('header');
@@ -239,6 +239,31 @@ const photoBtn = (id, label) => `<label class="b alt photobtn">📷 ${label}<inp
 // Fondo blanco automático (en el teléfono, gratis). Se puede apagar con la casilla; el equipo lo recuerda.
 const wbgOn = () => localStorage.getItem('pi9.whitebg') !== '0';
 let bgNote = '';
+// Titular: las fotos de productos nuevos que se tomaron sin fondo blanco se convierten solas, una vez,
+// en segundo plano. La foto original queda guardada en la central (solo se cambia cuál se muestra).
+async function autoWhite() {
+  if (S.wbgPass || S.me?.role !== 'owner' || !wbgOn() || !navigator.onLine || !S.campaign) return;
+  const done = new Set((await kvGet('wbgDone')) || []);
+  const todo = S.items.filter(i => i.new && i.photo && !done.has(i.photo));
+  S.wbgPass = true; if (!todo.length) return;
+  let changed = 0;
+  try {
+    const { whiteBg, looksWhite } = await import('./bg.js');
+    for (const it of todo) {
+      try {
+        const url = (await photoUrls([it.photo], 3600))[it.photo]; if (!url) continue;
+        const orig = await (await fetch(url)).blob();
+        if (await looksWhite(orig)) { done.add(it.photo); continue; }
+        const blob = await shrink(await whiteBg(orig));
+        const path = await uploadPhoto(blob); await rpc('set_photo', { ref: it.ref, photo: path });
+        done.add(it.photo); done.add(path); S.photoUrl[path] = URL.createObjectURL(blob); changed++;
+      } catch { break; } // sin modelo o sin red: se intenta otra vez la próxima vez que abra la app
+      await kvSet('wbgDone', [...done]);
+    }
+  } catch {}
+  if (changed) { try { const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items); } catch {}
+    S.msg = `${changed} foto${changed > 1 ? 's' : ''} de productos nuevos ahora con fondo blanco.`; render(); }
+}
 async function prepPhoto(file) {
   bgNote = ''; if (!wbgOn()) return file;
   const { whiteBg, bgCached } = await import('./bg.js');
@@ -635,6 +660,7 @@ document.addEventListener('change', async ev => {
     if (!navigator.onLine) { S.err = 'Para subir la foto necesitas internet.'; render(); return; }
     try { S.err = null; S.msg = 'Subiendo foto…'; render();
       const path = await uploadPhoto(blob); await rpc('set_photo', { ref: S.open, photo: path });
+      if (wbgOn() && !bgNote) await kvSet('wbgDone', [...((await kvGet('wbgDone')) || []), path]);
       const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items);
       S.pic[path] = [URL.createObjectURL(blob), Date.now() + 6 * 86400000]; S.msg = 'Foto guardada.' + bgNote;
     } catch (e) { S.msg = null; S.err = `No se pudo subir la foto: ${e.message}`; }
