@@ -11,5 +11,6 @@ node tests/lab/pallet.test.js              # Pallet: envío abierto, cortes de i
 node tests/lab/pi9_sinred.test.js          # PI9: contar sin internet, cerrar la app, volver → se manda una sola vez
 PDFJS=/ruta/a/node_modules/ node tests/lab/audit.test.js   # Audit: login, papel de Drive → factura, IA, 🎥
 node tests/lab/credito.test.js            # Audit: cuadro de crédito de la IA (verde/amarillo/rojo, Recargar)
+node tests/lab/ordenes.test.js            # Audit: órdenes sin factura (conectar Zoho, por orden, por producto)
 ```
 `audit.test.js` necesita `pdfjs-dist@4.10.38` instalado (npm) y su ruta en `PDFJS`.

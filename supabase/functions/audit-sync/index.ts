@@ -1,3 +1,6 @@
+// Prime Audit | audit-sync v13: also reads Zoho Sales Orders (read-only, own token "zoho_so_refresh" in vault) into
+// audit.so_orders, to see orders not invoiced yet (Draft / not invoiced). A pending one-time code from the page
+// (audit.so_auth) is exchanged here for that token. POST {"so_only":true} runs only the Sales Order part.
 // Prime Audit | audit-sync v12: each run also reads the P.O. list (1 call) into audit.po_status (received_status).
 // v11: purchase receives (PR) and bills also save refs (P.O. number + linked bill / receive numbers), so the
 // page can show which P.O./Bill Zoho already received. Probe also reads purchasereceives/bills/purchaseorders (read-only).
@@ -53,13 +56,73 @@ Deno.serve(async(req)=>{
     if(!x?.access_token) throw Error("oauth_"+t+"_"+(x?.error||res.status));
     return toks[t]=x.access_token;
   };
-  const get=async(t:"docs"|"bills",path:string,q="")=>{
+  const get=async(t:"docs"|"bills"|"so",path:string,q="")=>{
     calls++;
-    const r=await fetch("https://www.zohoapis.com/inventory/v1/"+path+"?organization_id="+ORG+q,{redirect:"error",signal:AbortSignal.timeout(20000),headers:{Authorization:"Zoho-oauthtoken "+await token(t)}});
+    const r=await fetch("https://www.zohoapis.com/inventory/v1/"+path+"?organization_id="+ORG+q,{redirect:"error",signal:AbortSignal.timeout(20000),headers:{Authorization:"Zoho-oauthtoken "+await (t==="so"?soToken():token(t))}});
     const x=ids(await r.text());
     if(!r.ok||x?.code!==0) throw Error("zoho_"+path.split("/")[0]+"_"+r.status+"_"+(x?.code??"")+"_"+String(x?.message??"").slice(0,80));
     return x;
   };
+  // --- Sales Orders (solo lectura) ---
+  const CLIENTS:Record<string,[string,string]>={docs:[env("ZOHO_CLIENT_ID"),env("ZOHO_CLIENT_SECRET")],bills:[env("PWC_BILLS_CLIENT_ID"),env("PWC_BILLS_CLIENT_SECRET")]};
+  const oauth=async(params:Record<string,string>)=>{
+    const res=await fetch("https://accounts.zoho.com/oauth/v2/token",{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),body:new URLSearchParams(params)});
+    return await res.json().catch(()=>null);
+  };
+  let soInfo:{refresh?:string,code?:string}|null=null;
+  const soToken=async()=>{
+    if(toks.so) return toks.so;
+    if(!soInfo) soInfo=await rpc("token",{},"audit_so");
+    if(soInfo?.code){
+      // Código de un solo uso pegado en Audit: probar con cada cliente de Zoho que ya tenemos.
+      const code=soInfo.code; soInfo.code=undefined; let last="";
+      for(const [name,[c,s]] of Object.entries(CLIENTS)){
+        if(!c||!s) continue;
+        const x=await oauth({grant_type:"authorization_code",client_id:c,client_secret:s,code});
+        if(x?.refresh_token){
+          await rpc("conectado",{refresh:x.refresh_token,client:name},"audit_so");
+          soInfo.refresh=x.refresh_token; if(x.access_token) return toks.so=x.access_token; break;
+        }
+        last=String(x?.error||"sin_respuesta");
+      }
+      if(!soInfo.refresh){ await rpc("conectado",{error:"Zoho no aceptó el código ("+last+"). Genera uno nuevo y pégalo antes de 10 minutos."},"audit_so"); }
+    }
+    if(!soInfo?.refresh) throw Error("so_sin_permiso");
+    for(const [c,s] of Object.values(CLIENTS)){
+      if(!c||!s) continue;
+      const x=await oauth({grant_type:"refresh_token",client_id:c,client_secret:s,refresh_token:soInfo.refresh});
+      if(x?.access_token) return toks.so=x.access_token;
+    }
+    throw Error("oauth_so");
+  };
+  let soListed=0,soFetched=0;
+  const syncSO=async()=>{
+    for(let page=1;page<=3;page++){
+      const x=await get("so","salesorders","&per_page=200&page="+page+"&sort_column=last_modified_time&sort_order=D&filter_by=Status.All");
+      const sos=arr(x.salesorders).map((o:any)=>({id:String(o.salesorder_id??""),number:o.salesorder_number??"",date:o.date??"",
+        status:o.order_status??o.status??"",invoiced:o.invoiced_status??"",shipped:o.shipped_status??"",customer:o.customer_name??"",
+        reference:o.reference_number??"",created:o.created_time??"",modified:o.last_modified_time??""}));
+      soListed+=sos.length;
+      const r=sos.length?await rpc("save",{sos,limit:page===1?(body?.so_only?40:15):0},"audit_so"):{need:[]};
+      if(page===1) for(const id of (r.need||[]) as string[]){
+        try{
+          const d=(await get("so","salesorders/"+id)).salesorder;
+          if(!d||String(d.salesorder_id)!==id) throw Error("detail_mismatch");
+          const lines=arr(d.line_items).map((l:any)=>({item_id:l.item_id?String(l.item_id):"",name:l.name??l.item_name??"",sku:l.sku??"",
+            qty:Number(l.quantity)||0,qty_inv:Number(l.quantity_invoiced)||0}));
+          await rpc("lines",{id,lines,modified:d.last_modified_time??"",status:d.order_status??d.status??"",invoiced:d.invoiced_status??"",created:d.created_time??""},"audit_so");
+          soFetched++;
+        }catch(e){skipped.push("so:"+String((e as Error).message).slice(0,60));}
+      }
+      const last=sos[sos.length-1];
+      // Página 2-3 solo la primera vez (tabla casi vacía), hasta cubrir 45 días.
+      if(!x.page_context?.has_more_page||!last||Date.parse(last.date||"2000-01-01")<Date.now()-45*864e5||Number(r.antes)>=250) break;
+    }
+  };
+  if(body?.so_only){
+    try{ await syncSO(); }catch(e){ skipped.push("so:"+String((e as Error).message).slice(0,80)); }
+    return reply({calls,soListed,soFetched,skipped});
+  }
   if(body?.history){
     try{
       const x=await get("docs","invoices/"+encodeURIComponent(String(body.history))+"/comments");
@@ -97,6 +160,8 @@ Deno.serve(async(req)=>{
         received:o.received_status??"",billed:o.billed_status??"",order:o.order_status??o.status??"",qty:o.total_ordered_quantity??"",yet:o.quantity_yet_to_receive??"",modified:o.last_modified_time??""}));
       if(pos.length) await rpc("save",{pos},"audit_po");
     }catch(e){skipped.push("po:"+String((e as Error).message).slice(0,60));}
+    // Sales Orders: solo si ya hay permiso (o un código pendiente).
+    try{ await syncSO(); }catch(e){ const m=String((e as Error).message); if(m!=="so_sin_permiso") skipped.push("so:"+m.slice(0,60)); }
     const todo=limit?await rpc("take",{limit}):[];
     for(const q of todo as {kind:string,id:string}[]){
       try{
