@@ -229,9 +229,9 @@ function setTyping(on) {
 function qtyPreview() {
   const el = $('#qtyprev'), inp = $('#qty'); if (!el || !inp) return;
   const n = parseInt(inp.value, 10), cur = Number(el.dataset.t || 0), u = el.dataset.u || '';
-  const b = $('[data-act=add]');
+  const b = $('#addbtn');
   if (Number.isFinite(n) && n > 0) {
-    el.innerHTML = `Vas a agregar <b>${n} ${h(u)}</b> → total <b class="pos">${cur + n} ${h(u)}</b>`; el.hidden = false;
+    el.innerHTML = `<span>Vas a agregar <b>${n} ${h(u)}</b> → total <b class="pos">${cur + n} ${h(u)}</b></span><span class="tapadd">✓ Agregar ${n}</span>`; el.hidden = false;
     if (b) b.textContent = `Agregar ${n}`;
   } else { el.hidden = true; if (b) b.textContent = 'Agregar'; }
 }
@@ -292,8 +292,8 @@ function viewItem() {
     : `<button class="b alt" style="margin-top:6px" data-act="recount">↻ Reconteo (reemplaza ${t} ${h(i.unit)})</button>`}</div>` : ''}
   <div class="card qcard"><label for="qty"><b>¿Cuántos encontraste?</b> <span class="muted">en ${h(i.unit)}${t !== null ? ' · se suma al total' : ''}</span></label>
     <div class="stepper"><button class="b alt" data-act="minus" aria-label="Menos">−</button><input id="qty" type="number" inputmode="numeric" min="1" step="1" placeholder="0" enterkeyhint="done"><button class="b alt" data-act="plus" aria-label="Más">+</button></div>
-    <div class="preview" id="qtyprev" data-t="${t ?? 0}" data-u="${h(i.unit)}" hidden></div>
-    <div class="grid2" style="margin-top:8px"><button class="b go" data-act="add">Agregar</button><button class="b alt" data-act="zero">No hay ninguno (0)</button></div>
+    <button class="preview" id="qtyprev" data-act="add" data-t="${t ?? 0}" data-u="${h(i.unit)}" hidden></button>
+    <div class="grid2" style="margin-top:8px"><button class="b go" id="addbtn" data-act="add">Agregar</button><button class="b alt" data-act="zero">No hay ninguno (0)</button></div>
     ${cf && (cf.op === 'count' || cf.op === 'zero') ? `<div class="popbg" data-act="cancel"></div><div class="confirm pop" role="dialog" aria-modal="true">${cf.op === 'zero' ? `¿Confirmas que buscaste y <b>no hay ninguno</b> de este producto?` : `¿Agregar <b>${cf.qty} ${h(i.unit)}</b>? El total pasará a <b>${(t ?? 0) + cf.qty} ${h(i.unit)}</b>.`}${cf.op === 'count' && others.length ? `<div class="warnbox">⚠ Ya lo contó ${otherTxt}. ¿Estos ${cf.qty} están en <b>otro lugar</b>? Si es el mismo lugar que ya contaron, toca <b>Cancelar</b>.</div>` : ''}${warn.map(w => `<div class="warnbox">⚠ ${h(w)}</div>`).join('')}<div class="muted">Enter = Confirmar · Esc = Cancelar</div>
       <div class="grid2" style="margin-top:8px"><button class="b go" data-act="ok">Confirmar</button><button class="b alt" data-act="cancel">Cancelar</button></div></div>` : ''}
   </div>
@@ -466,6 +466,8 @@ function render() {
     const body = { count: viewCount, mine: viewMine, assign: viewAssign, progress: viewProgress, report: viewReport, admin: viewAdmin }[S.tab] || viewCount;
     root.innerHTML = `<div class="top">${header()}${nav()}</div>` + `<main class="${S.tab === 'count' && wide() ? 'wide' : ''}">${S.tab === 'count' && !S.open && !wide() ? notes() : ''}${body()}</main>`;
   }
+  // El aviso de Confirmar va al nivel de la página para que nada (encabezado, panel) lo tape.
+  root.querySelectorAll('main .popbg, main .confirm.pop').forEach(el => root.appendChild(el));
   for (const [id, v] of Object.entries(keep)) { const el = document.getElementById(id); if (el && id !== 'q' && el.value !== v && v !== '') el.value = v; }
   if (S.focusQty && $('#qty')) { S.focusQty = false; $('#qty').focus(); }
   else if (focus && $('#' + focus)) { const el = $('#' + focus); el.focus(); try { el.setSelectionRange(pos, pos); } catch {} }
@@ -786,7 +788,7 @@ document.addEventListener('keydown', ev => {
   if (ev.key === 'Enter') {
     if (ev.target.id === 'q') { const first = document.querySelector('.list [data-open]'); if (first) { ev.preventDefault(); first.click(); } return; }
     if (S.confirm && ['count', 'zero'].includes(S.confirm.op)) return click('[data-act=ok]');
-    if (ev.target.id === 'qty') return click('[data-act=add]');
+    if (ev.target.id === 'qty') return click('#addbtn');
     if (ev.target.id === 'rqty') return click('[data-act=okrecount]');
   }
   if (ev.key === 'Escape') { if (S.confirm) return click('[data-act=cancel]'); if (S.open) { S.open = null; S.saved = null; render(); } return; }

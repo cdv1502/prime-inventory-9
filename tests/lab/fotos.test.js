@@ -32,11 +32,14 @@ const SHOTS = process.env.SHOTS; const PICS = process.env.PICS ? JSON.parse(proc
   ok('modo escribiendo: foto grande y registros ocultos', !(await c.locator('.icard').isVisible()) && !(await c.locator('.regs').isVisible()));
   await c.fill('#qty', '12'); await c.waitForTimeout(100);
   ok('aviso "Vas a agregar 12"', /Vas a agregar 12 .*total 12/.test(await c.textContent('#qtyprev')), await c.textContent('#qtyprev'));
-  ok('botón dice "Agregar 12"', (await c.textContent('[data-act=add]')).trim() === 'Agregar 12');
+  ok('botón dice "Agregar 12"', (await c.textContent('#addbtn')).trim() === 'Agregar 12');
   const box = await c.locator('#qty').boundingBox();
   ok('el número queda arriba (no lo tapa un teclado de ~45% de pantalla)', box.y + box.height < 740 * 0.55, 'y=' + Math.round(box.y));
   if (SHOTS) { await c.evaluate(() => { const k = document.createElement('div'); k.id = 'fakekb'; k.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:45vh;background:#2b2f36;color:#fff;display:flex;align-items:center;justify-content:center;font:20px sans-serif;z-index:99'; k.textContent = 'teclado numérico'; document.body.appendChild(k); }); await c.screenshot({ path: SHOTS + '/3_escribiendo.png' }); await c.evaluate(() => document.getElementById('fakekb').remove()); }
-  await c.click('[data-act=add]'); await c.waitForTimeout(200);
+  const pb = await c.locator('#qtyprev').boundingBox();
+  ok('botón "✓ Agregar 12" queda arriba del teclado', pb && pb.y + pb.height < 740 * 0.55 && /Agregar 12/.test(await c.textContent('#qtyprev')), pb && 'abajo=' + Math.round(pb.y + pb.height));
+  if (SHOTS) await c.screenshot({ path: SHOTS + '/7_agregar_arriba.png' });
+  await c.click('#qtyprev'); await c.waitForTimeout(200);
   ok('confirmación visible en modo escribiendo', await c.locator('[data-act=ok]').isVisible());
   const cb = await c.locator('.confirm.pop').boundingBox();
   ok('confirmación sale ARRIBA (no la tapa el teclado)', cb && cb.y < 30 && cb.y + cb.height < 740 * 0.55, cb && `y=${Math.round(cb.y)} alto=${Math.round(cb.height)}`);
