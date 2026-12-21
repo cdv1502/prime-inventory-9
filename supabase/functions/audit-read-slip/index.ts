@@ -144,7 +144,9 @@ Deno.serve(async (req) => {
     const by = new Map<number, any>(r.parsed_output.lineas.filter((x: any) => Number.isInteger(x?.pos) && ESTADOS.has(x?.estado)).map((x: any) => [x.pos, x]));
 
     // Paso 2: revisar con más cuidado las líneas con números a mano o que no se vieron.
-    const revisar = inp.lineas.filter((l: any) => { const x = by.get(l.pos); return x && (x.estado === "cantidad_cambiada" || x.estado === "no_se_ve"); });
+    // "Buscar el error" de un producto (body.item_id): la segunda lectura (más cara) solo mira la línea de ese producto.
+    const foco = body.item_id ? String(body.item_id) : "";
+    const revisar = inp.lineas.filter((l: any) => { const x = by.get(l.pos); return (!foco || l.item_id === foco) && x && (x.estado === "cantidad_cambiada" || x.estado === "no_se_ve"); });
     const ver = new Map<number, any>();
     if (revisar.length && imgs.length && Number(inp.gasto_mes) + cost < LIMITE_MES) {
       const pags = [...new Set(revisar.map((l: any) => Number(by.get(l.pos)?.pagina)).filter((n: number) => n >= 1 && n <= imgs.length))].sort((a, b) => a - b);

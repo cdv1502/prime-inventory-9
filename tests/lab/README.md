@@ -13,5 +13,6 @@ PDFJS=/ruta/a/node_modules/ node tests/lab/audit.test.js   # Audit: login, papel
 node tests/lab/credito.test.js            # Audit: cuadro de crédito de la IA (verde/amarillo/rojo, Recargar)
 node tests/lab/ordenes.test.js            # Audit: órdenes sin factura (conectar Zoho, por orden, por producto)
 node tests/lab/historia.test.js           # Audit: historia de un producto (llegó vs vendido)
+node tests/lab/buscar_error.test.js       # Audit: Buscar el error (pistas + leer papeles de Drive con IA al tocar)
 ```
 `audit.test.js` necesita `pdfjs-dist@4.10.38` instalado (npm) y su ruta en `PDFJS`.

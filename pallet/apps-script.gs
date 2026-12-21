@@ -115,17 +115,26 @@ function count_(folder) {
   return { n: n, de: de };
 }
 
-// docs = [{ id:'INV-18846', alt:['SO-08927'] }]  →  { 'INV-18846': { found, url, videos, esperadas, papeles } }
+// docs = [{ id:'INV-18846', alt:['SO-08927'], files?:true }]  →  { 'INV-18846': { found, url, videos, esperadas, papeles, files? } }
 function status_(docs) {
   const m = map_(), res = {};
   docs.slice(0, 80).forEach(d => {
     const cands = [d.id].concat(d.alt || []);
     let f = null; for (let i = 0; i < cands.length && !f; i++) f = m[key_(cands[i])] || null;
     if (!f) { res[d.id] = { found: false }; return; }
-    const v = count_(sub_(f, 'videos', false)), p = count_(sub_(f, 'invoice', false));
+    const inv = sub_(f, 'invoice', false), v = count_(sub_(f, 'videos', false)), p = count_(inv);
     res[d.id] = { found: true, name: f.getName(), url: f.getUrl(), videos: v.n, esperadas: v.de, papeles: p.n };
+    if (d.files) res[d.id].files = papeles_(inv); // "Buscar el error" de Prime Audit: trae los papeles de esta factura
   });
   return res;
+}
+
+// PDF y fotos de la carpeta "invoice" (aunque Prime Audit ya los haya marcado), el más nuevo primero.
+function papeles_(inv) {
+  const res = []; if (!inv) return res;
+  const it = inv.getFiles();
+  while (it.hasNext()) { const f = it.next(); if (esPapel_(f)) res.push({ id: f.getId(), name: f.getName(), mime: f.getMimeType(), size: f.getSize(), creado: f.getDateCreated().toISOString() }); }
+  return res.sort((a, b) => a.creado < b.creado ? 1 : -1).slice(0, 5);
 }
 
 function start_(b) {
