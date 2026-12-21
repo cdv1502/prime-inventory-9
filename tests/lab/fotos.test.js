@@ -64,6 +64,23 @@ const SHOTS = process.env.SHOTS; const PICS = process.env.PICS ? JSON.parse(proc
   // contador no puede cambiar fotos
   await c.click('[data-act=back] >> visible=true').catch(() => {}); await c.waitForTimeout(200);
   ok('contador no ve botón cambiar foto', !(await c.locator('#zphoto').count()));
+  // --- Teléfono que guardó la lista ANTES de que existieran las fotos (caso S25 del 21 dic): al abrir debe traerlas solas.
+  const saved = S.pics; S.pics = {};
+  const v = await mk('owner@lab', devices['Galaxy S9+']); await login(v, 'owner@lab');
+  ok('lista vieja sin fotos (antes)', (await v.locator('.list .item .lt img').count()) === 0);
+  S.pics = saved; await v.reload(); await v.waitForSelector('.prog'); await v.waitForTimeout(1500);
+  const n2 = await v.locator('.list .item .lt img').count();
+  ok('al reabrir la app aparecen las fotos sin tocar nada', n2 > 50, n2 + ' fotos');
+  // --- Letrero "Zoho cambió N productos": se puede cerrar y vuelve solo si cambia el número.
+  S.moves = Array.from({ length: 14 }, (_, k) => ({ ref: 'R' + k, sin_decidir: 0 }));
+  await v.reload(); await v.waitForSelector('.prog'); await v.waitForTimeout(1200);
+  ok('letrero muestra 14 productos', /Zoho cambió 14/.test(await v.textContent('header')));
+  await v.click('[data-act=livehide]'); await v.waitForTimeout(300);
+  ok('"Entendido" quita el letrero', !(await v.locator('.stalebox').count()));
+  await v.reload(); await v.waitForSelector('.prog'); await v.waitForTimeout(1200);
+  ok('sigue quitado al reabrir', !(await v.locator('.stalebox').count()));
+  S.moves.push({ ref: 'R99', sin_decidir: 0 }); await v.reload(); await v.waitForSelector('.prog'); await v.waitForTimeout(1200);
+  ok('vuelve si Zoho cambia otro producto', /Zoho cambió 15/.test(await v.textContent('header')));
   await browser.close();
   const f = R.filter(r => r[0] === 'FAIL').length; console.log(`\n${R.length - f}/${R.length} PASS`); process.exit(f ? 1 : 0);
 })();
