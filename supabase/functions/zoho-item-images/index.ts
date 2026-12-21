@@ -62,6 +62,20 @@ Deno.serve(async (req: Request) => {
         if (!u.ok) throw Error("storage " + u.status);
       }
     };
+    // Tamaño (ancho×alto) leyendo solo la cabecera JPEG/PNG, sin abrir la foto (abrir una muy grande tumba la función).
+    const dims = (b: Uint8Array): number => {
+      if (b[0] === 0x89 && b[1] === 0x50) return ((b[16] << 24 | b[17] << 16 | b[18] << 8 | b[19]) >>> 0) * ((b[20] << 24 | b[21] << 16 | b[22] << 8 | b[23]) >>> 0);
+      if (b[0] === 0xff && b[1] === 0xd8) {
+        let i = 2;
+        while (i + 9 < b.length) {
+          if (b[i] !== 0xff) { i++; continue; }
+          const mk = b[i + 1], len = b[i + 2] << 8 | b[i + 3];
+          if (mk >= 0xc0 && mk <= 0xcf && mk !== 0xc4 && mk !== 0xc8 && mk !== 0xcc) return (b[i + 5] << 8 | b[i + 6]) * (b[i + 7] << 8 | b[i + 8]);
+          i += 2 + len;
+        }
+      }
+      return 0;
+    };
     let cpu = 0; const ok: string[] = [], bad: string[] = [];
     // 1) Fotos de internet que el titular ya aprobó
     if (st.web) {
@@ -93,8 +107,19 @@ Deno.serve(async (req: Request) => {
         const r = await fetch(`https://www.zohoapis.com/inventory/v1/items/${it.z}/image?organization_id=${org}`, { headers: zh });
         if (!r.ok || !(r.headers.get("content-type") || "").startsWith("image/")) throw Error("zoho " + r.status);
         const raw = new Uint8Array(await r.arrayBuffer());
-        const c0 = performance.now(); const [t, m] = await shrink(raw); cpu += performance.now() - c0;
         const path = `zoho/${it.z}-${it.d}`;
+        if (dims(raw) > 4_000_000) {
+          // Foto enorme: no se puede achicar aquí. Si pesa poco se guarda tal cual; si no, queda sin foto (se toma con el teléfono).
+          if (raw.length > 1_500_000) throw Error("muy grande " + raw.length);
+          const ct = (r.headers.get("content-type") || "image/jpeg").split(";")[0];
+          for (const suf of ["-t.jpg", "-m.jpg"]) {
+            const u = await fetch(`${base}/storage/v1/object/pi9-fotos/${path}${suf}`, { method: "POST", headers: { ...sh, "Content-Type": ct, "x-upsert": "true" }, body: raw });
+            if (!u.ok) throw Error("storage " + u.status);
+          }
+          await job("done", { z: it.z, d: it.d, base: path, bytes: raw.length * 2 });
+          ok.push(it.z + " (original)"); continue;
+        }
+        const c0 = performance.now(); const [t, m] = await shrink(raw); cpu += performance.now() - c0;
         await save(path, t, m);
         await job("done", { z: it.z, d: it.d, base: path, bytes: t.length + m.length });
         ok.push(it.z);
