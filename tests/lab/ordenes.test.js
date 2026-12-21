@@ -10,12 +10,18 @@ const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordene
 (async () => {
   const br = await chromium.launch(); const ctx = await br.newContext({ ...devices['Galaxy S9+'] }); const pg = await ctx.newPage();
   const errs = []; pg.on('pageerror', e => errs.push(e.message));
-  const S = { conectado: false, code: null, error: null, polls: 0 };
+  const S = { conectado: false, code: null, error: null, polls: 0, ex: [] };
   await pg.route('https://atjrwishikmvbjnvwnrs.supabase.co/**', async r => {
     const q = r.request(), p = new URL(q.url()).pathname, j = (b, s = 200) => r.fulfill({ status: s, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(b) });
     if (p === '/rest/v1/rpc/audit_read') { const b = q.postDataJSON(); return j(b.op === 'estado' ? ESTADO : []); }
     if (p === '/rest/v1/rpc/audit_conteo') return j({ campana: null });
     if (p === '/rest/v1/rpc/audit_credito') return j(null);
+    if (p === '/rest/v1/rpc/audit_items') return j([{ item_id: '55', name: 'KAR 250 SHEBA' }]);
+    if (p === '/rest/v1/rpc/audit_extras') { const b = q.postDataJSON();
+      if (b.op === 'agregar') { S.ex.push({ id: S.ex.length + 1, kind: b.p.kind, number: b.p.number, item_id: b.p.item_id, name: 'KAR 250 SHEBA', qty: b.p.qty, nota: b.p.nota, en_zoho: false, factura: null, created_at: new Date().toISOString() }); S.agregar = b.p; return j(S.ex.at(-1)); }
+      if (b.op === 'quitar') { S.ex = S.ex.filter(x => String(x.id) !== String(b.p.id)); return j({ ok: true }); }
+      if (b.op === 'pendientes') return j({ n: S.ex.filter(x => !x.en_zoho).length });
+      return j(S.ex); }
     if (p === '/rest/v1/rpc/audit_ordenes') {
       const b = q.postDataJSON();
       if (b.op === 'codigo') { S.code = b.p.code; return j({ ok: true }); }
@@ -52,10 +58,19 @@ const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordene
   await pg.click('[data-mso="1"]');
   ok('al cambiar, vuelve con lo marcado (RAQASA 0)', await pg.inputValue('.pzi[data-it="9"] input') === '0' && await pg.inputValue('.pzi[data-it="7"] input') === '2');
   await pg.click('#socancel'); await pg.waitForTimeout(300);
+  // Agregado a mano: salió algo que no está en la orden.
+  await pg.click('details.card:has-text("SO-09020") [data-xa]'); await pg.fill('details.card:has-text("SO-09020") .xq', 'kar');
+  await pg.click('details.card:has-text("SO-09020") .opt'); await pg.fill('details.card:has-text("SO-09020") .xc', '2'); await pg.click('details.card:has-text("SO-09020") .xok');
+  await pg.waitForSelector('text=Falta que el jefe lo ponga');
+  ok('agrega KAR 250 SHEBA +2 a la SO-09020', S.agregar?.kind === 'so' && S.agregar.number === 'SO-09020' && S.agregar.item_id === '55' && S.agregar.qty === 2, JSON.stringify(S.agregar));
   await pg.click('[data-v="p"]'); await pg.waitForTimeout(400);
   const t2 = (await pg.textContent('#l')).replace(/\s+/g, ' ');
   ok('por producto: Zoho dice 0, sin factura 2, quedaría −2', /Zoho dice 0/.test(t2) && /sin factura 2/.test(t2) && /quedaría -2|quedaría −2/.test(t2), t2.slice(0, 160));
   await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('[data-a="ordenes:"]');
+  ok('Hoy: cuadro de agregados sin poner en Zoho', /Agregados a mano sin poner en Zoho: 1/.test((await pg.textContent('[data-a="agregados:"]')).replace(/\s+/g, ' ')));
+  await pg.click('[data-a="agregados:"]'); await pg.waitForSelector('text=KAR 250 SHEBA');
+  ok('lista de agregados', /SO-09020/.test(await pg.textContent('#r')) && /Falta que el jefe/.test(await pg.textContent('#r')));
+  await pg.click('#atras'); await pg.waitForSelector('[data-a="ordenes:"]');
   ok('Hoy: cuadro con 1 orden', /Órdenes sin factura: 1/.test((await pg.textContent('[data-a="ordenes:"]')).replace(/\s+/g, ' ')));
   await pg.click('[data-a="producto:"]'); await pg.fill('#q', 'raqasa'); await pg.click('#b'); await pg.waitForTimeout(500);
   ok('Buscar producto muestra lo pedido sin factura', /Pedido en órdenes sin factura/.test(await pg.textContent('#r')));
