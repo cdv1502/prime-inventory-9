@@ -11,7 +11,8 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwA
   const S = { slip: [], subidas: 0, guardado: [], marcados: [], status: [] };
   const IA = {};
   const pistas = () => [
-    { orden: 1, tipo: 'devolucion', efecto: 'estante_menos', titulo: 'Devolución CN-980 (ARGUILA DEPOT, 2026-08-03): Zoho sumó +2', detalle: 'Si no regresó…', docs: ['CN-980', 'INV-18334'] },
+    { orden: 1, tipo: 'devolucion', efecto: 'estante_menos', titulo: 'Devolución CN-980 (ARGUILA DEPOT, 2026-08-03): Zoho sumó +2', detalle: 'Si no regresó…', docs: ['CN-980', 'INV-18334'], qty: 2 },
+    { orden: 3, tipo: 'sin_factura', efecto: 'estante_menos', titulo: 'SO-09019 (Hkahstore): 5 sin factura', detalle: '¿Ya salió?', docs: ['SO-09019'], qty: 5 },
     { orden: 7, tipo: 'cuentas', efecto: 'ok', titulo: 'Cuentas de Zoho: … debería quedar 0, Zoho dice 0', detalle: 'Zoho no tiene errores de suma.', docs: [] },
     ...[['INV-18849', 2, false, 'SO-09018'], ['INV-18846', 1, true, ''], ['INV-18831', 3, false, 'SO-08953']].map(([n, q, papel, refs]) => ({
       orden: 8, tipo: 'reciente', efecto: IA[n] ? (IA[n].salio < q ? 'estante_mas' : 'ok') : 'revisar', titulo: `${n}: ${q}`, detalle: papel ? 'Tiene papel' : 'Sin papel',
@@ -59,11 +60,18 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwA
   await pg.waitForSelector('[data-i]'); await pg.click('[data-i]');
   await pg.waitForSelector('#be', { timeout: 10000 });
   ok('botón Buscar el error en la historia', true);
-  await pg.click('#be'); await pg.waitForSelector('text=Lo que encontré');
+  await pg.click('#be'); await pg.waitForSelector('#pzest');
   let t = (await pg.textContent('#pz')).replace(/\s+/g, ' ');
-  ok('pista de devolución en "FALTE en el estante"', /FALTE en el estante.*CN-980/.test(t), t.slice(0, 160));
-  ok('lo que cuadra va plegado', await pg.$('#pz details.mas') !== null);
-  ok('muestra costo antes de leer: 3 invoices ~$0.03, máx $0.12, crédito $4.50', /3 invoices/.test(t) && /\$0\.03/.test(t) && /\$0\.12/.test(t) && /\$4\.50/.test(t), t.slice(-400));
+  ok('pregunta cuántas hay en el estante', /¿Cuántas cajas ves en el estante\?/.test(t) && /Escribe el número/.test(t), t.slice(0, 160));
+  ok('el detalle queda escondido en Ver todo', await pg.$('#pz details.mas') !== null && !(await pg.isVisible('text=Cuentas de Zoho')));
+  ok('botón de IA simple con costo: 3 papeles ~$0.03, máx $0.12, quedan $4.50', /Revisar 3 papeles con IA · ~\$0\.03/.test(t) && /\$0\.12/.test(t) && /\$4\.50/.test(t), t.slice(-300));
+  await pg.fill('#pzest', '0'); await pg.click('#pzok');
+  t = (await pg.textContent('#pzv')).replace(/\s+/g, ' ');
+  ok('estante 0 = Zoho 0 → cuadra, avisa 3 invoices sin revisar', /El estante cuadra/.test(t) && /3 invoices sin revisar/.test(t), t);
+  await pg.fill('#pzest', '3'); await pg.click('#pzok');
+  t = (await pg.textContent('#pzv')).replace(/\s+/g, ' ');
+  ok('estante 3 → sobran 3; no culpa a la devolución', /Sobran 3 cajas/.test(t) && !/CN-980/.test(t), t);
+  await pg.fill('#pzest', '0'); await pg.click('#pzok');
   ok('no llama a la IA sin tocar', S.slip.length === 0);
   await pg.click('#iago');
   await pg.waitForSelector('text=Listo.', { timeout: 20000 });
@@ -73,10 +81,23 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwA
   ok('IA con foco en el producto (item_id)', S.slip.length === 2 && S.slip.every(b => b.item_id === '9'), JSON.stringify(S.slip));
   ok('resultado: 18849 salió 0 de 2, 18846 salió 1 de 1', /INV-18849: salió 0 de 2/.test(log) && /INV-18846: salió 1 de 1/.test(log), log);
   ok('guarda lo leído para no pagar dos veces', S.guardado.length === 2 && S.guardado.find(g => g.number === 'INV-18849').salio === 0);
-  await pg.waitForFunction(() => /Papel: salió/.test(document.querySelector('#pz')?.textContent || ''), null, { timeout: 8000 });
-  t = (await pg.textContent('#pz')).replace(/\s+/g, ' ');
-  ok('al refrescar: 18849 pasa a "SOBRE en el estante" con lo del papel', /SOBRE en el estante.*INV-18849.*Papel: salió 0 de 2/.test(t), t.slice(0, 300));
-  ok('el botón de IA ahora solo ofrece lo que falta (1 invoice)', /Leer los papeles con IA \(1 invoice\)/.test(t), t.slice(-300));
+  await pg.waitForFunction(() => /Faltan/.test(document.querySelector('#pzv')?.textContent || ''), null, { timeout: 8000 });
+  t = (await pg.textContent('#pzv')).replace(/\s+/g, ' ');
+  ok('después de leer: 18849 no salió → deberían haber 2 → Faltan 2', /Faltan 2 cajas/.test(t) && /deberían haber 2/.test(t) && /INV-18849/.test(t), t);
+  ok('sospechoso #1 = CN-980 (mismo número) con acción', /Lo más probable:\s*Devolución CN-980.*coincide.*Pregunta si esa devolución regresó/.test(t), t);
+  ok('máximo 3 sospechosos', (await pg.$$('.pzs li')).length <= 3);
+  ok('recuerda el número del estante', await pg.inputValue('#pzest') === '0');
+  ok('el botón de IA ahora solo ofrece lo que falta (1 papel)', /Revisar 1 papel con IA/.test(await pg.textContent('#pz')));
+  // Atrás: de una factura vuelve a la historia del producto (abierta), y el botón atrás del teléfono vuelve a Hoy.
+  await pg.click('.pzs [data-d="CN-980"]');
+  await pg.waitForFunction(() => document.querySelector('nav .on')?.dataset.t === 'documento');
+  ok('abre el documento con botón ← Atrás', await pg.isVisible('#atras'));
+  await pg.click('#atras');
+  await pg.waitForSelector('text=Debería quedar', { timeout: 10000 });
+  ok('← Atrás vuelve a la historia del mismo producto', /DUD RAQASA/.test(await pg.textContent('#r')) && await pg.inputValue('#q') === 'raqasa');
+  await pg.goBack();
+  await pg.waitForSelector('[data-a="historia:"]', { timeout: 10000 });
+  ok('atrás del teléfono vuelve a Hoy (no sale de la app)', pg.url().startsWith('http://localhost:8099/audit/') && !(await pg.$('#atras')));
   ok('sin errores de página', !errs.length, errs.join(' | '));
   await br.close();
 })();

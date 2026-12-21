@@ -84,6 +84,9 @@
   details.card > summary { cursor:pointer; list-style:none; } details.card table { margin-top:8px; width:100%; }
   details.mas { margin-top:12px; } details.mas > summary { cursor:pointer; font-size:15px; padding:12px; border:1px solid var(--line); border-radius:10px; background:#fff; list-style:none; }
   details.mas > summary::before { content:'▸ '; } details.mas[open] > summary::before { content:'▾ '; }
+  .atras { display:block; margin:8px 12px 0; padding:8px 14px; font:inherit; font-size:15px; border:1px solid var(--line); border-radius:10px; background:var(--card); cursor:pointer; }
+  .pzv { font-size:20px; font-weight:700; margin:10px 0 4px; } .pzv.bad { color:#b42318; } .pzv.warn { color:#b54708; } .pzv.ok { color:#027a48; }
+  .pzs { padding-left:20px; margin:6px 0; } .pzs li { margin:8px 0; } #pzest { max-width:120px; }
   .pista { padding:8px 0; border-top:1px solid var(--line); } .pista .link { margin-right:6px; } .t.pzg { margin-top:12px; }
   @media print { header, nav, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } }
   @media (max-width:640px) { th.hide, td.hide { display:none; } }
@@ -260,7 +263,7 @@ const CASO = { abierto:'Abierto', avisado:'Avisado al jefe', corregido:'Corregid
 let autoIA = null; // al abrir un papel nuevo de Drive, la IA lo lee sola
 function openDoc(n, kind, ia) { autoIA = ia ? n : null; tab='documento'; shell(); docKind = kind || null; $('#q').value=n; $('#b').click(); }
 function goTab(t, f) { tab = t; if (f !== undefined) listFilter = f; shell(); }
-function salir() { localStorage.removeItem(SESSION); tab = 'hoy'; $('#st').textContent = ''; login('Sesión cerrada.'); }
+function salir() { localStorage.removeItem(SESSION); tab = 'hoy'; pila.length = 0; shown = null; $('#st').textContent = ''; login('Sesión cerrada.'); }
 function login(msg='') {
   $('#app').innerHTML = `<div id="login" class="card"><p class="t">Entra con tu usuario de Prime Inventory</p>
     <input id="em" type="email" placeholder="Correo" autocomplete="username">
@@ -268,11 +271,23 @@ function login(msg='') {
     <button class="go" id="bt" style="width:100%">Entrar</button><p class="err">${esc(msg)}</p></div>`;
   $('#bt').onclick = async () => { try { await auth('password', { email:$('#em').value.trim(), password:$('#pw').value }); start(); } catch (e) { login(e.message); } };
 }
+// Atrás: cada cambio de pantalla se guarda; "← Atrás" y el botón atrás del teléfono vuelven una pantalla.
+const pila = []; let shown = null, volviendo = false, retorno = null; // retorno = lo que se veía en esa pantalla (ej. qué factura)
+addEventListener('popstate', () => { if (!sess()) return; atras(true); });
+function atras(delNavegador) {
+  if (!delNavegador && pila.length) { history.back(); return; } // el popstate hace el resto
+  const p = pila.pop();
+  if (!p) { if (tab !== 'hoy') { volviendo = true; tab = 'hoy'; shown = null; shell(); volviendo = false; } return; }
+  volviendo = true; retorno = p.x || null; tab = p.tab; listFilter = p.f; docKind = p.k; shown = null; shell(); volviendo = false; retorno = null;
+}
 function shell() {
+  if (shown && !volviendo && (shown.tab !== tab || tab === 'documento')) { pila.push(shown); history.pushState({ n:pila.length }, ''); }
+  shown = { tab, f:listFilter, k:docKind };
   $('#app').innerHTML = `<nav>${[['hoy','Hoy'],['despachos','Invoices'],['llegadas','P.O.'],['casos','Casos'],['documento','Buscar']].map(([k,l]) =>
-    `<button data-t="${k}" class="${k===tab?'on':''}">${l}</button>`).join('')}</nav><main id="m"></main>
+    `<button data-t="${k}" class="${k===tab?'on':''}">${l}</button>`).join('')}</nav>${tab !== 'hoy' || pila.length ? '<button class="atras" id="atras">← Atrás</button>' : ''}<main id="m"></main>
     <p class="help" style="text-align:center;margin:18px 0 28px">${esc(sess()?.email || '')} · <button class="link" id="salir">Cerrar sesión</button></p>`;
   $('#salir').onclick = salir;
+  if ($('#atras')) $('#atras').onclick = () => atras(false);
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => goTab(b.dataset.t, 'sin_marcar'));
   ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos, ordenes, historia })[tab]();
 }
@@ -763,7 +778,7 @@ function historia() {
       <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">${D.length && !corriendo ? '<button class="go" id="be">🔍 Buscar el error</button>' : ''}<button class="ghost" id="rl">${D.length ? '🔄 Volver a leer de Zoho' : '📥 Leer de Zoho'}</button></div></div>
       <div id="pz"></div>`;
     document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => openDoc(b.dataset.d));
-    if ($('#be')) $('#be').onclick = () => pistas(it);
+    if ($('#be')) $('#be').onclick = () => pistas(it, I.saldo);
     $('#rl').onclick = async () => { $('#rl').disabled = true; try { await rpc('audit_historia', { op:'leer', p:{ item_id:it } }); ver(it, true); } catch (e) { alert(e.message); } };
     if (corriendo || (leyendo && !J)) setTimeout(() => { if ($('#rl')) ver(it).catch(() => {}); }, 5000);
   };
@@ -776,6 +791,7 @@ function historia() {
       $('#r').innerHTML = L.map(x => `<button class="card row" data-i="${esc(x.item_id)}" style="width:100%;text-align:left;font:inherit;cursor:pointer"><span class="t">${esc(x.name)}</span><span class="m"> · Zoho dice ${nn(x.saldo)}</span></button>`).join('');
       document.querySelectorAll('[data-i]').forEach(b => b.onclick = async () => {
         $('#r').textContent = 'Cargando…';
+        if (shown) shown.x = { q, it:b.dataset.i };
         try { const x = await rpc('audit_historia', { op:'ver', p:{ item_id:b.dataset.i } });
           if (!x.docs?.length && !x.job) await rpc('audit_historia', { op:'leer', p:{ item_id:b.dataset.i } });
           await ver(b.dataset.i, true);
@@ -784,40 +800,87 @@ function historia() {
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
+  if (volviendo && retorno?.it) { $('#q').value = retorno.q || ''; $('#r').textContent = 'Cargando…'; ver(retorno.it).catch(e => { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }); }
 }
-// "🔍 Buscar el error": reglas gratis (devoluciones, órdenes sin factura, facturas editadas, faltantes…)
-// + botón aparte para leer con IA los papeles de las facturas recientes (Audit o Drive). Solo cuando se toca; muestra el costo antes.
+// "🔍 Buscar el error": una pregunta (¿cuántas hay en el estante?), una respuesta (faltan / sobran N) y máximo 3 sospechosos
+// con lo que hay que hacer. Lo demás queda en "Ver todo". La IA (leer papeles) solo cuando se toca, con el costo antes.
 const IA_INV = 0.01, IA_INV_MAX = 0.04; // USD por factura: Haiku normal; máximo si hay que leer números a mano con Opus
 const PZG = [['estante_menos', '📉 Puede explicar que FALTE en el estante'], ['estante_mas', '📈 Puede explicar que SOBRE en el estante'],
   ['revisar', '🔎 Para revisar'], ['ok', '✅ Esto cuadra']];
-async function pistas(it) {
+// Qué hacer con cada sospechoso (frases cortas).
+const PZ_ACCION = {
+  devolucion: 'Pregunta si esa devolución regresó al warehouse. Si no regresó, el jefe debe corregir la devolución en Zoho.',
+  sin_factura: 'Mira si esa orden ya salió. Si salió, falta hacer la factura.',
+  falto: 'Ya está marcado. El jefe debe corregir la factura en Zoho.',
+  editada: 'Compara el papel con la factura de Zoho. Puede que salió otra cantidad.',
+  duplicado: 'Mira si salieron las dos. Si una no salió, Zoho restó de más.',
+  sin_documento: 'Pregunta al jefe qué cambió ese día en Zoho.',
+  reciente: 'Revisa el papel: ¿este producto tiene check?',
+};
+// Para "faltan" sirven las pistas que hacen que el estante tenga menos; para "sobran", las que hacen que tenga más.
+const PZ_ORDEN = { menos: ['devolucion', 'sin_factura', 'sin_documento', 'editada', 'reciente'], mas: ['falto', 'reciente', 'duplicado', 'editada', 'sin_documento'] };
+async function pistas(it, saldo) {
   const box = $('#pz'); if (!box) return;
   box.innerHTML = '<p class="help">🔍 Buscando…</p>';
   let P;
   try { P = await rpc('audit_pistas', { it }); } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  const zoho = Number(saldo || 0);
+  const conteo = P.find(x => x.tipo === 'conteo');
+  const guardado = localStorage.getItem('pz.est.' + it);
+  const est0 = guardado !== null ? guardado : conteo?.contado ?? '';
+  // Lo que Zoho restó pero no salió (marcado en Audit o leído del papel): eso todavía debería estar en el estante.
+  const noSalio = [...P.filter(x => x.tipo === 'falto' && Number(x.qty) > 0).map(x => ({ n:x.docs[0], q:Number(x.qty) })),
+    ...P.filter(x => x.tipo === 'reciente' && x.ia && x.ia.salio !== null && x.ia.salio !== undefined && Number(x.qty) > Number(x.ia.salio))
+      .map(x => ({ n:x.number, q:Number(x.qty) - Number(x.ia.salio) }))];
+  const debe = zoho + noSalio.reduce((a, x) => a + x.q, 0);
+  const cand = P.filter(x => x.tipo === 'reciente' && !x.marcada && !x.ia);
+  const sinLeer = cand.length;
   const pz = x => {
     const ia = x.ia, iaTxt = ia ? `<div class="m">🤖 Papel: ${ia.salio === null || ia.salio === undefined ? '❓ no se pudo leer esta línea' : `salió <b>${nn(ia.salio)}</b> de ${nn(x.qty)}`}${ia.nota ? ' · ' + esc(ia.nota) : ''}</div>` : '';
     return `<div class="pista"><div><b>${esc(x.titulo)}</b></div><div class="m">${esc(x.detalle || '')}</div>${iaTxt}
       ${(x.docs || []).length ? `<div>${x.docs.map(d => `<button class="link" data-d="${esc(d)}">${esc(d)}</button>`).join(' ')}</div>` : ''}</div>`;
   };
-  const grupos = PZG.map(([k, t]) => {
+  const todo = PZG.map(([k, t]) => {
     const xs = P.filter(x => x.efecto === k); if (!xs.length) return '';
-    const body = xs.map(pz).join('');
-    return k === 'ok' ? `<details class="mas"><summary>${t} (${xs.length})</summary>${body}</details>` : `<div class="t pzg">${t}</div>${body}`;
+    return `<div class="t pzg">${t}</div>${xs.map(pz).join('')}`;
   }).join('');
-  const cand = P.filter(x => x.tipo === 'reciente' && !x.marcada && !x.ia);
   let iaBox = '';
-  if (cand.length) {
+  if (sinLeer) {
     const cr = await rpc('audit_credito', { op:'estado', p:{} }).catch(() => null);
-    const n = cand.length, s = n > 1 ? 's' : '';
-    iaBox = `<div class="card" id="iabox"><div class="t">📄 Leer los papeles con IA (${n} invoice${s})</div>
-      <div class="m">Busca el papel escaneado de cada invoice (en Audit o en Drive → pallets) y mira si este producto tiene check.</div>
-      <div class="m">Costo aprox. <b>$${(n * IA_INV).toFixed(2)}</b> (máximo $${(n * IA_INV_MAX).toFixed(2)} si hay números a mano).${cr ? ` Te quedan $${Number(cr.queda).toFixed(2)} de crédito.` : ''}</div>
-      ${palCfg() ? '' : '<div class="m">Este equipo no está conectado a Drive: solo leerá los papeles que ya están en Audit. (Para Drive, abre una vez el enlace de conexión de la página Pallet.)</div>'}
-      <button class="go" id="iago" style="margin-top:8px">📄 Leer ${n} papel${n > 1 ? 'es' : ''} · ~$${(n * IA_INV).toFixed(2)}</button><div id="ialog"></div></div>`;
+    iaBox = `<div class="card" id="iabox"><button class="go" id="iago">📄 Revisar ${sinLeer} papel${sinLeer > 1 ? 'es' : ''} con IA · ~$${(sinLeer * IA_INV).toFixed(2)}</button>
+      <div class="m">Mira si el producto tiene check en cada invoice. Máximo $${(sinLeer * IA_INV_MAX).toFixed(2)}.${cr ? ` Te quedan $${Number(cr.queda).toFixed(2)}.` : ''}${palCfg() ? '' : ' Este equipo no está conectado a Drive: solo lee los papeles que ya están en Audit.'}</div>
+      <div id="ialog"></div></div>`;
   }
-  box.innerHTML = `<div class="card"><div class="t">🔍 Lo que encontré</div>${grupos || '<p class="help">No encontré nada raro en Zoho.</p>'}</div>${iaBox}`;
-  box.querySelectorAll('[data-d]').forEach(b => b.onclick = () => openDoc(b.dataset.d));
+  box.innerHTML = `<div class="card pzres">
+      <div class="t">¿Cuántas cajas ves en el estante?</div>
+      <div class="bar"><input id="pzest" type="number" inputmode="decimal" min="0" step="any" value="${esc(String(est0))}" placeholder="Ej. 0"><button class="go" id="pzok">Ver</button></div>
+      <div id="pzv"></div></div>${iaBox}
+    <details class="mas"><summary>Ver todo (${P.length})</summary><div class="card">${todo || '<p class="help">No encontré nada raro en Zoho.</p>'}</div></details>`;
+  const veredicto = () => {
+    const v = $('#pzest').value.trim(), out = $('#pzv');
+    if (v === '') { out.innerHTML = '<p class="help">Escribe el número y toca Ver.</p>'; return; }
+    localStorage.setItem('pz.est.' + it, v);
+    const est = Number(v), dif = +(est - debe).toFixed(3);
+    const base = `<div class="m">Zoho dice ${nn(zoho)}${noSalio.length ? ` + ${nn(debe - zoho)} que Zoho restó pero no salieron (${noSalio.map(x => esc(x.n)).join(', ')})` : ''} → deberían haber <b>${nn(debe)}</b>.</div>`;
+    if (!dif) {
+      out.innerHTML = `<div class="pzv ok">✅ El estante cuadra.</div>${base}${sinLeer ? `<div class="m">Ojo: hay ${sinLeer} invoice${sinLeer > 1 ? 's' : ''} sin revisar el papel. Si alguna no salió, deberían haber más.</div>` : ''}`;
+      return;
+    }
+    const dir = dif < 0 ? 'menos' : 'mas', N = Math.abs(dif), ord = PZ_ORDEN[dir];
+    const sosp = P.filter(x => ord.includes(x.tipo) && !(x.tipo === 'reciente' && (x.marcada || x.ia)) && !(x.tipo === 'falto' && dir === 'menos'))
+      .filter(x => x.tipo !== 'sin_documento' || (dir === 'menos' ? Number(x.qty) > 0 : Number(x.qty) < 0))
+      .map(x => ({ x, exacto: Math.abs(Number(x.qty)) === N ? 0 : 1, o: ord.indexOf(x.tipo) }))
+      .sort((a, b) => a.exacto - b.exacto || a.o - b.o).slice(0, 3);
+    out.innerHTML = `<div class="pzv ${dir === 'menos' ? 'bad' : 'warn'}">${dir === 'menos' ? '❌ Faltan' : '➕ Sobran'} ${nn(N)} caja${N === 1 ? '' : 's'}.</div>${base}
+      ${sosp.length ? `<div class="t pzg">Lo más probable:</div><ol class="pzs">${sosp.map(({ x, exacto }) => `<li><b>${esc(x.titulo)}</b>${!exacto ? ' <span class="pv">👈 coincide</span>' : ''}
+        <div class="m">→ ${esc(PZ_ACCION[x.tipo] || x.detalle || '')}</div>
+        ${(x.docs || []).length ? `<div>${x.docs.map(d => `<button class="link" data-d="${esc(d)}">${esc(d)}</button>`).join(' ')}</div>` : ''}</li>`).join('')}</ol>`
+        : `<div class="m">No encontré una causa en Zoho.${sinLeer ? ' Revisa los papeles con el botón de abajo.' : ' Puede ser un error de conteo o algo que salió sin papel.'}</div>`}`;
+    out.querySelectorAll('[data-d]').forEach(b => b.onclick = () => openDoc(b.dataset.d));
+  };
+  $('#pzok').onclick = veredicto; $('#pzest').onkeydown = e => { if (e.key === 'Enter') veredicto(); };
+  veredicto();
+  box.querySelectorAll('details [data-d]').forEach(b => b.onclick = () => openDoc(b.dataset.d));
   if ($('#iago')) $('#iago').onclick = async () => {
     const bt = $('#iago'), log = $('#ialog'); bt.disabled = true; bt.textContent = '⏳ Leyendo… (más o menos 1 minuto por papel)';
     const linea = t => log.insertAdjacentHTML('beforeend', `<div class="m">${t}</div>`);
@@ -831,7 +894,7 @@ async function pistas(it) {
           const st = (await palStatus([{ ...palDoc(c.number, c.refs || d.refs), files:true }]))[c.number];
           if (st?.found && !st.files) { linea(`${esc(c.number)}: hay que actualizar el script de Drive (Pallet) para traer papeles.`); continue; }
           const f = st?.files?.[0];
-          if (!f) { linea(`${esc(c.number)}: no hay papel en Drive. Escanéalo o márcalo a mano.`); continue; }
+          if (!f) { linea(`${esc(c.number)}: no hay papel en Drive.`); continue; }
           linea(`📥 ${esc(c.number)}: trayendo el papel de Drive…`);
           const blob = await palBajar(f.id);
           if (/pdf/i.test(f.mime)) await pdfAPaginas(new Uint8Array(await blob.arrayBuffer()), b => uploadBlob(d, b, 'escaneo'));
@@ -855,7 +918,7 @@ async function pistas(it) {
       }
     }
     linea(`<b>Listo.</b> Costó $${gasto.toFixed(3)}.`);
-    setTimeout(() => pistas(it), 1500);
+    setTimeout(() => pistas(it, saldo), 1500);
   };
 }
 function documento() {
@@ -866,6 +929,7 @@ function documento() {
     $('#r').textContent = 'Cargando…';
     try {
       const q0 = $('#q').value.trim();
+      if (shown) shown.x = { q:q0, k:docKind };
       let x = await read('documento', { q:q0, kind:docKind });
       // Solo el número (ej. 18846): prueba como factura y como SO.
       if (!x && /^\d{3,}$/.test(q0)) x = await read('documento', { q:'INV-' + q0, kind:'inv' }) || await read('documento', { q:'SO-' + q0.padStart(5, '0'), kind:'inv' });
@@ -1050,6 +1114,7 @@ function documento() {
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
   $('#q').oninput = () => { docKind = null; };
+  if (volviendo && retorno?.q) { docKind = retorno.k || null; $('#q').value = retorno.q; go(); }
 }
 async function start() {
   if (!sess()) return login();
