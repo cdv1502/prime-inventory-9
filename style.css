@@ -113,3 +113,6 @@ body.typing main{padding-top:6px}
 button.preview{display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;text-align:left;font:inherit;font-size:16px;color:inherit;cursor:pointer}
 button.preview[hidden]{display:none}
 .preview .tapadd{flex:none;background:#15803d;color:#fff;font-weight:700;border-radius:10px;padding:10px 14px;font-size:17px}
+/* lab.31: casilla "Fondo blanco" junto al botón de foto */
+.wbg{display:inline-flex;align-items:center;gap:6px;margin-left:10px;font-size:15px;color:var(--mut)}
+.wbg input{width:20px;height:20px}

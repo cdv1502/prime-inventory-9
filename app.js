@@ -235,7 +235,17 @@ function qtyPreview() {
     if (b) b.textContent = `Agregar ${n}`;
   } else { el.hidden = true; if (b) b.textContent = 'Agregar'; }
 }
-const photoBtn = (id, label) => `<label class="b alt photobtn">📷 ${label}<input type="file" accept="image/*" capture="environment" id="${id}" hidden></label>`;
+const photoBtn = (id, label) => `<label class="b alt photobtn">📷 ${label}<input type="file" accept="image/*" capture="environment" id="${id}" hidden></label><label class="wbg"><input type="checkbox" class="wbgchk" ${wbgOn() ? 'checked' : ''}> Fondo blanco</label>`;
+// Fondo blanco automático (en el teléfono, gratis). Se puede apagar con la casilla; el equipo lo recuerda.
+const wbgOn = () => localStorage.getItem('pi9.whitebg') !== '0';
+let bgNote = '';
+async function prepPhoto(file) {
+  bgNote = ''; if (!wbgOn()) return file;
+  const { whiteBg, bgCached } = await import('./bg.js');
+  S.err = null; S.msg = (await bgCached()) ? 'Poniendo fondo blanco…' : 'Poniendo fondo blanco… La primera vez tarda (descarga 60 MB una sola vez).'; render();
+  try { return await whiteBg(file); }
+  catch { bgNote = ' (No se pudo poner fondo blanco: quedó la foto original.)'; return file; }
+}
 const UNITS = ['MC', 'CASE', 'DISPLAY', 'SACK', 'OTHER'];
 function newItemBox() {
   if (!S.newItem) return '';
@@ -591,19 +601,20 @@ document.addEventListener('change', async ev => {
     const it = S.items.find(x => x.ref === S.open); if (!it?.zoho) return;
     if (!navigator.onLine) { S.err = 'Para cambiar la foto necesitas internet.'; render(); return; }
     try { S.err = null; S.msg = 'Subiendo foto…'; render();
-      const f = ev.target.files[0], m = await shrinkTo(f, 640), tb = await shrinkTo(f, 160);
+      const f = await prepPhoto(ev.target.files[0]); S.msg = 'Subiendo foto…'; render();
+      const m = await shrinkTo(f, 640), tb = await shrinkTo(f, 160);
       const base = `pic/${it.zoho}-${crypto.randomUUID().slice(0, 8)}`;
       await uploadPhotoAt(`${base}-m.jpg`, m); await uploadPhotoAt(`${base}-t.jpg`, tb);
       await rpc('set_pic', { zoho: it.zoho, pic: base });
       const exp = Date.now() + 6 * 86400000;
       S.pic[`${base}-m.jpg`] = [URL.createObjectURL(m), exp]; S.pic[`${base}-t.jpg`] = [URL.createObjectURL(tb), exp];
       const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items);
-      S.msg = 'Foto cambiada. Todos la verán así.';
+      S.msg = 'Foto cambiada. Todos la verán así.' + bgNote;
     } catch (e) { S.msg = null; S.err = `No se pudo subir la foto: ${e.message}`; }
     render(); return;
   }
   if ((ev.target.id === 'nphoto' || ev.target.id === 'iphoto') && ev.target.files?.[0]) {
-    let blob; try { blob = await shrink(ev.target.files[0]); } catch { S.err = 'No se pudo leer la foto. Intenta otra vez.'; render(); return; }
+    let blob; try { blob = await shrink(await prepPhoto(ev.target.files[0])); S.msg = bgNote.trim() || null; } catch { S.err = 'No se pudo leer la foto. Intenta otra vez.'; render(); return; }
     if (ev.target.id === 'nphoto') {
       const keepTxt = { name: $('#nname')?.value || '', unit: $('#nunit')?.value || 'MC', note: $('#nnote')?.value || '' };
       if (S.newItem?.preview) URL.revokeObjectURL(S.newItem.preview);
@@ -613,10 +624,11 @@ document.addEventListener('change', async ev => {
     try { S.err = null; S.msg = 'Subiendo foto…'; render();
       const path = await uploadPhoto(blob); await rpc('set_photo', { ref: S.open, photo: path });
       const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items);
-      S.pic[path] = [URL.createObjectURL(blob), Date.now() + 6 * 86400000]; S.msg = 'Foto guardada.';
+      S.pic[path] = [URL.createObjectURL(blob), Date.now() + 6 * 86400000]; S.msg = 'Foto guardada.' + bgNote;
     } catch (e) { S.msg = null; S.err = `No se pudo subir la foto: ${e.message}`; }
     render(); return;
   }
+  if (ev.target.classList.contains('wbgchk')) { localStorage.setItem('pi9.whitebg', ev.target.checked ? '1' : '0'); return; }
   const r = ev.target.dataset.sel; if (r === undefined) return;
   ev.target.checked ? S.sel.add(r) : S.sel.delete(r); render();
 });
