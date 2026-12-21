@@ -1,3 +1,7 @@
+// Prime Audit | audit-sync v16: POST {"item":"<item_id>"} = full Zoho history of one product (read-only): lists P.O., Bills,
+// invoices, credit notes, adjustments and transfer orders that have it, reads each new/changed one once, saves in audit.tx_docs.
+// Prime Audit | audit-sync v15: POST {"read":"<path>","q":{...}} = one read-only GET to Zoho (whitelisted paths and query
+// params), returned as-is (max 80 KB), saves nothing. Used to trace one item (POs, bills, receives, invoices, adjustments).
 // Prime Audit | audit-sync v14: each run also lists invoices in Draft (filter Status.Draft, 1 call), so a Draft invoice
 // (does not deduct stock in Zoho) is never missed. Also done in {"so_only":true}.
 // Prime Audit | audit-sync v13: also reads Zoho Sales Orders (read-only, own token "zoho_so_refresh" in vault) into
@@ -145,6 +149,64 @@ Deno.serve(async(req)=>{
     }catch(e){ skipped.push("draft:"+String((e as Error).message).slice(0,80)); }
     try{ await syncSO(); }catch(e){ skipped.push("so:"+String((e as Error).message).slice(0,80)); }
     return reply({calls,drafts,fetched,soListed,soFetched,skipped});
+  }
+  if(body?.item){
+    const it=String(body.item); if(!/^\d{6,25}$/.test(it)) return reply({error:"item"},400);
+    const started=new Date().toISOString(); let saved=0;
+    const T:{kind:string,path:string,list:string,single:string,id:string,num:string,tok:"docs"|"bills"|"so",party:string}[]=[
+      {kind:"po",path:"purchaseorders",list:"purchaseorders",single:"purchaseorder",id:"purchaseorder_id",num:"purchaseorder_number",tok:"docs",party:"vendor_name"},
+      {kind:"bill",path:"bills",list:"bills",single:"bill",id:"bill_id",num:"bill_number",tok:"bills",party:"vendor_name"},
+      {kind:"inv",path:"invoices",list:"invoices",single:"invoice",id:"invoice_id",num:"invoice_number",tok:"docs",party:"customer_name"},
+      {kind:"cn",path:"creditnotes",list:"creditnotes",single:"creditnote",id:"creditnote_id",num:"creditnote_number",tok:"so",party:"customer_name"},
+      {kind:"adj",path:"inventoryadjustments",list:"inventory_adjustments",single:"inventory_adjustment",id:"inventory_adjustment_id",num:"reference_number",tok:"docs",party:"reason"},
+      {kind:"to",path:"transferorders",list:"transfer_orders",single:"transfer_order",id:"transfer_order_id",num:"transfer_order_number",tok:"so",party:"from_location_name"},
+    ];
+    try{
+      for(const t of T){
+        let all:any[]=[];
+        try{
+          for(let page=1;page<=10;page++){
+            const x=await get(t.tok,t.path,"&per_page=200&page="+page+"&item_id="+it);
+            const L=arr(x[t.list]??Object.values(x).find(v=>Array.isArray(v)));
+            all=all.concat(L.map((d:any)=>({kind:t.kind,id:String(d[t.id]??""),modified:d.last_modified_time??""})).filter((d:any)=>d.id));
+            if(!x.page_context?.has_more_page) break;
+          }
+        }catch(e){ skipped.push(t.kind+":"+String((e as Error).message).slice(0,60)); continue; }
+        const need=all.length?await rpc("need",{docs:all},"audit_tx"):[];
+        for(const n of need as {id:string,modified:string}[]){
+          if(calls>=150){ skipped.push("faltan_"+t.kind); break; }
+          try{
+            const x=await get(t.tok,t.path+"/"+n.id); const d=x[t.single]??Object.values(x).find((v:any)=>v&&typeof v==="object"&&!Array.isArray(v)&&(v as any).line_items);
+            if(!d) throw Error("detail");
+            const lines=arr(d.line_items).map((l:any)=>({item_id:l.item_id?String(l.item_id):"",name:l.name??l.item_name??"",
+              qty:Number(t.kind==="adj"?l.quantity_adjusted:(t.kind==="to"?(l.quantity_transfer??l.quantity):l.quantity))||0,
+              rec:t.kind==="po"?(Number(l.quantity_received)||0):undefined}));
+            await rpc("save",{kind:t.kind,id:n.id,number:d[t.num]??d.reference_number??"",date:d.date??d.adjustment_date??"",status:d.status??d.order_status??"",
+              party:d[t.party]??"",refs:t.kind==="inv"?refsOf("inv",d):(d.reference_number??""),modified:d.last_modified_time||n.modified||"",lines},"audit_tx");
+            saved++;
+          }catch(e){ skipped.push(t.kind+":"+String((e as Error).message).slice(0,60)); }
+        }
+      }
+      await rpc("job",{item_id:it,started,finished:new Date().toISOString(),docs:saved,calls,error:skipped.length?skipped.slice(0,8).join(" | "):null},"audit_tx");
+      return reply({calls,saved,skipped});
+    }catch(e){
+      const msg=String((e as Error).message).slice(0,200);
+      try{ await rpc("job",{item_id:it,started,finished:new Date().toISOString(),docs:saved,calls,error:msg},"audit_tx"); }catch{}
+      return reply({error:msg},502);
+    }
+  }
+  if(body?.read){
+    // Lectura puntual de solo lectura (GET). No guarda nada.
+    try{
+      const P=String(body.read);
+      if(!/^(items|invoices|bills|purchaseorders|purchasereceives|inventoryadjustments|salesorders|creditnotes|salesreturns|transferorders|packages|shipmentorders)(\/\d+)?(\/(comments|transactions))?$/.test(P)) return reply({error:"path"},400);
+      const ok=["item_id","page","per_page","filter_by","sort_column","sort_order","date_start","date_end","search_text","status"];
+      const q=Object.entries(body.q||{}).filter(([k])=>ok.includes(k)).map(([k,v])=>"&"+k+"="+encodeURIComponent(String(v))).join("");
+      const root=P.split("/")[0];
+      const t=root==="bills"?"bills":["salesorders","creditnotes","salesreturns","transferorders","packages","shipmentorders"].includes(root)?"so":"docs";
+      const x=await get(t as any,P,q);
+      return new Response(JSON.stringify(x).slice(0,80000),{headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
+    }catch(e){return reply({error:String((e as Error).message).slice(0,200)},502);}
   }
   if(body?.history){
     try{
