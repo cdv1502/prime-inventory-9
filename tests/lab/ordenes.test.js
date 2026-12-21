@@ -16,6 +16,8 @@ const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordene
     if (p === '/rest/v1/rpc/audit_read') { const b = q.postDataJSON(); return j(b.op === 'estado' ? ESTADO : []); }
     if (p === '/rest/v1/rpc/audit_conteo') return j({ campana: null });
     if (p === '/rest/v1/rpc/audit_credito') return j(null);
+    if (p.startsWith('/storage/v1/object/audit-evidence/')) { (S.up ||= []).push(p); return j({ Key: p }); }
+    if (p === '/rest/v1/rpc/audit_write') { const b = q.postDataJSON(); (S.ev ||= []).push(b.p); return j({ id: S.ev.length, ...b.p }); }
     if (p === '/rest/v1/rpc/audit_items') return j([{ item_id: '55', name: 'KAR 250 SHEBA' }]);
     if (p === '/rest/v1/rpc/audit_extras') { const b = q.postDataJSON();
       if (b.op === 'agregar') { S.ex.push({ id: S.ex.length + 1, kind: b.p.kind, number: b.p.number, item_id: b.p.item_id, name: 'KAR 250 SHEBA', qty: b.p.qty, nota: b.p.nota, en_zoho: false, factura: null, created_at: new Date().toISOString() }); S.agregar = b.p; return j(S.ex.at(-1)); }
@@ -58,6 +60,11 @@ const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordene
   await pg.click('[data-mso="1"]');
   ok('al cambiar, vuelve con lo marcado (RAQASA 0)', await pg.inputValue('.pzi[data-it="9"] input') === '0' && await pg.inputValue('.pzi[data-it="7"] input') === '2');
   await pg.click('#socancel'); await pg.waitForTimeout(300);
+  // Subir el papel a la SO (sin factura todavía).
+  await pg.setInputFiles('details.card:has-text("SO-09020") .sopap input', __dirname + '/test.jpg');
+  await pg.waitForSelector('text=Subido (1 página)', { timeout: 10000 });
+  ok('papel subido a la SO: so/<so_id>/… y evidencia kind so', S.up?.[0]?.includes('/audit-evidence/so/1/') && S.ev?.[0]?.kind === 'so' && S.ev[0].doc_id === '1' && S.ev[0].tipo === 'escaneo', JSON.stringify(S.ev));
+  ok('dice que pasa sola a la factura', /1 página subida · pasa sola a la factura/.test(await pg.textContent('details.card:has-text("SO-09020") .sopap')));
   // Agregado a mano: salió algo que no está en la orden.
   await pg.click('details.card:has-text("SO-09020") [data-xa]'); await pg.fill('details.card:has-text("SO-09020") .xq', 'kar');
   await pg.click('details.card:has-text("SO-09020") .opt'); await pg.fill('details.card:has-text("SO-09020") .xc', '2'); await pg.click('details.card:has-text("SO-09020") .xok');
