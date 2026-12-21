@@ -200,7 +200,7 @@ async function loadPhotos(paths) {
 // i.pic = ruta base en pi9-fotos; '-t.jpg' es la chica (lista) y '-m.jpg' la grande. Los enlaces firmados duran 7 días
 // y se guardan en el equipo para no pedirlos cada vez (así el teléfono también usa su caché de imágenes).
 S.pic = {}; S.picWant = new Set(); let picTimer = null;
-const picOf = (i, size) => i.pic ? `${i.pic}-${size}.jpg` : (size === 'm' && i.photo ? i.photo : null);
+const picOf = (i, size) => i.pic ? `${i.pic}-${size}.jpg` : (i.photo || null); // productos nuevos: una sola foto para lista y detalle
 const picUrl = path => { const e = path && S.pic[path]; return e && e[1] > Date.now() ? e[0] : null; };
 function wantPics(paths) {
   for (const p of paths) if (p && !picUrl(p)) S.picWant.add(p);

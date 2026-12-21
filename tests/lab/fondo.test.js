@@ -40,6 +40,8 @@ const R = []; const ok = (n, c, i = '') => { R.push(c); console.log(c ? 'PASS' :
   const jar = S.cut.find(x => x.name === 'JAR PROFESOR CROC 100ML');
   ok('producto nuevo creado rápido igual guarda la foto', !!jar?.photo, jar?.photo);
   await p.click('[data-act=back] >> visible=true').catch(() => {}); await p.waitForTimeout(300);
+  await p.fill('#q', 'JAR PROFESOR'); await p.waitForTimeout(1500);
+  ok('producto nuevo muestra su foto en la lista (no 📦)', (await p.locator('.list .item .lt img').count()) === 1);
   await p.fill('#q', 'FLAVOR 0004'); await p.waitForTimeout(200); await p.click('[data-open=R4]'); await p.waitForTimeout(300);
   await p.evaluate(() => document.activeElement?.blur()); await p.evaluate(() => document.body.classList.remove('typing'));
   ok('casilla "Fondo blanco" marcada por defecto', await p.locator('.wbgchk').isChecked());
