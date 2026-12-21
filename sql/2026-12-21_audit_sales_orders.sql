@@ -37,7 +37,9 @@ create index if not exists so_orders_number on audit.so_orders (upper(number));
 alter table audit.so_orders enable row level security;
 revoke all on audit.so_orders from anon, authenticated;
 
--- Órdenes con algo sin facturar (no anuladas). Una línea por producto pendiente.
+-- Lo que todavía no bajó el stock en Zoho, una línea por producto:
+--   Sales Orders no anuladas con algo sin facturar + facturas en Draft (o esperando aprobación).
+--   Si una SO ya tiene factura en Draft, se cuenta solo la factura.
 create or replace view audit.v_so_pendiente as
 select o.so_id, o.number, o.so_date, o.status, o.invoiced_status, o.customer, o.reference, o.zoho_created, o.zoho_modified,
        l->>'item_id' item_id, l->>'name' name, l->>'sku' sku,
@@ -46,7 +48,14 @@ select o.so_id, o.number, o.so_date, o.status, o.invoiced_status, o.customer, o.
 from audit.so_orders o, jsonb_array_elements(coalesce(o.lines,'[]')) l
 where coalesce(o.status,'') not in ('void','closed')
   and coalesce(o.invoiced_status,'') <> 'invoiced'
-  and coalesce((l->>'qty')::numeric,0) - coalesce((l->>'qty_inv')::numeric,0) > 0;
+  and coalesce((l->>'qty')::numeric,0) - coalesce((l->>'qty_inv')::numeric,0) > 0
+  and not exists (select 1 from audit.docs d where d.kind='inv' and d.status in ('draft','pending_approval','approved')
+                  and d.refs ilike '%'||o.number||'%')
+union all
+select 'inv:'||d.doc_id, d.number, d.doc_date, 'factura_'||d.status, null, d.party, d.refs, d.zoho_created, d.zoho_modified,
+       l.item_id, l.name, l.sku, l.qty, 0, l.qty
+from audit.docs d join audit.doc_lines l on l.kind=d.kind and l.doc_id=d.doc_id
+where d.kind='inv' and d.status in ('draft','pending_approval','approved') and l.qty > 0;
 revoke all on audit.v_so_pendiente from anon, authenticated;
 
 -- 3) Funciones para audit-sync (service_role).

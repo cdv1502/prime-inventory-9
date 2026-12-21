@@ -1,3 +1,5 @@
+// Prime Audit | audit-sync v14: each run also lists invoices in Draft (filter Status.Draft, 1 call), so a Draft invoice
+// (does not deduct stock in Zoho) is never missed. Also done in {"so_only":true}.
 // Prime Audit | audit-sync v13: also reads Zoho Sales Orders (read-only, own token "zoho_so_refresh" in vault) into
 // audit.so_orders, to see orders not invoiced yet (Draft / not invoiced). A pending one-time code from the page
 // (audit.so_auth) is exchanged here for that token. POST {"so_only":true} runs only the Sales Order part.
@@ -119,9 +121,30 @@ Deno.serve(async(req)=>{
       if(!x.page_context?.has_more_page||!last||Date.parse(last.date||"2000-01-01")<Date.now()-45*864e5||Number(r.antes)>=250) break;
     }
   };
+  // Facturas en Draft: 1 llamada. Se encolan para leer sus líneas (no bajan stock en Zoho).
+  const syncDraft=async()=>{
+    const x=await get("docs","invoices","&per_page=200&page=1&filter_by=Status.Draft&sort_column=last_modified_time&sort_order=D");
+    const docs=arr(x.invoices).map((d:any)=>({id:String(d.invoice_id??""),modified:d.last_modified_time})).filter((d:any)=>d.id&&d.modified);
+    listed+=docs.length;
+    if(docs.length) await rpc("need",{kind:"inv",docs});
+    return docs.length;
+  };
   if(body?.so_only){
+    let drafts=0;
+    try{ drafts=await syncDraft(); const todo=await rpc("take",{limit:20});
+      for(const q of todo as {kind:string,id:string}[]){
+        try{ const c=KINDS[q.kind]; const d=pick(await get(c.tok,c.path+"/"+q.id),c.single);
+          if(!d||String(pick(d,c.id))!==q.id) throw Error("detail_mismatch");
+          const lines=(d.line_items||[]).map((l:any)=>({item_id:l.item_id?String(l.item_id):"",name:l.name??l.item_name??"",sku:l.sku??"",
+            qty:Number(q.kind==="adj"?l.quantity_adjusted:(q.kind==="pr"?(l.quantity_received??l.quantity):l.quantity))||0}));
+          await rpc("ingest",{kind:q.kind,doc:{id:q.id,number:pick(d,c.num)??"",date:d.date??d.receive_date??"",status:d.status??"",
+            party:d.customer_name??d.vendor_name??d.reason??"",refs:refsOf(q.kind,d),modified:d.last_modified_time||new Date().toISOString(),created:d.created_time??""},lines});
+          fetched++;
+        }catch(e){skipped.push(q.kind+":"+String((e as Error).message).slice(0,60));}
+      }
+    }catch(e){ skipped.push("draft:"+String((e as Error).message).slice(0,80)); }
     try{ await syncSO(); }catch(e){ skipped.push("so:"+String((e as Error).message).slice(0,80)); }
-    return reply({calls,soListed,soFetched,skipped});
+    return reply({calls,drafts,fetched,soListed,soFetched,skipped});
   }
   if(body?.history){
     try{
@@ -153,6 +176,7 @@ Deno.serve(async(req)=>{
         if(docs.length<list.length||r.known>0||!x.page_context?.has_more_page) break;
       }
     }
+    try{ await syncDraft(); }catch(e){ skipped.push("draft:"+String((e as Error).message).slice(0,60)); }
     // P.O.: 1 llamada por corrida. Guarda si Zoho ya la recibió (received / partially_received / to_be_received).
     try{
       const x=await get("docs","purchaseorders","&per_page=200&page=1&sort_column=last_modified_time&sort_order=D");
