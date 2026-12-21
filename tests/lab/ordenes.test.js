@@ -5,7 +5,7 @@ const { chromium, devices } = require('playwright');
 const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
 const ESTADO = { ultima: { fin: new Date().toISOString() }, alertas: 1, documentos: 1, sin_marcar: 0, no_cuadra: 0, casos_abiertos: 0, llegadas_sin_marcar: 0 };
 const LISTA = [{ so_id: 'inv:2', number: 'INV-18850', so_date: '2026-12-21', status: 'factura_draft', customer: 'X', cajas: 1, lineas: [{ name: 'DUD RAQASA', pendiente: 1, saldo: 0 }] }, { so_id: '1', number: 'SO-09020', so_date: '2026-12-18', status: 'draft', invoiced_status: 'not_invoiced', customer: 'BFG DISTRIBUTION', cajas: 3,
-  lineas: [{ name: 'DUD RAQASA', pendiente: 2, saldo: 0 }, { name: 'MYA QT', pendiente: 1, saldo: 5 }] }];
+  lineas: [{ item_id: '9', name: 'DUD RAQASA', qty: 2, pendiente: 2, saldo: 0 }, { item_id: '7', name: 'MYA QT', qty: 3, pendiente: 3, saldo: 5 }] }];
 const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordenes: [{ number: 'SO-09020', customer: 'BFG DISTRIBUTION', so_date: '2026-12-18', status: 'draft', pendiente: 2 }] }];
 (async () => {
   const br = await chromium.launch(); const ctx = await br.newContext({ ...devices['Galaxy S9+'] }); const pg = await ctx.newPage();
@@ -22,6 +22,8 @@ const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordene
       if (b.op === 'estado') { if (S.code && ++S.polls >= 2) { if (S.code === 'malo'.padEnd(30, 'x')) S.error = 'Zoho no aceptó el código (invalid_code).'; else S.conectado = true; S.code = null; }
         return j({ conectado: S.conectado, ordenes: S.conectado ? 1 : 0, sin_lineas: 0, error: S.error, esperando: !!S.code }); }
       if (b.op === 'lista') return j(LISTA);
+      if (b.op === 'marcar') { S.marcar = b.p; const m = { estado: 'falto', marked_at: new Date().toISOString(), aplicado_inv: null, nota: b.p.nota, lineas: b.p.lineas };
+        LISTA[1].marca = m; return j(m); }
       if (b.op === 'producto') return j(b.p.q && !/raqasa/i.test(b.p.q) ? [] : PROD);
     }
     return j({ message: 'no mock ' + p }, 404);
@@ -39,6 +41,17 @@ const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordene
   await pg.waitForSelector('details.card', { timeout: 15000 });
   const t = await pg.textContent('#l');
   ok('conectado → lista con SO en Draft y factura en Draft', /SO-09020/.test(t) && /SO en Draft/.test(t) && /INV-18850[^]*Factura en Draft/.test(t) && /BFG/.test(t), t.replace(/\s+/g, ' ').slice(0, 120));
+  // Marcar la SO antes de que exista la factura.
+  ok('factura en Draft: botón para abrirla', await pg.$('[data-fac="INV-18850"]') !== null);
+  await pg.click('details.card:has-text("SO-09020") summary'); await pg.click('[data-mso="1"]');
+  await pg.click('.pzi[data-it="9"] [data-s="no"]'); await pg.fill('.pzi[data-it="7"] input', '2'); await pg.fill('.sonota', 'faltó raqasa');
+  await pg.click('#soguardar'); await pg.waitForSelector('text=Guardado');
+  ok('guarda: RAQASA 0, MYA 2, con nota', S.marcar?.so_id === '1' && S.marcar.lineas.find(l => l.item_id === '9').salio === 0 && S.marcar.lineas.find(l => l.item_id === '7').salio === 2 && S.marcar.nota === 'faltó raqasa', JSON.stringify(S.marcar));
+  await pg.waitForFunction(() => /Marcada: faltó algo/.test(document.querySelector('#l')?.textContent || ''), null, { timeout: 5000 });
+  ok('la lista dice "Marcada: faltó algo · pasa sola a la factura"', /pasa sola a la factura/.test(await pg.textContent('#l')));
+  await pg.click('[data-mso="1"]');
+  ok('al cambiar, vuelve con lo marcado (RAQASA 0)', await pg.inputValue('.pzi[data-it="9"] input') === '0' && await pg.inputValue('.pzi[data-it="7"] input') === '2');
+  await pg.click('#socancel'); await pg.waitForTimeout(300);
   await pg.click('[data-v="p"]'); await pg.waitForTimeout(400);
   const t2 = (await pg.textContent('#l')).replace(/\s+/g, ' ');
   ok('por producto: Zoho dice 0, sin factura 2, quedaría −2', /Zoho dice 0/.test(t2) && /sin factura 2/.test(t2) && /quedaría -2|quedaría −2/.test(t2), t2.slice(0, 160));
