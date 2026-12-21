@@ -4,7 +4,7 @@
 const { chromium, devices } = require('playwright');
 const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
 const ESTADO = { ultima: { fin: new Date().toISOString() }, alertas: 1, documentos: 1, sin_marcar: 0, no_cuadra: 0, casos_abiertos: 0, llegadas_sin_marcar: 0 };
-const LISTA = [{ so_id: '1', number: 'SO-09020', so_date: '2026-12-18', status: 'draft', invoiced_status: 'not_invoiced', customer: 'BFG DISTRIBUTION', cajas: 3,
+const LISTA = [{ so_id: 'inv:2', number: 'INV-18850', so_date: '2026-12-21', status: 'factura_draft', customer: 'X', cajas: 1, lineas: [{ name: 'DUD RAQASA', pendiente: 1, saldo: 0 }] }, { so_id: '1', number: 'SO-09020', so_date: '2026-12-18', status: 'draft', invoiced_status: 'not_invoiced', customer: 'BFG DISTRIBUTION', cajas: 3,
   lineas: [{ name: 'DUD RAQASA', pendiente: 2, saldo: 0 }, { name: 'MYA QT', pendiente: 1, saldo: 5 }] }];
 const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordenes: [{ number: 'SO-09020', customer: 'BFG DISTRIBUTION', so_date: '2026-12-18', status: 'draft', pendiente: 2 }] }];
 (async () => {
@@ -38,7 +38,7 @@ const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordene
   await pg.fill('#code', '1000.abcdef0123456789abcdef0123456789'); await pg.click('#ok');
   await pg.waitForSelector('details.card', { timeout: 15000 });
   const t = await pg.textContent('#l');
-  ok('conectado → lista por orden con Draft', /SO-09020/.test(t) && /Draft/.test(t) && /BFG/.test(t), t.replace(/\s+/g, ' ').slice(0, 120));
+  ok('conectado → lista con SO en Draft y factura en Draft', /SO-09020/.test(t) && /SO en Draft/.test(t) && /INV-18850[^]*Factura en Draft/.test(t) && /BFG/.test(t), t.replace(/\s+/g, ' ').slice(0, 120));
   await pg.click('[data-v="p"]'); await pg.waitForTimeout(400);
   const t2 = (await pg.textContent('#l')).replace(/\s+/g, ' ');
   ok('por producto: Zoho dice 0, sin factura 2, quedaría −2', /Zoho dice 0/.test(t2) && /sin factura 2/.test(t2) && /quedaría -2|quedaría −2/.test(t2), t2.slice(0, 160));

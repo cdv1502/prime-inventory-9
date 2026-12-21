@@ -409,7 +409,7 @@ function hoy() {
       const so = await rpc('audit_ordenes', { op:'estado', p:{} }).catch(() => null);
       const soBox = !so ? '' : `<button class="card ${so.conectado && so.ordenes ? 'bad' : ''}" data-a="ordenes:" style="width:100%;text-align:left;font:inherit;cursor:pointer">
           <div class="t">📝 Órdenes sin factura${so.conectado ? `: <b>${so.ordenes}</b>` : ''}</div>
-          <div class="m">${so.conectado ? (so.ordenes ? 'Sales Orders (Draft o sin facturar). Zoho todavía NO bajó ese stock. Toca para ver.' : '✅ Todas las Sales Orders ya son factura.') : 'Falta un paso para que Audit pueda leerlas. Toca para hacerlo.'}</div></button>`;
+          <div class="m">${so.conectado ? (so.ordenes ? 'Sales Orders o facturas en Draft. Zoho todavía NO bajó ese stock. Toca para ver.' : '✅ Todas las Sales Orders ya son factura.') : 'Falta un paso para que Audit pueda leerlas. Toca para hacerlo.'}</div></button>`;
       $('#r').innerHTML = conteoBox + soBox + creditoBox(cr) + `<div class="tiles">
           ${tile(s.sin_marcar, 'Invoices sin marcar', 'últimos 14 días', 'despachos:sin_marcar')}
           ${tile(s.no_cuadra, 'No cuadran con Zoho', 'lo que salió o llegó ≠ Zoho', 'despachos:no_cuadra', true)}
@@ -650,13 +650,14 @@ function producto() {
 }
 // Sales Orders sin factura: Zoho todavía no bajó ese stock (solo la factura lo baja).
 const nn = x => String(+Number(x || 0).toFixed(2));
+const soEst = st => st === 'draft' ? '<b>SO en Draft</b>' : /^factura_/.test(st || '') ? '<b>Factura en Draft</b>' : st === 'confirmed' ? 'SO confirmada, sin facturar' : esc(st || '');
 function soProductos(P) {
   if (!P.length) return '';
   return `<div class="card bad"><div class="t">📝 Pedido en órdenes sin factura</div>
     <div class="m">Zoho todavía no lo restó. Si ya salió, el estante tiene menos de lo que dice Zoho.</div>
     ${P.map(x => `<div style="margin-top:8px"><b>${esc(x.name)}</b> · Zoho dice <b>${nn(x.saldo ?? 0)}</b> · pedido sin factura <b class="neg">${nn(x.pendiente)}</b>
       → quedaría <b>${nn(Number(x.saldo ?? 0) - Number(x.pendiente))}</b>
-      <div class="m">${x.ordenes.map(o => `${esc(o.number)} · ${esc(o.customer || '')} · ${esc(o.so_date || '')} · ${o.status === 'draft' ? 'Draft' : esc(o.status || '')} · ${nn(o.pendiente)}`).join('<br>')}</div></div>`).join('')}</div>`;
+      <div class="m">${x.ordenes.map(o => `${esc(o.number)} · ${esc(o.customer || '')} · ${esc(o.so_date || '')} · ${soEst(o.status)} · ${nn(o.pendiente)}`).join('<br>')}</div></div>`).join('')}</div>`;
 }
 // Pide de una vez otros permisos de solo lectura útiles para la auditoría (traslados, notas de crédito, devoluciones, paquetes, envíos).
 const SO_SCOPE = 'ZohoInventory.salesorders.READ,ZohoInventory.transferorders.READ,ZohoInventory.creditnotes.READ,ZohoInventory.salesreturns.READ,ZohoInventory.packages.READ,ZohoInventory.shipmentorders.READ';
@@ -666,7 +667,7 @@ function ordenes() {
     try {
       const st = await rpc('audit_ordenes', { op:'estado', p:{} });
       if (!st.conectado) { conectarSO(st); return; }
-      $('#r').innerHTML = `<p class="help">Sales Orders que todavía <b>no son factura</b> (Draft o sin facturar). Zoho solo baja el stock con la factura.
+      $('#r').innerHTML = `<p class="help">Órdenes que todavía <b>no bajaron el stock en Zoho</b>: Sales Orders en Draft o sin facturar, y facturas en Draft. Zoho solo baja el stock con la factura enviada.
           Si la orden ya salió del warehouse, el estante tiene menos de lo que dice Zoho.</p>
         ${st.sin_lineas ? `<p class="help">⏳ Leyendo ${st.sin_lineas} orden${st.sin_lineas > 1 ? 'es' : ''} más de Zoho… (cada 30 min)</p>` : ''}
         <div class="bar"><button class="chip on" data-v="o">Por orden</button><button class="chip" data-v="p">Por producto</button>
@@ -678,7 +679,7 @@ function ordenes() {
         if (vista === 'p') { const P = await rpc('audit_ordenes', { op:'producto', p:{ q } }); $('#l').innerHTML = P.length ? soProductos(P) : '<p class="help">Nada pendiente.</p>'; return; }
         const O = await rpc('audit_ordenes', { op:'lista', p:{ q } });
         $('#l').innerHTML = O.length ? O.map(o => `<details class="card"><summary><span class="t">${esc(o.number)} · ${esc(o.customer || '')}</span>
-            <span class="m"> · ${esc(o.so_date || '')} · ${o.status === 'draft' ? '<b>Draft</b>' : esc(o.status || '')}${o.invoiced_status === 'partially_invoiced' ? ' · facturada en parte' : ''} · ${nn(o.cajas)} sin facturar</span></summary>
+            <span class="m"> · ${esc(o.so_date || '')} · ${soEst(o.status)}${o.invoiced_status === 'partially_invoiced' ? ' · facturada en parte' : ''} · ${nn(o.cajas)} sin facturar</span></summary>
             ${o.reference ? `<div class="m">Ref: ${esc(o.reference)}</div>` : ''}
             <table><tr><th>Producto</th><th>Sin facturar</th><th>Zoho dice</th></tr>${o.lineas.map(l => `<tr><td>${esc(l.name)}</td><td class="n">${nn(l.pendiente)}</td>
               <td class="n ${Number(l.saldo ?? 0) - Number(l.pendiente) < 0 ? 'neg' : ''}">${nn(l.saldo ?? 0)}</td></tr>`).join('')}</table></details>`).join('')
