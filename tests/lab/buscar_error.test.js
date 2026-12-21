@@ -67,7 +67,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwA
   ok('botón de IA simple con costo: 3 papeles ~$0.03, máx $0.12, quedan $4.50', /Revisar 3 papeles con IA · ~\$0\.03/.test(t) && /\$0\.12/.test(t) && /\$4\.50/.test(t), t.slice(-300));
   await pg.fill('#pzest', '0'); await pg.click('#pzok');
   t = (await pg.textContent('#pzv')).replace(/\s+/g, ' ');
-  ok('estante 0 = Zoho 0 → cuadra, avisa 3 invoices sin revisar', /El estante cuadra/.test(t) && /3 invoices sin revisar/.test(t), t);
+  ok('estante 0 = Zoho 0 → cuadra, avisa 3 invoices sin revisar', /El estante cuadra/.test(t) && /3 invoices sin marcar/.test(t), t);
   await pg.fill('#pzest', '3'); await pg.click('#pzok');
   t = (await pg.textContent('#pzv')).replace(/\s+/g, ' ');
   ok('estante 3 → sobran 3; no culpa a la devolución', /Sobran 3 cajas/.test(t) && !/CN-980/.test(t), t);
@@ -88,6 +88,17 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwA
   ok('máximo 3 sospechosos', (await pg.$$('.pzs li')).length <= 3);
   ok('recuerda el número del estante', await pg.inputValue('#pzest') === '0');
   ok('el botón de IA ahora solo ofrece lo que falta (1 papel)', /Revisar 1 papel con IA/.test(await pg.textContent('#pz')));
+  // Marcar a mano si salió o no (solo para este cálculo).
+  ok('lista de invoices: 18849 ❌ y 18846 ✅ ya marcadas por lo leído', await pg.$('.pzi[data-n="INV-18849"] [data-s="no"].on') !== null && await pg.$('.pzi[data-n="INV-18846"] [data-s="si"].on') !== null);
+  await pg.click('.pzi[data-n="INV-18849"] [data-s="si"]');
+  await pg.waitForFunction(() => /cuadra/.test(document.querySelector('#pzv')?.textContent || ''));
+  ok('marco 18849 "Salió" → cuadra y se guarda', S.guardado.at(-1).number === 'INV-18849' && S.guardado.at(-1).salio === 2 && S.guardado.at(-1).costo === 0);
+  await pg.click('.pzi[data-n="INV-18831"] [data-s="no"]');
+  await pg.waitForFunction(() => /Faltan 3/.test(document.querySelector('#pzv')?.textContent || ''));
+  ok('marco 18831 "No salió" → Faltan 3 (deberían haber 3)', /deberían haber 3/.test(await pg.textContent('#pzv')));
+  await pg.click('.pzi[data-n="INV-18831"] [data-s="si"]'); await pg.click('.pzi[data-n="INV-18849"] [data-s="no"]');
+  await pg.waitForFunction(() => /Faltan 2/.test(document.querySelector('#pzv')?.textContent || ''));
+  ok('se puede cambiar de opinión', true);
   // Atrás: de una factura vuelve a la historia del producto (abierta), y el botón atrás del teléfono vuelve a Hoy.
   await pg.click('.pzs [data-d="CN-980"]');
   await pg.waitForFunction(() => document.querySelector('nav .on')?.dataset.t === 'documento');

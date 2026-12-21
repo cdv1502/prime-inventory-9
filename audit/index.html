@@ -86,6 +86,9 @@
   details.mas > summary::before { content:'▸ '; } details.mas[open] > summary::before { content:'▾ '; }
   .atras { display:block; margin:8px 12px 0; padding:8px 14px; font:inherit; font-size:15px; border:1px solid var(--line); border-radius:10px; background:var(--card); cursor:pointer; }
   .pzv { font-size:20px; font-weight:700; margin:10px 0 4px; } .pzv.bad { color:#b42318; } .pzv.warn { color:#b54708; } .pzv.ok { color:#027a48; }
+  .pzi { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--line); }
+  .pzb { display:flex; gap:6px; flex-shrink:0; } .pzb button { font:inherit; font-size:14px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--card); cursor:pointer; }
+  .pzb button.on { background:#ecfdf3; border-color:#027a48; font-weight:700; } .pzb button.on.no { background:#fef3f2; border-color:#b42318; }
   .pzs { padding-left:20px; margin:6px 0; } .pzs li { margin:8px 0; } #pzest { max-width:120px; }
   .pista { padding:8px 0; border-top:1px solid var(--line); } .pista .link { margin-right:6px; } .t.pzg { margin-top:12px; }
   @media print { header, nav, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } }
@@ -829,12 +832,29 @@ async function pistas(it, saldo) {
   const guardado = localStorage.getItem('pz.est.' + it);
   const est0 = guardado !== null ? guardado : conteo?.contado ?? '';
   // Lo que Zoho restó pero no salió (marcado en Audit o leído del papel): eso todavía debería estar en el estante.
-  const noSalio = [...P.filter(x => x.tipo === 'falto' && Number(x.qty) > 0).map(x => ({ n:x.docs[0], q:Number(x.qty) })),
-    ...P.filter(x => x.tipo === 'reciente' && x.ia && x.ia.salio !== null && x.ia.salio !== undefined && Number(x.qty) > Number(x.ia.salio))
-      .map(x => ({ n:x.number, q:Number(x.qty) - Number(x.ia.salio) }))];
-  const debe = zoho + noSalio.reduce((a, x) => a + x.q, 0);
+  let noSalio = [], debe = zoho;
+  const calc = () => {
+    noSalio = [...P.filter(x => x.tipo === 'falto' && Number(x.qty) > 0).map(x => ({ n:x.docs[0], q:Number(x.qty) })),
+      ...P.filter(x => x.tipo === 'reciente' && x.ia && x.ia.salio !== null && x.ia.salio !== undefined && Number(x.qty) > Number(x.ia.salio))
+        .map(x => ({ n:x.number, q:Number(x.qty) - Number(x.ia.salio) }))];
+    debe = zoho + noSalio.reduce((a, x) => a + x.q, 0);
+  };
+  calc();
   const cand = P.filter(x => x.tipo === 'reciente' && !x.marcada && !x.ia);
   const sinLeer = cand.length;
+  // Invoices recientes con este producto: tú marcas si salió o no (la app no sabe si se entregó).
+  const recs = P.filter(x => x.tipo === 'reciente' && !x.marcada);
+  const estado = x => !x.ia || x.ia.salio === null || x.ia.salio === undefined ? '' : Number(x.ia.salio) >= Number(x.qty) ? 'si' : 'no';
+  const fila = x => {
+    const e = estado(x), parcial = e === 'no' && Number(x.ia.salio) > 0;
+    return `<div class="pzi" data-n="${esc(x.number)}"><div><button class="link" data-d="${esc(x.number)}">${esc(x.number)}</button>
+        <span class="m">${esc((x.titulo.match(/\(([^,]+)/) || [])[1] || '')} · ${nn(x.qty)} caja${Number(x.qty) === 1 ? '' : 's'}</span>
+        ${parcial ? `<div class="m">Salieron ${nn(x.ia.salio)} de ${nn(x.qty)}</div>` : ''}${x.ia?.nota ? `<div class="m">${/a mano/.test(x.ia.nota) ? '' : '🤖 '}${esc(x.ia.nota)}</div>` : ''}</div>
+      <div class="pzb"><button data-s="si" class="${e === 'si' ? 'on' : ''}">✅ Salió</button><button data-s="no" class="${e === 'no' ? 'on no' : ''}">❌ No salió</button></div></div>`;
+  };
+  const listaInv = !recs.length ? '' : `<div class="t pzg">¿Salió el producto en estas invoices?</div>
+      <div class="m">Si no marcas nada, la app cree que salió.</div>
+      <div id="pzinv">${recs.slice(0, 5).map(fila).join('')}${recs.length > 5 ? `<details><summary class="m">Ver ${recs.length - 5} más</summary>${recs.slice(5).map(fila).join('')}</details>` : ''}</div>`;
   const pz = x => {
     const ia = x.ia, iaTxt = ia ? `<div class="m">🤖 Papel: ${ia.salio === null || ia.salio === undefined ? '❓ no se pudo leer esta línea' : `salió <b>${nn(ia.salio)}</b> de ${nn(x.qty)}`}${ia.nota ? ' · ' + esc(ia.nota) : ''}</div>` : '';
     return `<div class="pista"><div><b>${esc(x.titulo)}</b></div><div class="m">${esc(x.detalle || '')}</div>${iaTxt}
@@ -854,6 +874,7 @@ async function pistas(it, saldo) {
   box.innerHTML = `<div class="card pzres">
       <div class="t">¿Cuántas cajas ves en el estante?</div>
       <div class="bar"><input id="pzest" type="number" inputmode="decimal" min="0" step="any" value="${esc(String(est0))}" placeholder="Ej. 0"><button class="go" id="pzok">Ver</button></div>
+      ${listaInv}
       <div id="pzv"></div></div>${iaBox}
     <details class="mas"><summary>Ver todo (${P.length})</summary><div class="card">${todo || '<p class="help">No encontré nada raro en Zoho.</p>'}</div></details>`;
   const veredicto = () => {
@@ -863,7 +884,8 @@ async function pistas(it, saldo) {
     const est = Number(v), dif = +(est - debe).toFixed(3);
     const base = `<div class="m">Zoho dice ${nn(zoho)}${noSalio.length ? ` + ${nn(debe - zoho)} que Zoho restó pero no salieron (${noSalio.map(x => esc(x.n)).join(', ')})` : ''} → deberían haber <b>${nn(debe)}</b>.</div>`;
     if (!dif) {
-      out.innerHTML = `<div class="pzv ok">✅ El estante cuadra.</div>${base}${sinLeer ? `<div class="m">Ojo: hay ${sinLeer} invoice${sinLeer > 1 ? 's' : ''} sin revisar el papel. Si alguna no salió, deberían haber más.</div>` : ''}`;
+      const sinMarcar = recs.filter(x => !estado(x)).length;
+      out.innerHTML = `<div class="pzv ok">✅ El estante cuadra.</div>${base}${sinMarcar ? `<div class="m">Ojo: ${sinMarcar} invoice${sinMarcar > 1 ? 's' : ''} sin marcar arriba. Si alguna no salió, deberían haber más.</div>` : ''}`;
       return;
     }
     const dir = dif < 0 ? 'menos' : 'mas', N = Math.abs(dif), ord = PZ_ORDEN[dir];
@@ -878,6 +900,19 @@ async function pistas(it, saldo) {
         : `<div class="m">No encontré una causa en Zoho.${sinLeer ? ' Revisa los papeles con el botón de abajo.' : ' Puede ser un error de conteo o algo que salió sin papel.'}</div>`}`;
     out.querySelectorAll('[data-d]').forEach(b => b.onclick = () => openDoc(b.dataset.d));
   };
+  const marcar = async ev => {
+    const b = ev.currentTarget, row = b.closest('.pzi'), x = recs.find(r => r.number === row.dataset.n), si = b.dataset.s === 'si';
+    const antes = x.ia;
+    x.ia = { salio: si ? Number(x.qty) : 0, nota: 'Marcado a mano' };
+    row.outerHTML = fila(x);
+    const nueva = box.querySelector(`.pzi[data-n="${CSS.escape(x.number)}"]`);
+    nueva.querySelectorAll('[data-s]').forEach(bb => bb.onclick = marcar); nueva.querySelector('[data-d]').onclick = () => openDoc(x.number);
+    calc(); veredicto();
+    try { await rpc('audit_pistas_ia', { p:{ item_id:it, number:x.number, facturado:x.qty, salio:x.ia.salio, nota:x.ia.nota, costo:0 } }); }
+    catch (e) { x.ia = antes; $('#pzv').insertAdjacentHTML('afterbegin', `<p class="err">No se guardó: ${esc(e.message)}</p>`); calc(); veredicto(); }
+  };
+  box.querySelectorAll('.pzi [data-s]').forEach(b => b.onclick = marcar);
+  box.querySelectorAll('.pzi [data-d]').forEach(b => b.onclick = () => openDoc(b.dataset.d));
   $('#pzok').onclick = veredicto; $('#pzest').onkeydown = e => { if (e.key === 'Enter') veredicto(); };
   veredicto();
   box.querySelectorAll('details [data-d]').forEach(b => b.onclick = () => openDoc(b.dataset.d));
