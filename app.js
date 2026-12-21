@@ -26,6 +26,7 @@ async function load() {
   for (const [k, v] of Object.entries(S.pic)) if (!Array.isArray(v) || v[1] < Date.now() || String(v[0]).startsWith('blob:')) delete S.pic[k];
   S.entries = await allEntries();
   S.lastSync = await kvGet('lastSync');
+  S.liveHide = await kvGet('liveHide');
 }
 const campaignEntries = () => S.entries.filter(e => e.campaign === S.campaign?.id);
 const pending = () => campaignEntries().filter(e => e.state === 'local').sort((a, b) => String(a.at).localeCompare(String(b.at)));
@@ -33,7 +34,8 @@ const pending = () => campaignEntries().filter(e => e.state === 'local').sort((a
 async function sync({ full = false } = {}) {
   if (S.syncing || !navigator.onLine || !session() || !S.me || session()?.recovery) return;
   S.syncing = true; renderHeader();
-  const sig = () => JSON.stringify([S.entries.length, S.entries.filter(e => e.state !== 'ok').length, S.items.length, S.campaign?.id, S.err, S.me?.role]);
+  const sig = () => JSON.stringify([S.entries.length, S.entries.filter(e => e.state !== 'ok').length, S.items.length, S.campaign?.id, S.err, S.me?.role,
+    S.items.reduce((n, i) => n + (i.pic ? 1 : 0) + (i.cand ? 1 : 0), 0)]);
   const before = sig();
   try {
     const me = await rpc('me');
@@ -107,7 +109,7 @@ function header() {
     <div class="muted" style="color:#cfd8e3">${h(S.me?.name)} · <button class="devbtn" data-act="chdev" title="Cambiar equipo">📱 ${h(S.device)} ✎</button> · ${c ? h(c.name) : 'Sin campaña abierta'}</div>
     ${(() => { const old = pending()[0]; const min = old ? Math.floor((Date.now() - Date.parse(old.at)) / 60000) : 0;
       return min >= 10 ? `<div class="stalebox">⚠ Hay ${p} conteo(s) guardados solo en este equipo desde hace ${min} min. Están seguros aquí, pero busca wifi o señal para que lleguen a la central. No borres datos del navegador ni desinstales la app.</div>` : ''; })()}
-    ${S.live?.n && S.campaign ? `<div class="stalebox">⚠ Zoho cambió <b>${S.live.n}</b> producto${S.live.n > 1 ? 's' : ''} desde el corte (órdenes o llegadas)${S.live.pend ? `. <b>${S.live.pend}</b> sin decidir` : ''}. <a href="../audit/" target="_blank" rel="noopener" style="color:inherit"><b>Abrir Prime Audit</b></a></div>` : ''}
+    ${S.live?.n && S.campaign && `${S.live.n}/${S.live.pend}` !== S.liveHide ? `<div class="stalebox">ℹ Zoho cambió <b>${S.live.n}</b> producto${S.live.n > 1 ? 's' : ''} desde el corte (órdenes o llegadas nuevas). Es normal: Prime Audit los separa solo${S.live.pend ? `. <b>${S.live.pend}</b> sin decidir` : ''}. <a href="../audit/" target="_blank" rel="noopener" style="color:inherit"><b>Ver</b></a> <button class="b alt" data-act="livehide" style="padding:2px 10px;margin-left:6px">Entendido ✕</button></div>` : ''}
     ${S.updateReady ? `<div class="updbox">Versión nueva lista. Se aplica sola al terminar lo pendiente. <button class="b go" data-act="doupdate">Actualizar ahora</button></div>` : ''}
     ${S.chdev ? `<div class="devbox">${devSelect(S.device)}<div class="grid2" style="margin-top:6px"><button class="b go" data-act="savedev">Guardar</button><button class="b alt" data-act="nodev">Cancelar</button></div></div>` : ''}</header>`;
 }
@@ -767,6 +769,7 @@ document.addEventListener('click', async ev => {
       const d = await ownerCall(() => rpc('listo')); if (!d) return;
       const mv = d.campaign ? await conteoMoves(d.campaign.id) : null;
       S.listo = readiness(d, { online: navigator.onLine, pending: pending().length, updateReady: !!S.updateReady, moves: mv }, fmtTime); render(); return; }
+    case 'livehide': S.liveHide = `${S.live?.n}/${S.live?.pend}`; await kvSet('liveHide', S.liveHide); render(); return;
     case 'laterread': await ownerCall(() => rpc('later_read'), r => `${r.changed_since_cut} productos cambiaron en Zoho desde el corte (el corte no cambia)`); return;
     case 'opencamp': { const name = $('#cname').value.trim(); if (!name) { S.err = 'Escribe un nombre'; render(); return; }
       await ownerCall(() => rpc('open', { name, mode: $('#cmode').value }), r => `Campaña abierta: ${r.eligible} productos a contar, ${r.items} en el corte`);
