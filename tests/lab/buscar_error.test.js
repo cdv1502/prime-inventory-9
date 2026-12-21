@@ -23,6 +23,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwA
     if (b.a === 'nuevos') return j({ ok: true, files: [] });
     if (b.a === 'status') { S.status.push(b.docs); const d = b.docs[0];
       if (d.id === 'INV-18849') return j({ ok: true, docs: { [d.id]: { found: true, papeles: 1, files: [{ id: 'F1', name: 's.png', mime: 'image/png' }] } } });
+      if (d.id === 'INV-18334') return j({ ok: true, docs: { [d.id]: { found: !S.sin334 } } });
       return j({ ok: true, docs: { [d.id]: { found: true, papeles: 0, files: [] } } }); }
     if (b.a === 'bajar') return j({ ok: true, mime: 'image/png', data: PNG });
     if (b.a === 'marcar') { S.marcados.push(b.id); return j({ ok: true }); }
@@ -99,6 +100,13 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwA
   await pg.click('.pzi[data-n="INV-18831"] [data-s="si"]'); await pg.click('.pzi[data-n="INV-18849"] [data-s="no"]');
   await pg.waitForFunction(() => /Faltan 2/.test(document.querySelector('#pzv')?.textContent || ''));
   ok('se puede cambiar de opinión', true);
+  // "No es esto": descarta un sospechoso y se puede volver a poner.
+  await pg.click('.pzs [data-no^="devolucion:"]');
+  let v = (await pg.textContent('#pzv')).replace(/\s+/g, ' ');
+  ok('No es esto → CN-980 sale de la lista y queda en Descartados', !/Lo más probable:\s*Devolución CN-980/.test(v) && /Descartados \(1\)/.test(v), v);
+  await pg.click('#pzv details summary'); await pg.click('[data-si^="devolucion:"]');
+  v = (await pg.textContent('#pzv')).replace(/\s+/g, ' ');
+  ok('Volver a poner → CN-980 regresa primero', /Lo más probable:\s*Devolución CN-980/.test(v), v);
   // Atrás: de una factura vuelve a la historia del producto (abierta), y el botón atrás del teléfono vuelve a Hoy.
   await pg.click('.pzs [data-d="CN-980"]');
   await pg.waitForFunction(() => document.querySelector('nav .on')?.dataset.t === 'documento');
@@ -109,6 +117,12 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwA
   await pg.goBack();
   await pg.waitForSelector('[data-a="historia:"]', { timeout: 10000 });
   ok('atrás del teléfono vuelve a Hoy (no sale de la app)', pg.url().startsWith('http://localhost:8099/audit/') && !(await pg.$('#atras')));
+  // La venta original (INV-18334) no tiene carpeta en Drive → la devolución se descarta sola.
+  S.sin334 = true;
+  await pg.click('[data-a="historia:"]'); await pg.fill('#q', 'raqasa'); await pg.click('#b'); await pg.waitForSelector('[data-i]'); await pg.click('[data-i]');
+  await pg.waitForSelector('#be'); await pg.click('#be'); await pg.waitForSelector('#pzv .pzv');
+  v = (await pg.textContent('#pzv')).replace(/\s+/g, ' ');
+  ok('CN-980 sin carpeta de INV-18334 → descartada con explicación', !/Lo más probable:\s*Devolución/.test(v) && /INV-18334 no tiene carpeta en Drive/.test(await pg.innerHTML('#pzv')), v);
   ok('sin errores de página', !errs.length, errs.join(' | '));
   await br.close();
 })();
