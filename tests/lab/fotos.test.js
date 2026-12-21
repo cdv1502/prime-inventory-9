@@ -38,6 +38,11 @@ const SHOTS = process.env.SHOTS; const PICS = process.env.PICS ? JSON.parse(proc
   if (SHOTS) { await c.evaluate(() => { const k = document.createElement('div'); k.id = 'fakekb'; k.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:45vh;background:#2b2f36;color:#fff;display:flex;align-items:center;justify-content:center;font:20px sans-serif;z-index:99'; k.textContent = 'teclado numérico'; document.body.appendChild(k); }); await c.screenshot({ path: SHOTS + '/3_escribiendo.png' }); await c.evaluate(() => document.getElementById('fakekb').remove()); }
   await c.click('[data-act=add]'); await c.waitForTimeout(200);
   ok('confirmación visible en modo escribiendo', await c.locator('[data-act=ok]').isVisible());
+  const cb = await c.locator('.confirm.pop').boundingBox();
+  ok('confirmación sale ARRIBA (no la tapa el teclado)', cb && cb.y < 30 && cb.y + cb.height < 740 * 0.55, cb && `y=${Math.round(cb.y)} alto=${Math.round(cb.height)}`);
+  if (SHOTS) await c.screenshot({ path: SHOTS + '/5_confirmar_arriba.png' });
+  await c.waitForTimeout(2500);
+  ok('la confirmación se queda hasta tocar Confirmar', await c.locator('.confirm.pop [data-act=ok]').isVisible());
   await c.click('[data-act=ok]'); await c.waitForTimeout(600);
   await c.evaluate(() => document.activeElement?.blur()); await c.evaluate(() => document.body.classList.remove('typing'));
   ok('teclado cerrado: vuelve la foto grande', await c.locator('.icard img.bigph').isVisible());
