@@ -89,6 +89,7 @@
   .pzi { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--line); }
   .pzb { display:flex; gap:6px; flex-shrink:0; } .pzb button { font:inherit; font-size:14px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--card); cursor:pointer; }
   .pzb button.on { background:#ecfdf3; border-color:#027a48; font-weight:700; } .pzb button.on.no { background:#fef3f2; border-color:#b42318; }
+  .pzno { color:var(--mut); margin-left:8px; }
   .pzs { padding-left:20px; margin:6px 0; } .pzs li { margin:8px 0; } #pzest { max-width:120px; }
   .pista { padding:8px 0; border-top:1px solid var(--line); } .pista .link { margin-right:6px; } .t.pzg { margin-top:12px; }
   @media print { header, nav, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } }
@@ -864,6 +865,16 @@ async function pistas(it, saldo) {
     const xs = P.filter(x => x.efecto === k); if (!xs.length) return '';
     return `<div class="t pzg">${t}</div>${xs.map(pz).join('')}`;
   }).join('');
+  if (palCfg()) {
+    const dev = P.filter(x => x.tipo === 'devolucion' && x.docs?.[1]);
+    if (dev.length) {
+      const st = await palStatus(dev.map(x => ({ id:x.docs[1], alt:[] }))).catch(() => null);
+      if (st) dev.forEach(x => { if (st[x.docs[1]] && !st[x.docs[1]].found) x.sinCarpeta = x.docs[1]; });
+    }
+  }
+  // "No es esto": el usuario descarta un sospechoso (solo en este teléfono, solo para este producto).
+  const NOK = 'pz.no.' + it, clave = x => x.tipo + ':' + (x.docs?.[0] || x.titulo);
+  const descartados = new Set(JSON.parse(localStorage.getItem(NOK) || '[]'));
   let iaBox = '';
   if (sinLeer) {
     const cr = await rpc('audit_credito', { op:'estado', p:{} }).catch(() => null);
@@ -889,16 +900,21 @@ async function pistas(it, saldo) {
       return;
     }
     const dir = dif < 0 ? 'menos' : 'mas', N = Math.abs(dif), ord = PZ_ORDEN[dir];
+    const fuera = P.filter(x => descartados.has(clave(x)) || x.sinCarpeta);
     const sosp = P.filter(x => ord.includes(x.tipo) && !(x.tipo === 'reciente' && (x.marcada || x.ia)) && !(x.tipo === 'falto' && dir === 'menos'))
+      .filter(x => !descartados.has(clave(x)) && !x.sinCarpeta)
       .filter(x => x.tipo !== 'sin_documento' || (dir === 'menos' ? Number(x.qty) > 0 : Number(x.qty) < 0))
       .map(x => ({ x, exacto: Math.abs(Number(x.qty)) === N ? 0 : 1, o: ord.indexOf(x.tipo) }))
       .sort((a, b) => a.exacto - b.exacto || a.o - b.o).slice(0, 3);
     out.innerHTML = `<div class="pzv ${dir === 'menos' ? 'bad' : 'warn'}">${dir === 'menos' ? '❌ Faltan' : '➕ Sobran'} ${nn(N)} caja${N === 1 ? '' : 's'}.</div>${base}
       ${sosp.length ? `<div class="t pzg">Lo más probable:</div><ol class="pzs">${sosp.map(({ x, exacto }) => `<li><b>${esc(x.titulo)}</b>${!exacto ? ' <span class="pv">👈 coincide</span>' : ''}
-        <div class="m">→ ${esc(PZ_ACCION[x.tipo] || x.detalle || '')}</div>
-        ${(x.docs || []).length ? `<div>${x.docs.map(d => `<button class="link" data-d="${esc(d)}">${esc(d)}</button>`).join(' ')}</div>` : ''}</li>`).join('')}</ol>`
-        : `<div class="m">No encontré una causa en Zoho.${sinLeer ? ' Revisa los papeles con el botón de abajo.' : ' Puede ser un error de conteo o algo que salió sin papel.'}</div>`}`;
+        <div class="m">→ ${esc(x.tipo === 'reciente' && dir === 'menos' ? 'Mira el papel: ¿salieron más cajas de las facturadas (número escrito a mano)?' : PZ_ACCION[x.tipo] || x.detalle || '')}</div>
+        <div>${(x.docs || []).map(d => `<button class="link" data-d="${esc(d)}">${esc(d)}</button>`).join(' ')} <button class="link pzno" data-no="${esc(clave(x))}">✖ No es esto</button></div></li>`).join('')}</ol>`
+        : `<div class="m">No encontré una causa en Zoho. ${dir === 'menos' ? 'Lo más probable: salieron cajas de más en alguna invoice (número escrito a mano) o salieron sin factura.' : 'Puede ser un error de conteo.'}${sinLeer ? ' Revisa los papeles con el botón de abajo.' : ''}</div>`}
+      ${fuera.length ? `<details><summary class="m">Descartados (${fuera.length})</summary>${fuera.map(x => `<div class="m">${esc(x.titulo)} — ${x.sinCarpeta ? `${esc(x.sinCarpeta)} no tiene carpeta en Drive: puede que nunca salió, entonces la devolución no cambia nada.` : `<button class="link" data-si="${esc(clave(x))}">↩ Volver a poner</button>`}</div>`).join('')}</details>` : ''}`;
     out.querySelectorAll('[data-d]').forEach(b => b.onclick = () => openDoc(b.dataset.d));
+    out.querySelectorAll('[data-no]').forEach(b => b.onclick = () => { descartados.add(b.dataset.no); localStorage.setItem(NOK, JSON.stringify([...descartados])); veredicto(); });
+    out.querySelectorAll('[data-si]').forEach(b => b.onclick = () => { descartados.delete(b.dataset.si); localStorage.setItem(NOK, JSON.stringify([...descartados])); veredicto(); });
   };
   const marcar = async ev => {
     const b = ev.currentTarget, row = b.closest('.pzi'), x = recs.find(r => r.number === row.dataset.n), si = b.dataset.s === 'si';
