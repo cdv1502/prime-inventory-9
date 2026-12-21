@@ -26,9 +26,11 @@ async function load() {
   for (const [k, v] of Object.entries(S.pic)) if (!Array.isArray(v) || v[1] < Date.now() || String(v[0]).startsWith('blob:')) delete S.pic[k];
   S.entries = await allEntries();
   S.lastSync = await kvGet('lastSync');
-  S.liveHide = await kvGet('liveHide'); S.cuHide = await kvGet('cuHide');
+  S.liveHide = await kvGet('liveHide'); S.cuHide = await kvGet('cuHide'); S.lostHide = await kvGet('lostHide');
 }
 const campaignEntries = () => S.entries.filter(e => e.campaign === S.campaign?.id);
+// Conteos que nunca subieron y son de una campaña que ya se cerró: la central ya no los acepta. Se avisa, no se borran.
+const stranded = () => S.entries.filter(e => e.state === 'local' && e.campaign !== S.campaign?.id);
 const pending = () => campaignEntries().filter(e => e.state === 'local').sort((a, b) => String(a.at).localeCompare(String(b.at)));
 
 async function sync({ full = false } = {}) {
@@ -111,6 +113,7 @@ function header() {
     <div class="muted" style="color:#cfd8e3">${h(S.me?.name)} · <button class="devbtn" data-act="chdev" title="Cambiar equipo">📱 ${h(S.device)} ✎</button> · ${c ? h(c.name) : 'Sin campaña abierta'}</div>
     ${(() => { const old = pending()[0]; const min = old ? Math.floor((Date.now() - Date.parse(old.at)) / 60000) : 0;
       return min >= 10 ? `<div class="stalebox">⚠ Hay ${p} conteo(s) guardados solo en este equipo desde hace ${min} min. Están seguros aquí, pero busca wifi o señal para que lleguen a la central. No borres datos del navegador ni desinstales la app.</div>` : ''; })()}
+    ${stranded().length && stranded().length !== S.lostHide ? `<div class="stalebox" data-lost>⚠ <b>${stranded().length}</b> conteo${stranded().length > 1 ? 's' : ''} de este equipo no subi${stranded().length > 1 ? 'eron' : 'ó'} antes de cerrar la campaña, y no está${stranded().length > 1 ? 'n' : ''} en el informe. <button class="b alt" data-act="lostget" style="padding:2px 10px">Descargar lista</button> <button class="b alt" data-act="losthide" style="padding:2px 10px">Entendido ✕</button></div>` : ''}
     ${S.live?.n && S.campaign && `${S.live.n}/${S.live.pend}` !== S.liveHide ? `<div class="stalebox">ℹ Zoho cambió <b>${S.live.n}</b> producto${S.live.n > 1 ? 's' : ''} desde el corte (órdenes o llegadas nuevas). Es normal: Prime Audit los separa solo${S.live.pend ? `. <b>${S.live.pend}</b> sin decidir` : ''}. <a href="../audit/" target="_blank" rel="noopener" style="color:inherit"><b>Ver</b></a> <button class="b alt" data-act="livehide" style="padding:2px 10px;margin-left:6px">Entendido ✕</button></div>` : ''}
     ${cuadreBanner()}
     ${S.updateReady ? `<div class="updbox">Versión nueva lista. Se aplica sola al terminar lo pendiente. <button class="b go" data-act="doupdate">Actualizar ahora</button></div>` : ''}
@@ -437,6 +440,8 @@ function zohoCard() {
     ${mv.ok === false ? '<div class="warnbox">⚠ No se pudo leer Prime Audit. El archivo usa solo la foto de Zoho al corte.</div>' : ''}
     ${adj ? `<div class="muted">✓ ${adj} producto${adj > 1 ? 's' : ''} ajustado${adj > 1 ? 's' : ''} por órdenes o llegadas durante el conteo.</div>` : ''}
     ${mv.pendientes ? `<div class="warnbox">⚠ Hay ${mv.pendientes} movimiento${mv.pendientes > 1 ? 's' : ''} de Zoho sin decidir. Ve a Prime Audit → Hoy → "Movimientos durante el conteo" y responde antes de descargar.</div>` : ''}
+    ${mv.porFacturar?.length ? `<div class="warnbox">⚠ <b>${mv.porFacturar.length} producto${mv.porFacturar.length > 1 ? 's' : ''} con faltante ${mv.porFacturar.length > 1 ? 'están' : 'está'} en órdenes sin factura.</b> Si esas cajas ya salieron, pide al jefe que facture la orden <b>antes</b> de aplicar este ajuste. Si no, Zoho las resta dos veces.
+      <details><summary>Ver cuáles</summary>${mv.porFacturar.map(x => `<div>${h(x.name)}: faltan ${Math.abs(x.diferencia)} · ${x.pendiente} sin facturar en ${h(x.ordenes)}</div>`).join('')}</details></div>` : ''}
     ${prev.length ? `<div class="warnbox">Ya la descargaste ${prev.length} vez/veces (última ${fmtTime(prev[prev.length - 1].at)}, ref ${h(prev[prev.length - 1].ref)}). No importes el mismo ajuste dos veces.</div>` : ''}
     <button class="b" style="margin-top:8px" data-act="zohocsv" ${n ? '' : 'disabled'}>Descargar plantilla Zoho (CSV)</button></div>`;
 }
@@ -452,10 +457,11 @@ function viewAdmin() {
   ${c ? `<div class="grid2" style="margin-top:8px"><button class="b" data-act="backup">Descargar respaldo</button><button class="b alt" data-act="laterread">Guardar lectura nueva de Zoho</button></div>
     <div class="muted">Último respaldo descargado en este equipo: ${fmtTime(S.lastBackup)}</div>
     <div class="muted" style="margin-top:6px">ℹ El corte de Zoho queda <b>fijo</b> mientras la campaña esté abierta, para comparar siempre contra la misma foto. Zoho se lee solo cada 30 min, de lunes a viernes de 9 am a 5:30 pm. "Guardar lectura nueva" no cambia el corte: guarda aparte cuánto cambió Zoho desde entonces (sale en el informe).</div>
-    <details style="margin-top:10px"><summary>Cerrar campaña</summary><p class="muted">Después de cerrar no se aceptan más conteos. Escribe el código <b>${c.id.slice(0, 8)}</b> para confirmar.</p>
+    <details style="margin-top:10px"><summary>Cerrar campaña</summary><p class="muted">Después de cerrar no se aceptan más conteos. Antes, mira que <b>todos los teléfonos</b> digan "Confirmado": lo que no subió ya no entra. El informe y la plantilla de Zoho siguen en la pestaña Informe. Escribe el código <b>${c.id.slice(0, 8)}</b> para confirmar.</p>
     <input id="closecode"><button class="b danger" style="margin-top:8px" data-act="close">Cerrar campaña</button></details>`
   : `<label>Nombre</label><input id="cname" placeholder="Ej.: Práctica 22 dic"><label>Tipo</label><select id="cmode"><option value="training">Entrenamiento</option><option value="official">Inventario oficial</option></select>
-    <button class="b" style="margin-top:8px" data-act="opencamp">Abrir campaña (congela la lectura actual de Zoho)</button>`}</div>
+    <button class="b" style="margin-top:8px" data-act="opencamp">Abrir campaña (congela la lectura actual de Zoho)</button>
+    <button class="b alt" style="margin-top:8px" data-act="backup">Descargar respaldo de la última campaña</button>`}</div>
   <div class="card"><b>Respaldo automático en Drive</b>
     <div class="muted">La central guarda una copia completa cada noche. El script de Google en tu Drive baja una copia diaria a la carpeta "Respaldos PI9". Para conectarlo necesita una clave: créala aquí y pégala en el script (instrucciones en Drive).</div>
     ${S.bkey ? `<div class="warnbox">Copia esta clave ahora y pégala en el script. No se vuelve a mostrar. No la mandes por chat ni correo.</div>
@@ -504,8 +510,11 @@ function viewLogin() {
 
 function render() {
   const root = $('#app');
+  // Lo escrito se conserva al redibujar, pero solo en el mismo producto y registro (antes la cantidad pasaba al producto siguiente).
+  const prod = `${S.tab}|${S.open}`, reg = `${prod}|${S.confirm?.target}`, otherProd = prod !== S.lastProd, otherReg = reg !== S.lastReg; S.lastProd = prod; S.lastReg = reg;
+  const stale = id => (id === 'qty' && otherProd) || (['rqty', 'cqty', 'creason'].includes(id) && otherReg);
   const focus = document.activeElement?.id, pos = document.activeElement?.selectionStart;
-  const keep = {}; root.querySelectorAll('input[id],select[id],textarea[id]').forEach(el => { if (el.type !== 'checkbox' && el.type !== 'password' && el.type !== 'file') keep[el.id] = el.value; });
+  const keep = {}; root.querySelectorAll('input[id],select[id],textarea[id]').forEach(el => { if (el.type !== 'checkbox' && el.type !== 'password' && el.type !== 'file' && !stale(el.id)) keep[el.id] = el.value; });
   if (!session() || !S.me || session()?.recovery) root.innerHTML = viewLogin();
   else {
     const body = { count: viewCount, mine: viewMine, assign: viewAssign, progress: viewProgress, report: viewReport, admin: viewAdmin }[S.tab] || viewCount;
@@ -539,7 +548,7 @@ async function freshReport() {
 async function withMoves(rep) {
   const m = await conteoMoves(rep.campaign.id);
   const by = new Map((m?.productos || []).map(p => [p.item_ref, p]));
-  rep.moves = { ok: !!m, pendientes: m?.pendientes ?? 0, productos: by.size };
+  rep.moves = { ok: !!m, pendientes: m?.pendientes ?? 0, productos: by.size, porFacturar: m?.por_facturar || [] };
   rep.rows = rep.rows.map(r => { const p = by.get(r.ref); return p ? { ...r, mov_ajuste: p.ajuste_antes ?? 0, mov_pend: p.sin_decidir ?? 0 } : r; });
   return rep;
 }
@@ -661,17 +670,19 @@ document.addEventListener('change', async ev => {
     render(); return;
   }
   if ((ev.target.id === 'nphoto' || ev.target.id === 'iphoto') && ev.target.files?.[0]) {
+    const ref = S.open, box = S.newItem; // la foto es de este producto, aunque abra otro mientras se prepara
     // Producto nuevo: si toca "Crear y contar" mientras la foto todavía se prepara, se espera a la foto (antes se creaba sin foto).
-    let ready = () => {}; if (ev.target.id === 'nphoto') S.photoWait = new Promise(r => { ready = r; });
-    let blob; try { blob = await shrink(await prepPhoto(ev.target.files[0])); S.msg = bgNote.trim() || null; } catch { ready(); S.photoWait = null; S.err = 'No se pudo leer la foto. Intenta otra vez.'; render(); return; }
+    let ready = () => {}; if (ev.target.id === 'nphoto') box.photoFail = false; if (ev.target.id === 'nphoto') S.photoWait = new Promise(r => { ready = r; });
+    let blob; try { blob = await shrink(await prepPhoto(ev.target.files[0])); S.msg = bgNote.trim() || null; } catch { if (S.newItem && S.newItem.id === box?.id) S.newItem.photoFail = true; ready(); S.photoWait = null; S.err = 'No se pudo leer la foto. Intenta otra vez.'; render(); return; }
     if (ev.target.id === 'nphoto') {
+      if (!S.newItem || S.newItem.id !== box?.id) { ready(); S.photoWait = null; S.msg = null; render(); return; } // canceló mientras se preparaba
       const keepTxt = { name: $('#nname')?.value || '', unit: $('#nunit')?.value || 'MC', note: $('#nnote')?.value || '' };
       if (S.newItem?.preview) URL.revokeObjectURL(S.newItem.preview);
       S.newItem = { ...S.newItem, ...keepTxt, blob, preview: URL.createObjectURL(blob) }; ready(); S.photoWait = null; render(); return;
     }
     if (!navigator.onLine) { S.err = 'Para subir la foto necesitas internet.'; render(); return; }
     try { S.err = null; S.msg = 'Subiendo foto…'; render();
-      const path = await uploadPhoto(blob); await rpc('set_photo', { ref: S.open, photo: path });
+      const path = await uploadPhoto(blob); await rpc('set_photo', { ref, photo: path });
       if (wbgOn() && !bgNote) await kvSet('wbgDone', [...((await kvGet('wbgDone')) || []), path]);
       const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items);
       S.pic[path] = [URL.createObjectURL(blob), Date.now() + 6 * 86400000]; S.msg = 'Foto guardada.' + bgNote;
@@ -682,9 +693,17 @@ document.addEventListener('change', async ev => {
   const r = ev.target.dataset.sel; if (r === undefined) return;
   ev.target.checked ? S.sel.add(r) : S.sel.delete(r); render();
 });
+// Lo que guarda algo corre una sola vez aunque se toque dos veces seguidas (un doble toque en Reconteo sumaba el doble).
+const ONCE = new Set(['ok', 'okfix', 'okrecount', 'okzero', 'oknew', 'opencamp', 'close']), running = new Set();
 document.addEventListener('click', async ev => {
   const t = ev.target.closest('[data-act],[data-tab],[data-filter],[data-open],[data-fix],[data-void],[data-af],[data-rc]');
   if (!t) return;
+  if (!ONCE.has(t.dataset.act)) return onTap(t);
+  const act = t.dataset.act; if (running.has(act)) return;
+  running.add(act);
+  try { await onTap(t); } finally { running.delete(act); }
+});
+async function onTap(t) {
   const d = t.dataset;
   if (d.tab) { S.tab = d.tab; S.open = null; S.confirm = null; S.msg = null; S.err = null; if (['assign', 'progress', 'admin'].includes(d.tab)) { await loadMembers(); if (d.tab !== 'admin') sync({ full: true }); } render();
     if (d.tab === 'report' && navigator.onLine) { await freshReport(); render(); } return; }
@@ -732,7 +751,7 @@ document.addEventListener('click', async ev => {
     case 'fullsync': sync({ full: true }); return;
     case 'back': S.open = null; S.confirm = null; S.saved = null; render(); return;
     case 'clearq': S.q = ''; render(); $('#q')?.focus(); return;
-    case 'newitem': S.newItem = { name: S.q.toUpperCase(), unit: 'MC', note: '' }; render(); $('#nname')?.focus(); return;
+    case 'newitem': S.newItem = { id: uuid(), name: S.q.toUpperCase(), unit: 'MC', note: '' }; render(); $('#nname')?.focus(); return;
     case 'cancelnew': S.newItem = null; render(); return;
     case 'oknew': {
       const name = $('#nname').value.trim(), unit = $('#nunit').value, note = $('#nnote').value.trim();
@@ -741,15 +760,19 @@ document.addEventListener('click', async ev => {
       if (!navigator.onLine) { S.err = 'Para crear un producto nuevo necesitas internet.'; render(); return; }
       try {
         S.err = null; let photo = null;
-        if (S.photoWait) { S.msg = 'Esperando que termine la foto…'; render(); await S.photoWait; }
+        if (S.photoWait) { S.msg = 'Esperando que termine la foto…'; render(); await S.photoWait;
+          if (!S.newItem) { S.msg = null; render(); return; } }
+        if (S.newItem.photoFail) { S.msg = null; S.err = 'La foto no se pudo leer, y el producto todavía no se creó. Toma la foto otra vez, o toca "Crear y contar" para crearlo sin foto.'; S.newItem.photoFail = false; render(); return; }
         if (S.newItem.blob) { S.msg = 'Subiendo foto…'; render(); photo = await uploadPhoto(S.newItem.blob); }
         const r = await rpc('new_item', { name, unit, note, photo });
         if (photo) S.photoUrl[photo] = S.newItem.preview;
         const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items);
-        S.newItem = null; S.q = ''; S.open = r.ref; S.saved = null; S.confirm = null; S.msg = 'Producto nuevo creado. Ahora cuéntalo.';
+        S.newItem = null; S.q = ''; S.open = r.ref; S.saved = null; S.confirm = null;
+        S.msg = r.en_zoho ? 'Este producto sí estaba en Zoho. Ya lo agregué a la lista: ahora cuéntalo.' : 'Producto nuevo creado. Ahora cuéntalo.';
       } catch (e) {
         S.msg = null;
         S.err = /YA_EXISTE/.test(e.message) ? 'Ya existe un producto con ese nombre. Búscalo en la lista.'
+          : /EXCLUIDO/.test(e.message) ? 'Ese producto está en Zoho, pero se decidió no contarlo. Avisa al titular.'
           : /NOMBRE/.test(e.message) ? 'Escribe el nombre del producto.' : /SIN_CAMPANA/.test(e.message) ? 'No hay campaña abierta.'
           : `No se pudo crear: ${e.message}`;
       }
@@ -765,7 +788,7 @@ document.addEventListener('click', async ev => {
     case 'add': { S.saved = null; const q = Number($('#qty').value); if (!Number.isInteger(q) || q <= 0) { S.err = 'Escribe una cantidad entera mayor que 0'; render(); return; }
       S.confirm = { op: 'count', qty: q }; S.err = null; render(); return; }
     case 'zero': S.saved = null; S.confirm = { op: 'zero', qty: 0 }; render(); return;
-    case 'ok': { const c = S.confirm; S.confirm = null; if ($('#qty')) $('#qty').value = '';
+    case 'ok': { const c = S.confirm; if (!c || !item) return; S.confirm = null; if ($('#qty')) $('#qty').value = '';
       if (await record({ ref: item.ref, op: c.op, qty: c.qty, unit: item.unit })) { S.saved = item.ref; render(); }
       return; }
     case 'okfix': { const c = S.confirm; const reason = $('#creason').value.trim();
@@ -835,6 +858,10 @@ document.addEventListener('click', async ev => {
       const mv = d.campaign ? await conteoMoves(d.campaign.id) : null;
       S.listo = readiness(d, { online: navigator.onLine, pending: pending().length, updateReady: !!S.updateReady, moves: mv }, fmtTime); render(); return; }
     case 'livehide': S.liveHide = `${S.live?.n}/${S.live?.pend}`; await kvSet('liveHide', S.liveHide); render(); return;
+    case 'losthide': S.lostHide = stranded().length; await kvSet('lostHide', S.lostHide); render(); return;
+    case 'lostget': { const nm = new Map(S.items.map(i => [i.ref, i.name])), q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      download(`PI9_no_subidos_${S.device}_${stamp()}.csv`, '\ufeff' + [['Producto', 'Ref', 'Tipo', 'Cantidad', 'Unidad', 'Persona', 'Equipo', 'Hora'], ...stranded().map(e => [nm.get(e.ref) || '', e.ref, e.op, e.qty, e.unit, e.by, e.device, e.at])]
+        .map(l => l.map(q).join(',')).join('\r\n'), 'text/csv;charset=utf-8'); return; }
     case 'cuhide': S.cuHide = S.cu?.firma; await kvSet('cuHide', S.cuHide); render(); return;
     case 'laterread': await ownerCall(() => rpc('later_read'), r => `${r.changed_since_cut} productos cambiaron en Zoho desde el corte (el corte no cambia)`); return;
     case 'opencamp': { const name = $('#cname').value.trim(); if (!name) { S.err = 'Escribe un nombre'; render(); return; }
@@ -844,7 +871,7 @@ document.addEventListener('click', async ev => {
       await ownerCall(() => rpc('close', { confirm: S.campaign.id }), () => 'Campaña cerrada'); await sync({ full: true }); return; }
     case 'addmember': await ownerCall(() => rpc('add_member', { email: $('#memail').value.trim(), name: $('#mname').value.trim(), role: 'counter' }), () => 'Acceso concedido'); await loadMembers(); render(); return;
   }
-});
+}
 
 document.addEventListener('keydown', ev => {
   if (S.tab !== 'count' || !S.me) return;
