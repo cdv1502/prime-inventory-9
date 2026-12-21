@@ -1,10 +1,12 @@
 // Audit · Órdenes sin factura (Sales Orders en Draft / sin facturar): conectar con un código de Zoho, lista por orden y por producto,
 // y el aviso dentro de "Buscar producto".
 // node tests/lab/serve.js "$PWD" 8099 &   luego   node tests/lab/ordenes.test.js
-const { chromium, devices } = require('playwright');
+const { chromium, devices } = require('playwright'); const fs = require('fs'); const { makeGas } = require('./gas.js');
+const KEY = 'k'.repeat(40), U = 'https://script.google.com/macros/s/LABTEST123/exec';
+const G = makeGas(fs.readFileSync(require('path').join(__dirname, '../../') + 'pallet/apps-script.gs', 'utf8'), KEY);
 const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
 const ESTADO = { ultima: { fin: new Date().toISOString() }, alertas: 1, documentos: 1, sin_marcar: 0, no_cuadra: 0, casos_abiertos: 0, llegadas_sin_marcar: 0 };
-const LISTA = [{ so_id: 'inv:2', number: 'INV-18850', so_date: '2026-12-21', status: 'factura_draft', customer: 'X', cajas: 1, lineas: [{ name: 'DUD RAQASA', pendiente: 1, saldo: 0 }] }, { so_id: '1', number: 'SO-09020', so_date: '2026-12-18', status: 'draft', invoiced_status: 'not_invoiced', customer: 'BFG DISTRIBUTION', cajas: 3,
+const LISTA = [{ so_id: 'inv:2', number: 'INV-18850', so_date: '2026-12-21', status: 'factura_draft', customer: 'X', cajas: 1, lineas: [{ name: 'DUD RAQASA', pendiente: 1, saldo: 0 }] }, { so_id: '1', number: 'SO-09020', so_date: '2026-12-18', status: 'draft', invoiced_status: 'not_invoiced', customer: 'BFG DISTRIBUTION', cajas: 3, papeles: 1, sin_drive: [{ id: 99, path: 'so/1/111.jpg' }],
   lineas: [{ item_id: '9', name: 'DUD RAQASA', qty: 2, pendiente: 2, saldo: 0 }, { item_id: '7', name: 'MYA QT', qty: 3, pendiente: 3, saldo: 5 }] }];
 const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordenes: [{ number: 'SO-09020', customer: 'BFG DISTRIBUTION', so_date: '2026-12-18', status: 'draft', pendiente: 2 }] }];
 (async () => {
@@ -17,7 +19,10 @@ const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordene
     if (p === '/rest/v1/rpc/audit_conteo') return j({ campana: null });
     if (p === '/rest/v1/rpc/audit_credito') return j(null);
     if (p.startsWith('/storage/v1/object/audit-evidence/')) { (S.up ||= []).push(p); return j({ Key: p }); }
-    if (p === '/rest/v1/rpc/audit_write') { const b = q.postDataJSON(); (S.ev ||= []).push(b.p); return j({ id: S.ev.length, ...b.p }); }
+    if (p.startsWith('/storage/v1/object/sign/audit-evidence/') && q.method() === 'POST') return j({ signedURL: '/object/sign/audit-evidence/' + p.split('/audit-evidence/')[1] + '?token=x' });
+    if (p.startsWith('/storage/v1/object/sign/audit-evidence/')) return r.fulfill({ status: 200, contentType: 'image/jpeg', headers: { 'access-control-allow-origin': '*' }, body: fs.readFileSync(__dirname + '/test.jpg') });
+    if (p === '/rest/v1/rpc/audit_write') { const b = q.postDataJSON(); if (b.op === 'evidencia_drive') { (S.drv ||= []).push(...b.p.ids); return j({ ok: true }); }
+      (S.ev ||= []).push(b.p); return j({ id: 200 + S.ev.length, ...b.p }); }
     if (p === '/rest/v1/rpc/audit_items') return j([{ item_id: '55', name: 'KAR 250 SHEBA' }]);
     if (p === '/rest/v1/rpc/audit_extras') { const b = q.postDataJSON();
       if (b.op === 'agregar') { S.ex.push({ id: S.ex.length + 1, kind: b.p.kind, number: b.p.number, item_id: b.p.item_id, name: 'KAR 250 SHEBA', qty: b.p.qty, nota: b.p.nota, en_zoho: false, factura: null, created_at: new Date().toISOString() }); S.agregar = b.p; return j(S.ex.at(-1)); }
@@ -36,7 +41,8 @@ const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordene
     }
     return j({ message: 'no mock ' + p }, 404);
   });
-  await pg.goto('http://localhost:8099/audit/'); await pg.evaluate(() => localStorage.setItem('audit.session', JSON.stringify({ access: 'tok-o', exp: 9e9 })));
+  await pg.route(U, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(G.doPost(r.request().postData())) }));
+  await pg.goto('http://localhost:8099/audit/'); await pg.evaluate(([u, k]) => { localStorage.setItem('audit.session', JSON.stringify({ access: 'tok-o', exp: 9e9 })); localStorage.setItem('pallet.cfg', JSON.stringify({ u, k })); }, [U, KEY]);
   await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('[data-a="ordenes:"]', { timeout: 10000 });
   ok('Hoy: cuadro pide el paso de Zoho', /Falta un paso/.test(await pg.textContent('[data-a="ordenes:"]')));
   await pg.click('[data-a="ordenes:"]'); await pg.waitForSelector('#code');
@@ -62,9 +68,13 @@ const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordene
   await pg.click('#socancel'); await pg.waitForTimeout(300);
   // Subir el papel a la SO (sin factura todavía).
   await pg.setInputFiles('details.card:has-text("SO-09020") .sopap input', __dirname + '/test.jpg');
-  await pg.waitForSelector('text=Subido (1 página)', { timeout: 10000 });
+  await pg.waitForSelector('text=Subido (1 página)', { timeout: 15000 });
   ok('papel subido a la SO: so/<so_id>/… y evidencia kind so', S.up?.[0]?.includes('/audit-evidence/so/1/') && S.ev?.[0]?.kind === 'so' && S.ev[0].doc_id === '1' && S.ev[0].tipo === 'escaneo', JSON.stringify(S.ev));
-  ok('dice que pasa sola a la factura', /1 página subida · pasa sola a la factura/.test(await pg.textContent('details.card:has-text("SO-09020") .sopap')));
+  ok('dice que pasa sola a la factura', /2 páginas subidas · pasan solas a la factura/.test(await pg.textContent('details.card:has-text("SO-09020") .sopap')));
+  const enDrive = Object.values(G.files).filter(f => /^Papel SO-09020/.test(f.name));
+  const carpeta = f => { const inv = G.folders[f.parent]; return inv.name + '<' + G.folders[inv.parent].name; };
+  ok('copia en Drive: la página vieja + la nueva, en pallets → "so 09020" → invoice', enDrive.length === 2 && enDrive.every(f => carpeta(f) === 'invoice<so 09020'), enDrive.map(f => f.name + ' @ ' + carpeta(f)).join(', '));
+  ok('marcadas como copiadas (99 y la nueva), sin re-importar', S.drv?.includes(99) && S.drv.includes(201) && enDrive.every(f => String(f.desc).length > 0), JSON.stringify(S.drv));
   // Agregado a mano: salió algo que no está en la orden.
   await pg.click('details.card:has-text("SO-09020") [data-xa]'); await pg.fill('details.card:has-text("SO-09020") .xq', 'kar');
   await pg.click('details.card:has-text("SO-09020") .opt'); await pg.fill('details.card:has-text("SO-09020") .xc', '2'); await pg.click('details.card:has-text("SO-09020") .xok');
