@@ -273,7 +273,7 @@ function shell() {
     <p class="help" style="text-align:center;margin:18px 0 28px">${esc(sess()?.email || '')} · <button class="link" id="salir">Cerrar sesión</button></p>`;
   $('#salir').onclick = salir;
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => goTab(b.dataset.t, 'sin_marcar'));
-  ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos, ordenes })[tab]();
+  ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos, ordenes, historia })[tab]();
 }
 async function alertas() {
   $('#m').innerHTML = `<p class="help">Lo que puede descuadrar el inventario. "Cambio sin documento" significa que Zoho cambió la cantidad y no encontramos ninguna factura, Bill o ajuste que lo explique (por ejemplo, un documento borrado).</p>
@@ -419,6 +419,7 @@ function hoy() {
         <div class="chips" style="margin-top:12px">
           <button class="chip" data-a="alertas:">🔔 Alertas: ${s.alertas_7d ?? 0} cambios esta semana · ${s.negativos ?? 0} en negativo</button>
           <button class="chip" data-a="producto:">📦 Buscar producto</button>
+          <button class="chip" data-a="historia:">📒 Historia de un producto (llegó vs vendido)</button>
           <button class="chip" data-a="reporte:">📄 Reporte para el jefe</button>
           <button class="chip" data-a="conteo:">📦 Movimientos durante el conteo</button>
         </div>`;
@@ -724,6 +725,62 @@ function ordenes() {
     };
   };
   pinta();
+}
+// Historia completa de un producto en Zoho: lo que llegó (P.O. / Bills) vs lo que se vendió (facturas), devoluciones y ajustes.
+const TXK = { po:'P.O.', bill:'Bill (llegó)', inv:'Factura (vendido)', cn:'Devolución', adj:'Ajuste', to:'Traslado' };
+function historia() {
+  $('#m').innerHTML = `<p class="help">Todo lo que Zoho tiene de un producto: lo que <b>llegó</b> y lo que se <b>vendió</b>. Solo lee Zoho.</p>
+    <div class="bar"><input id="q" type="search" placeholder="Nombre o SKU, ej. RAQASA"><button class="go" id="b">Buscar</button></div><div id="r"></div>`;
+  const ver = async (it, leyendo) => {
+    const x = await rpc('audit_historia', { op:'ver', p:{ item_id:it } });
+    const I = x.item || {}, T = x.totales || {}, J = x.job, D = x.docs || [];
+    const corriendo = J && !J.finished_at;
+    const entra = Number(T.llego_bills) + Number(T.devuelto) + Math.max(Number(T.ajustes), 0);
+    const sale = Number(T.vendido) + Math.max(-Number(T.ajustes), 0);
+    const debe = entra - sale;
+    const fila = (l, v, cls = '') => `<tr><td>${l}</td><td class="n ${cls}">${nn(v)}</td></tr>`;
+    $('#r').innerHTML = `<div class="card"><div class="t">${esc(I.name || '')} ${I.sku ? `· ${esc(I.sku)}` : ''}</div>
+      ${corriendo ? '<p class="help">⏳ Leyendo Zoho… (puede tardar 1–2 minutos la primera vez)</p>' : ''}
+      ${J?.error && !corriendo ? `<p class="help">Aviso: ${esc(J.error)}</p>` : ''}
+      ${D.length ? `<table>
+        ${fila('📥 Pedido en P.O.', T.pedido_po)}
+        ${fila('📥 Recibido (P.O.)', T.recibido_po)}
+        ${fila('📥 Llegó (Bills)', T.llego_bills)}
+        ${fila('↩️ Devoluciones de clientes', T.devuelto)}
+        ${Number(T.ajustes) ? fila('🔧 Ajustes', T.ajustes) : ''}
+        ${fila('📤 Vendido (facturas)', T.vendido)}
+        ${Number(T.en_draft) ? fila('📝 Facturas en Draft (no restan)', T.en_draft) : ''}
+        <tr><td><b>Debería quedar</b> (llegó + devoluciones − vendido)</td><td class="n"><b>${nn(debe)}</b></td></tr>
+        <tr><td><b>Zoho dice hoy</b></td><td class="n"><b>${nn(I.saldo)}</b></td></tr>
+        ${Number(I.saldo) !== debe ? `<tr><td>Diferencia (stock inicial u otro movimiento)</td><td class="n neg">${nn(Number(I.saldo) - debe)}</td></tr>` : ''}
+      </table>
+      <details class="mas"><summary>Ver los ${D.length} documentos</summary><table><tr><th>Fecha</th><th>Tipo</th><th>Número</th><th>Quién</th><th>Cant.</th></tr>
+        ${D.map(d => `<tr><td>${esc(d.doc_date || '')}</td><td>${TXK[d.kind] || d.kind}${/draft/.test(d.status||'') ? ' (Draft)' : ''}</td>
+          <td>${d.kind === 'inv' || d.kind === 'bill' ? `<button class="link" data-d="${esc(d.number)}">${esc(d.number)}</button>` : esc(d.number || '')}</td>
+          <td>${esc(d.party || '')}</td><td class="n">${nn(d.qty)}${d.kind === 'po' ? ` <small>(rec ${nn(d.rec)})</small>` : ''}</td></tr>`).join('')}</table></details>`
+        : corriendo ? '' : '<p class="help">Todavía no lo he leído de Zoho.</p>'}
+      <div style="margin-top:8px"><button class="ghost" id="rl">${D.length ? '🔄 Volver a leer de Zoho' : '📥 Leer de Zoho'}</button></div></div>`;
+    document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => openDoc(b.dataset.d));
+    $('#rl').onclick = async () => { $('#rl').disabled = true; try { await rpc('audit_historia', { op:'leer', p:{ item_id:it } }); ver(it, true); } catch (e) { alert(e.message); } };
+    if (corriendo || (leyendo && !J)) setTimeout(() => { if ($('#rl')) ver(it).catch(() => {}); }, 5000);
+  };
+  const go = async () => {
+    const q = $('#q').value.trim(); if (!q) return;
+    $('#r').textContent = 'Cargando…';
+    try {
+      const L = await rpc('audit_historia', { op:'buscar', p:{ q } });
+      if (!L.length) { $('#r').innerHTML = '<p class="help">No encontré ese producto.</p>'; return; }
+      $('#r').innerHTML = L.map(x => `<button class="card row" data-i="${esc(x.item_id)}" style="width:100%;text-align:left;font:inherit;cursor:pointer"><span class="t">${esc(x.name)}</span><span class="m"> · Zoho dice ${nn(x.saldo)}</span></button>`).join('');
+      document.querySelectorAll('[data-i]').forEach(b => b.onclick = async () => {
+        $('#r').textContent = 'Cargando…';
+        try { const x = await rpc('audit_historia', { op:'ver', p:{ item_id:b.dataset.i } });
+          if (!x.docs?.length && !x.job) await rpc('audit_historia', { op:'leer', p:{ item_id:b.dataset.i } });
+          await ver(b.dataset.i, true);
+        } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+      });
+    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  };
+  $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
 }
 function documento() {
   $('#m').innerHTML = `<p class="help">Busca una factura, Bill, ajuste o recepción por su número y mira cada versión que vimos.</p>
