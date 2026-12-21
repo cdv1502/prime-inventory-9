@@ -32,7 +32,7 @@ begin
   if contado is not null then
     res := res || jsonb_build_object('orden', 0, 'tipo', 'conteo', 'efecto', case when contado < corte then 'estante_menos' when contado > corte then 'estante_mas' else 'ok' end,
       'titulo', 'Conteo: contaste ' || contado || ', Zoho tenía ' || corte || ' en el corte',
-      'detalle', case when contado = corte then 'El conteo cuadra.' else 'Diferencia: ' || (contado - corte) end, 'docs', '[]'::jsonb);
+      'detalle', case when contado = corte then 'El conteo cuadra.' else 'Diferencia: ' || (contado - corte) end, 'docs', '[]'::jsonb, 'contado', contado, 'corte', corte);
   end if;
 
   -- 1) Devoluciones (credit notes): Zoho sumó stock. ¿Regresó físicamente?
@@ -45,7 +45,7 @@ begin
       'titulo', 'Devolución ' || r.number || ' (' || r.party || ', ' || r.doc_date || '): Zoho sumó +' || r.q,
       'detalle', 'Si la mercancía no regresó al warehouse (solo fue crédito), el estante tiene ' || r.q || ' menos que Zoho.'
         || coalesce(' Venta original: ' || r.venta || '.', ''),
-      'docs', jsonb_build_array(r.number) || coalesce(to_jsonb(string_to_array(r.venta, ', ')), '[]'));
+      'docs', jsonb_build_array(r.number) || coalesce(to_jsonb(string_to_array(r.venta, ', ')), '[]'), 'qty', r.q);
   end loop;
 
   -- 2) Facturas marcadas "Faltó" en Audit: Zoho restó y no salió → estante con MÁS.
@@ -53,14 +53,14 @@ begin
            where v.kind = 'inv' and v.item_id = it and v.zoho_qty <> v.salio group by 1,2 loop
     res := res || jsonb_build_object('orden', 2, 'tipo', 'falto', 'efecto', case when r.s < r.zq then 'estante_mas' else 'estante_menos' end,
       'titulo', r.number || ' (' || r.party || '): Zoho restó ' || r.zq || ', salió ' || r.s,
-      'detalle', 'Marcado en Audit. Zoho debe corregir la factura.', 'docs', jsonb_build_array(r.number));
+      'detalle', 'Marcado en Audit. Zoho debe corregir la factura.', 'docs', jsonb_build_array(r.number), 'qty', r.zq - r.s);
   end loop;
 
   -- 3) Órdenes sin factura (SO en Draft / sin facturar, facturas en Draft): si ya salieron, Zoho no las restó.
   for r in select v.number, v.customer, v.so_date, v.status, sum(v.pendiente) q from v_so_pendiente v where v.item_id = it group by 1,2,3,4 order by 3 loop
     res := res || jsonb_build_object('orden', 3, 'tipo', 'sin_factura', 'efecto', 'estante_menos',
       'titulo', r.number || ' (' || r.customer || ', ' || r.so_date || '): ' || r.q || ' sin factura',
-      'detalle', '¿Ya salió del warehouse? Si salió, Zoho todavía no lo restó.', 'docs', jsonb_build_array(r.number));
+      'detalle', '¿Ya salió del warehouse? Si salió, Zoho todavía no lo restó.', 'docs', jsonb_build_array(r.number), 'qty', r.q);
   end loop;
 
   -- 4) Facturas editadas después de creadas en este producto (el papel puede ser otra versión).
@@ -85,7 +85,7 @@ begin
   for r in select a.cuando, a.detalle, a.cantidad from v_alertas_visibles a where a.item_id = it and a.tipo = 'cambio_sin_documento' order by a.cuando desc limit 10 loop
     res := res || jsonb_build_object('orden', 6, 'tipo', 'sin_documento', 'efecto', 'revisar',
       'titulo', 'Zoho cambió ' || coalesce(r.cantidad::text,'') || ' sin documento (' || to_char(r.cuando at time zone 'America/New_York', 'DD Mon HH24:MI') || ')',
-      'detalle', coalesce(r.detalle, ''), 'docs', '[]'::jsonb);
+      'detalle', coalesce(r.detalle, ''), 'docs', '[]'::jsonb, 'qty', r.cantidad);
   end loop;
 
   -- 7) Cuentas de Zoho: llegó + devoluciones + ajustes − vendido vs saldo.
