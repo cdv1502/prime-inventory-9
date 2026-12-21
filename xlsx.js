@@ -87,7 +87,9 @@ const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 //   grouped?: Set of zero-based column indexes in initially collapsed outlines,
 //   merges?: ["A1:F1"], showGridLines?, zoom?, print?: { orientation, fitToWidth,
 //   fitToHeight, repeatRows: "$1:$3", area: "$A$1:$F$999" },
-//   logo?: { bytes: Uint8Array (JPEG), widthPx, heightPx, row: 0, col: 0 } }
+//   logo?: { bytes: Uint8Array (JPEG), widthPx, heightPx, row: 0, col: 0 },
+//   images?: [same shape as logo, plus name?] — several JPEGs, each anchored at its own cell }
+const pics = sh => sh.images?.length ? sh.images : sh.logo ? [{ name: 'Prime Hookah logo', ...sh.logo }] : [];
 const maxColumns = sh => Math.max(1, ...sh.rows.map(r => (r.cells || []).length));
 const cellRange = /^\$?[A-Z]{1,3}\$?[1-9]\d{0,6}:\$?[A-Z]{1,3}\$?[1-9]\d{0,6}$/;
 function checkSheetLayout(sh) {
@@ -106,10 +108,10 @@ function checkSheetLayout(sh) {
     if (p.area !== undefined && !cellRange.test(p.area)) throw new Error('Área de impresión inválida');
     if (p.repeatRows !== undefined && !/^\$?[1-9]\d{0,6}:\$?[1-9]\d{0,6}$/.test(p.repeatRows)) throw new Error('Filas de impresión inválidas');
   }
-  if (sh.logo) {
-    const { bytes, widthPx, heightPx, row = 0, col = 0 } = sh.logo;
-    if (!(bytes instanceof Uint8Array) || bytes.length < 4 || bytes[0] !== 0xFF || bytes[1] !== 0xD8) throw new Error('Logo JPEG inválido');
-    if (![widthPx, heightPx].every(v => Number.isFinite(v) && v > 0 && v < 65536) || ![row, col].every(v => Number.isInteger(v) && v >= 0)) throw new Error('Tamaño o posición de logo inválido');
+  for (const im of pics(sh)) {
+    const { bytes, widthPx, heightPx, row = 0, col = 0 } = im;
+    if (!(bytes instanceof Uint8Array) || bytes.length < 4 || bytes[0] !== 0xFF || bytes[1] !== 0xD8) throw new Error('Imagen JPEG inválida');
+    if (![widthPx, heightPx].every(v => Number.isFinite(v) && v > 0 && v < 65536) || ![row, col].every(v => Number.isInteger(v) && v >= 0)) throw new Error('Tamaño o posición de imagen inválido');
   }
 }
 function sheetXml(sh) {
@@ -142,7 +144,7 @@ function sheetXml(sh) {
   const p = sh.print;
   const print = p ? `<pageMargins left="0.35" right="0.35" top="0.45" bottom="0.45" header="0.2" footer="0.2"/><pageSetup paperSize="1" orientation="${p.orientation ?? 'portrait'}" fitToWidth="${p.fitToWidth ?? 1}" fitToHeight="${p.fitToHeight ?? 0}"/><headerFooter><oddFooter>&amp;LPrime Inventory&amp;RPage &amp;P of &amp;N</oddFooter></headerFooter>` : '';
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${p ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : ''}${pane}<sheetFormatPr defaultRowHeight="15"${grouped?.size?' outlineLevelCol="1"':''}/>${cols}<sheetData>${rows}</sheetData>${filter}${merges}${print}${sh.logo ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${p ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : ''}${pane}<sheetFormatPr defaultRowHeight="15"${grouped?.size?' outlineLevelCol="1"':''}/>${cols}<sheetData>${rows}</sheetData>${filter}${merges}${print}${pics(sh).length ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
 }
 
 function definedNames(sheets) {
@@ -156,15 +158,15 @@ function definedNames(sheets) {
   return d ? `<definedNames>${d}</definedNames>` : '';
 }
 
-function logoFiles(sh, n) {
-  if (!sh.logo) return [];
-  const { bytes, widthPx, heightPx, row = 0, col = 0 } = sh.logo;
-  const cx = Math.round(widthPx * 9525), cy = Math.round(heightPx * 9525);
+function imageFiles(sh, n) {
+  const list = pics(sh); if (!list.length) return [];
+  const anchor = ({ widthPx, heightPx, row = 0, col = 0, name = 'Picture' }, k) => { const cx = Math.round(widthPx * 9525), cy = Math.round(heightPx * 9525);
+    return `<xdr:oneCellAnchor><xdr:from><xdr:col>${col}</xdr:col><xdr:colOff>19050</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>19050</xdr:rowOff></xdr:from><xdr:ext cx="${cx}" cy="${cy}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${k + 1}" name="${esc(name)}" descr="${esc(name)}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId${k + 1}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`; };
   return [
-    { name: `xl/media/image${n}.jpeg`, data: bytes },
+    ...list.map((im, k) => ({ name: `xl/media/image${n}_${k + 1}.jpeg`, data: im.bytes })),
     { name: `xl/worksheets/_rels/sheet${n}.xml.rels`, data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing${n}.xml"/></Relationships>` },
-    { name: `xl/drawings/_rels/drawing${n}.xml.rels`, data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image${n}.jpeg"/></Relationships>` },
-    { name: `xl/drawings/drawing${n}.xml`, data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><xdr:oneCellAnchor><xdr:from><xdr:col>${col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="${cx}" cy="${cy}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="Prime Hookah logo" descr="Prime Hookah"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>` },
+    { name: `xl/drawings/_rels/drawing${n}.xml.rels`, data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map((_, k) => `<Relationship Id="rId${k + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image${n}_${k + 1}.jpeg"/>`).join('')}</Relationships>` },
+    { name: `xl/drawings/drawing${n}.xml`, data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">${list.map(anchor).join('')}</xdr:wsDr>` },
   ];
 }
 export function buildXlsx(sheets, { title = 'Report', creator = 'Prime Inventory 2026', date = new Date() } = {}) {
@@ -174,7 +176,7 @@ export function buildXlsx(sheets, { title = 'Report', creator = 'Prime Inventory
   const iso = date.toISOString().replace(/\.\d{3}Z$/, 'Z');
   const files = [
     { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${sheets.some(s => s.logo) ? '<Default Extension="jpeg" ContentType="image/jpeg"/>' : ''}<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>${s.logo ? `<Override PartName="/xl/drawings/drawing${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>` : ''}`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>` },
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${sheets.some(s => pics(s).length) ? '<Default Extension="jpeg" ContentType="image/jpeg"/>' : ''}<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>${pics(s).length ? `<Override PartName="/xl/drawings/drawing${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>` : ''}`).join('')}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>` },
     { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>` },
     { name: 'docProps/core.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -187,7 +189,7 @@ export function buildXlsx(sheets, { title = 'Report', creator = 'Prime Inventory
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
     { name: 'xl/styles.xml', data: STYLES_XML },
     ...sheets.map((s, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, data: sheetXml(s) })),
-    ...sheets.flatMap((s, i) => logoFiles(s, i + 1)),
+    ...sheets.flatMap((s, i) => imageFiles(s, i + 1)),
   ];
   return zipStore(files, date);
 }

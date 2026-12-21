@@ -515,7 +515,17 @@ function causeFor(r, explain) {
 const SHEETS = { SHORTAGE: ['Shortage', 'Counted less than Zoho'], SURPLUS: ['Surplus', 'Counted more than Zoho'], MATCH: ['Match', 'Count equals Zoho'],
   [NEWCAT]: ['New items', 'Not in Zoho. Create them in Zoho before adjusting stock'], UNCOUNTED: ['Not counted', 'In Zoho, not counted'],
   UNRESOLVED: ['Unresolved', 'Under review or waiting to arrive'], 'NEW ITEMS PENDING REVIEW': ['Pending review', 'Zoho items with stock, not yet in the catalog'], 'EXCLUDED ITEMS': ['Excluded', 'Not part of this count'] };
-function reportWorkbook(rep, explain = {}) {
+// Miniaturas JPEG (máx. 120 px) de las fotos de productos nuevos, para meterlas dentro del Excel.
+async function reportThumbs(rep) {
+  const out = {};
+  for (const r of rep.rows) {
+    const u = r.photo && rep.photoUrl?.[r.photo]; if (!u || out[r.photo] || category(r) !== NEWCAT) continue;
+    try { const b = await shrinkTo(await (await fetch(u)).blob(), 120, 0.8); const bm = await createImageBitmap(b);
+      out[r.photo] = { bytes: new Uint8Array(await b.arrayBuffer()), widthPx: bm.width, heightPx: bm.height }; } catch { /* queda el enlace */ }
+  }
+  return out;
+}
+function reportWorkbook(rep, explain = {}, thumbs = {}) {
   const fmtTime = t => t ? new Date(t).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
   const rows = rep.rows.map(r => ({ ...r, cat: category(r) }));
   const unit = r => r.unit && r.zunit && r.unit !== r.zunit ? `${r.unit} (Zoho: ${r.zunit})` : (r.unit || r.zunit || '');
@@ -536,7 +546,7 @@ function reportWorkbook(rep, explain = {}) {
     print: { orientation: 'portrait', fitToWidth: 1, fitToHeight: 0 } };
   const sheets = used.map(c => {
     const g = rows.filter(r => r.cat === c), [nm, desc] = SHEETS[c] || [c, ''];
-    let head, w, data;
+    let head, w, data; const imgs = [], heights = {};
     if (c === 'SHORTAGE' || c === 'SURPLUS') {
       const later = g.some(r => typeof r.zoho_now === 'number' && r.zoho_now !== r.zoho), cause = g.some(r => causeFor(r, explain)[0]);
       head = ['Product', 'SKU', 'Unit', 'Zoho', 'Counted', 'Difference', 'Counted by', ...(later ? ['Zoho now'] : []), ...(cause ? ['Possible cause (suggestion)', 'Documents'] : [])];
@@ -546,15 +556,17 @@ function reportWorkbook(rep, explain = {}) {
       head = ['Product', 'SKU', 'Unit', 'Quantity', 'Counted by']; w = [44, 18, 12, 10, 16];
       data = g.map(r => [prod(r), r.sku, unit(r), r.counted, r.by]);
     } else if (c === NEWCAT) {
-      const ph = g.some(r => r.photo && rep.photoUrl?.[r.photo]);
-      head = ['Product', 'Unit', 'Counted', 'Added by', 'Note', ...(ph ? ['Photo (link valid 30 days)'] : [])]; w = [44, 12, 10, 16, 36, ...(ph ? [40] : [])];
-      data = g.map(r => [r.name, unit(r), r.counted, r.added_by || r.by, r.note || '', ...(ph ? [rep.photoUrl?.[r.photo] || ''] : [])]);
+      const ph = g.some(r => r.photo && (thumbs[r.photo] || rep.photoUrl?.[r.photo]));
+      head = ['Product', 'Unit', 'Counted', 'Added by', 'Note', ...(ph ? ['Photo'] : [])]; w = [44, 12, 10, 16, 36, ...(ph ? [20] : [])];
+      // La foto va dentro de la celda (miniatura). Si no se pudo bajar, queda el enlace (vale 30 días).
+      data = g.map(r => [r.name, unit(r), r.counted, r.added_by || r.by, r.note || '', ...(ph ? [thumbs[r.photo] ? '' : (rep.photoUrl?.[r.photo] || '')] : [])]);
+      if (ph) g.forEach((r, i) => { const t = thumbs[r.photo]; if (t) { imgs.push({ ...t, row: i + 2, col: head.length - 1, name: r.name }); heights[i] = Math.ceil(t.heightPx * 0.75) + 6; } });
     } else {
       head = ['Product', 'SKU', 'Unit', 'Zoho']; w = [44, 18, 12, 10];
       data = g.map(r => [prod(r), r.sku, unit(r), r.zoho]);
     }
     return { name: nm, widths: w, headerRow: 1, showGridLines: false, merges: [`A1:${colName(head.length - 1)}1`],
-      rows: [{ cells: [`${nm} · ${g.length} item${g.length > 1 ? 's' : ''} · ${desc}`], style: STYLE.label, height: 20 }, { cells: head, style: STYLE.heading }, ...body(data)],
+      rows: [{ cells: [`${nm} · ${g.length} item${g.length > 1 ? 's' : ''} · ${desc}`], style: STYLE.label, height: 20 }, { cells: head, style: STYLE.heading }, ...body(data).map((r, i) => heights[i] ? { ...r, height: heights[i] } : r)], images: imgs,
       print: { orientation: 'landscape', fitToWidth: 1, fitToHeight: 0, repeatRows: '$1:$2' } };
   });
   return buildXlsx([summary, ...sheets], { title: `Physical Inventory Report ${rep.campaign.name}`, creator: 'Prime Inventory 9' });
@@ -738,7 +750,7 @@ document.addEventListener('click', async ev => {
         S.msg = 'Listo. Son sugerencias: confírmalas con el papel o recontando.';
       } catch (e) { S.msg = null; S.err = `No se pudo explicar: ${e.message}`; }
       S.explaining = false; render(); return; }
-    case 'xlsx': if (!(await freshReport())) return; download(`Prime_Inventory_${S.report.campaign.mode}_${stamp()}.xlsx`, reportWorkbook(S.report, S.explain), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); return;
+    case 'xlsx': if (!(await freshReport())) return; download(`Prime_Inventory_${S.report.campaign.mode}_${stamp()}.xlsx`, reportWorkbook(S.report, S.explain, await reportThumbs(S.report)), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); return;
     case 'print': if (!(await freshReport())) return; printReport(S.report); return;
     case 'bkey': S.confirm = { op: 'bkey' }; render(); return;
     case 'okbkey': { S.confirm = null; const r = await ownerCall(() => newBackupKey()); if (r?.key) S.bkey = r.key; render(); return; }
