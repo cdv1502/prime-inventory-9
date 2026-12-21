@@ -117,6 +117,10 @@
   tr.chg td { background:#FBF1DA; }
   .dif.mas { color:var(--grn); } .dif.menos { color:var(--red); }
   .pv { white-space:nowrap; } .pv.no { color:var(--amb); font-weight:600; }
+  /* ¿Zoho cuadra con el conteo? */
+  .cuadre { width:100%; text-align:left; font:inherit; cursor:pointer; } .cuadre .t { font-size:18px; }
+  .cuadre.cuadra { background:#E3F4EA; border:2px solid var(--grn); } .cuadre.cuadra .t { color:var(--grn); }
+  .cuadre.faltan { background:#fef3f2; border:2px solid var(--red); } .cuadre.faltan .t { color:var(--red); }
   .warnbox { background:#FBF1DA; border:1px solid #DDAE52; color:#5a3b00; border-radius:12px; padding:10px; font-size:14px; }
 </style>
 </head>
@@ -293,7 +297,7 @@ function shell() {
   $('#salir').onclick = salir;
   if ($('#atras')) $('#atras').onclick = () => atras(false);
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => goTab(b.dataset.t, 'sin_marcar'));
-  ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos, ordenes, historia, agregados })[tab]();
+  ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos, ordenes, historia, agregados, cuadre })[tab]();
 }
 async function alertas() {
   $('#m').innerHTML = `<p class="help">Lo que puede descuadrar el inventario. "Cambio sin documento" significa que Zoho cambió la cantidad y no encontramos ninguna factura, Bill o ajuste que lo explique (por ejemplo, un documento borrado).</p>
@@ -425,6 +429,7 @@ function hoy() {
       const conteoBox = cc?.campana && cc.campana.status !== 'closed' ? `<button class="card ${cc.pendientes ? 'bad' : ''}" data-a="conteo:" style="width:100%;text-align:left;font:inherit;cursor:pointer">
           <div class="t">📦 Conteo «${esc(cc.campana.name)}» abierto</div>
           <div class="m">${cc.productos.length ? `${cc.productos.length} producto${cc.productos.length>1?'s':''} se movieron en Zoho después del corte${cc.pendientes ? ` · <b>${cc.pendientes} por decidir</b>` : ''}.` : '✅ Nada se movió en Zoho desde el corte.'} Toca para ver.</div></button>` : '';
+      const cu = await rpc('audit_cuadre', { op:'resumen', p:{} }).catch(() => null);
       const cr = await rpc('audit_credito', { op:'estado', p:{} }).catch(() => null);
       const so = await rpc('audit_ordenes', { op:'estado', p:{} }).catch(() => null);
       const soBox = !so ? '' : `<button class="card ${so.conectado && so.ordenes ? 'bad' : ''}" data-a="ordenes:" style="width:100%;text-align:left;font:inherit;cursor:pointer">
@@ -433,7 +438,7 @@ function hoy() {
       const ex = await rpc('audit_extras', { op:'pendientes', p:{} }).catch(() => null);
       const exBox = ex?.n ? `<button class="card bad" data-a="agregados:" style="width:100%;text-align:left;font:inherit;cursor:pointer">
           <div class="t">➕ Agregados a mano sin poner en Zoho: <b>${ex.n}</b></div><div class="m">Salieron escritos a mano y el jefe todavía no los puso en la factura. Toca para ver.</div></button>` : '';
-      $('#r').innerHTML = conteoBox + soBox + exBox + creditoBox(cr) + `<div class="tiles">
+      $('#r').innerHTML = cuadreBox(cu) + conteoBox + soBox + exBox + creditoBox(cr) + `<div class="tiles">
           ${tile(s.sin_marcar, 'Invoices sin marcar', 'últimos 14 días', 'despachos:sin_marcar')}
           ${tile(s.no_cuadra, 'No cuadran con Zoho', 'lo que salió o llegó ≠ Zoho', 'despachos:no_cuadra', true)}
           ${tile(s.casos_abiertos, 'Casos abiertos', s.casos_corregidos_zoho ? `${s.casos_corregidos_zoho} ya cuadran en Zoho` : 'para avisar al jefe', 'casos:')}
@@ -484,6 +489,73 @@ function conectarCredito() {
   };
   $('#crya').onclick = () => pedir('recarga', '¿Cuánto recargaste?', 'Escribe los dólares que agregaste.');
   $('#craj').onclick = () => pedir('ajuste', '¿Cuánto saldo dice la página de Recargar?', 'Escribe el número que ves ahí, y la app se pone igual.');
+}
+// ¿Zoho quedó igual al conteo? Se revisa solo después de cada lectura de Zoho (cada 30 min, lunes a viernes).
+const pl = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+function cuadreTexto(c) {
+  const nuevos = c.sin_zoho ? ` ${pl(c.sin_zoho, 'producto nuevo todavía no está', 'productos nuevos todavía no están')} en Zoho.` : '';
+  const sinContar = c.sin_contar ? ` ${pl(c.sin_contar, 'producto sin contar no entra', 'productos sin contar no entran')} en esta revisión.` : '';
+  const dif = c.shortage + c.surplus;
+  const partes = [c.shortage && `<b>${c.shortage}</b> con shortage`, c.surplus && `<b>${c.surplus}</b> con surplus`, c.decidir && `<b>${c.decidir}</b> por decidir`].filter(Boolean).join(' · ');
+  if (c.estado === 'cuadra') return ['✅ Todo cuadra: Zoho quedó igual al conteo', `${pl(c.ok, 'producto revisado', 'productos revisados')}.${nuevos}${sinContar}`];
+  if (c.estado === 'faltan') return [dif ? `⚠️ El jefe corrigió Zoho, pero ${dif === 1 ? 'falta 1 producto' : `faltan ${dif} productos`}` : `❓ El jefe corrigió Zoho. Dime tú en ${pl(c.decidir, 'producto', 'productos')}`, `${partes}.${nuevos}${sinContar}`];
+  if (c.estado === 'leyendo') return ['⏳ Zoho acaba de cambiar', 'Lo confirmo en la próxima lectura (unos 30 minutos).'];
+  return [c.borradores ? '⏳ El ajuste del jefe está en Draft en Zoho' : '⏳ Esperando que el jefe corrija Zoho',
+    `${c.borradores ? 'Todavía no cambia el stock: falta que lo apruebe. ' : ''}Hoy hay ${partes || 'cero diferencias'}. Cuando él aplique el ajuste, aquí sale si todo cuadra.`];
+}
+function cuadreBox(c) {
+  if (!c || c.estado === 'sin_conteo') return '';
+  const [t, m] = cuadreTexto(c);
+  return `<button class="card cuadre ${c.estado}" data-a="cuadre:"><div class="t">${t}</div><div class="m">${m} Toca para ver.</div></button>`;
+}
+let cuFiltro = '';
+async function cuadre() {
+  $('#m').innerHTML = `<div id="r">Cargando…</div>`;
+  let deshacer = null;
+  const pinta = async () => {
+    try {
+      const c = await rpc('audit_cuadre', { op:'detalle', p:{} });
+      if (!c || c.estado === 'sin_conteo') { $('#r').innerHTML = '<p class="help">Todavía no hay un conteo oficial.</p>'; return; }
+      const P = c.productos, [t, m] = cuadreTexto(c), n = x => Number(x).toLocaleString('es-US');
+      const G = [['shortage', 'Shortage'], ['surplus', 'Surplus'], ['decidir', 'Por decidir'], ['sin_zoho', 'Nuevos, no están en Zoho'], ['leyendo', 'Zoho acaba de cambiar']].filter(([k]) => c[k]);
+      if (!G.some(([k]) => k === cuFiltro)) cuFiltro = G[0]?.[0] || '';
+      const orden = P.filter(x => x.estado === cuFiltro).sort((a, b) => Math.abs(b.dif ?? 0) - Math.abs(a.dif ?? 0) || a.name.localeCompare(b.name));
+      const mov = x => x.movido ? ` ${x.movido < 0 ? '−' : '+'} ${n(Math.abs(x.movido))} que ${x.movido < 0 ? 'salieron' : 'entraron'} después` : '';
+      const fila = x => x.estado === 'sin_zoho' ? `<div class="card"><div class="t">${esc(x.name)}</div><div class="m">Contaste <b>${n(x.contado)}</b> ${esc(x.unit || '')}. ${x.nuevo ? 'No encuentro este nombre en Zoho. Si el jefe lo creó con otro nombre, no hay problema.' : 'Ya no aparece en Zoho.'}</div></div>`
+        : `<div class="card"><div class="t">${esc(x.name)} <span class="num neg">${fmt(x.dif)}</span></div>
+          <div class="m">Zoho dice <b>${n(x.zoho)}</b> · debe decir <b>${n(x.debe_haber)}</b></div>
+          <div class="m">Contaste ${n(x.contado)} el ${when(x.contado_at)}${mov(x)}.</div>
+          <div class="m">${x.ajustes ? `El jefe ajustó ${fmt(x.ajustado)} (${esc(x.ajustes)})${x.dif_conteo ? ` y la diferencia del conteo era ${fmt(x.dif_conteo)}` : ''}.` : c.aprobado_at ? 'El jefe no ajustó este producto.' : 'Todavía sin ajuste del jefe.'}</div></div>`;
+      // "Por decidir": se pregunta una sola vez por documento, no por producto.
+      const docs = {};
+      for (const x of P) if (x.estado === 'decidir') for (const q of x.preguntas) { const d = docs[q.kind + q.doc_id] ||= { ...q, ev:[], it:[] }; d.ev.push(q.event_id); d.it.push(`${x.name} (${n(Math.abs(q.delta))})`); }
+      const pregunta = d => { const sale = d.delta < 0; return `<div class="card bad"><div class="t">${d.kind === 'inv' ? 'Factura' : 'Bill'} ${esc(d.number)} ${esc(d.party || '')}</div>
+          <div class="m">${when(d.t)} · ${d.it.map(esc).join(' · ')}</div>
+          <div class="m">Zoho la registró después del conteo. ¿Cuándo ${sale ? 'salió' : 'llegó'} la mercancía?</div>
+          <div class="btns3" style="grid-template-columns:1fr 1fr"><button data-ev="${d.ev.join(',')}" data-c="antes">${sale ? 'Ya había salido cuando conté' : 'Ya había llegado cuando conté'}</button><button data-ev="${d.ev.join(',')}" data-c="despues">${sale ? 'Salió después de contar' : 'Llegó después de contar'}</button></div></div>`; };
+      $('#r').innerHTML = `<div class="card cuadre ${c.estado}" style="cursor:default"><div class="t">${t}</div><div class="m">${m}</div>
+          <div class="m">${c.aprobado_at ? `Ajuste del jefe: ${esc(c.ajustes || '')} · ${when(c.aprobado_at)}<br>` : ''}Zoho leído: ${when(c.zoho_at)}</div></div>
+        ${deshacer ? `<p class="help">Guardado. <button class="link" id="cudes">↩ Deshacer</button></p>` : ''}
+        <div class="chips">${G.map(([k, l]) => `<button class="chip ${k === cuFiltro ? 'on' : ''}" data-g="${k}">${l} (${c[k]})</button>`).join('')}</div>
+        ${c.aprobado_at && c.shortage + c.surplus ? '<p><button class="go" id="cucopia">📋 Copiar lista para el jefe (inglés)</button> <span class="m" id="cucst"></span></p>' : ''}
+        ${cuFiltro === 'decidir' ? Object.values(docs).map(pregunta).join('') : orden.map(fila).join('')}`;
+      document.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { cuFiltro = b.dataset.g; pinta(); });
+      const responder = async (ids, cuando) => { await rpc('audit_cuadre', { op:'responder', p:{ event_ids:ids, cuando } }); };
+      const falla = e => $('#r').insertAdjacentHTML('afterbegin', `<p class="err">${esc(e.message)}</p>`);
+      document.querySelectorAll('[data-ev]').forEach(b => b.onclick = async () => {
+        b.disabled = true; const ids = b.dataset.ev.split(',').map(Number);
+        try { await responder(ids, b.dataset.c); deshacer = ids; await pinta(); } catch (e) { b.disabled = false; falla(e); }
+      });
+      if ($('#cudes')) $('#cudes').onclick = async () => { try { await responder(deshacer, null); deshacer = null; cuFiltro = 'decidir'; await pinta(); } catch (e) { falla(e); } };
+      if ($('#cucopia')) $('#cucopia').onclick = async () => {
+        const L = (k, title) => { const r = P.filter(x => x.estado === k).sort((a, b) => a.name.localeCompare(b.name)); return r.length ? `\n${title}\n${r.map(x => `- ${x.name}${x.sku && x.sku !== x.name ? ` (SKU ${x.sku})` : ''}: Zoho ${x.zoho}, should be ${x.debe_haber} (adjust ${x.dif > 0 ? '+' : ''}${x.dif})`).join('\n')}\n` : ''; };
+        const txt = `After the inventory adjustment, these items in Zoho still do not match the physical count:\n${L('shortage', 'SHORTAGE (Zoho is too high)')}${L('surplus', 'SURPLUS (Zoho is too low)')}`;
+        try { await navigator.clipboard.writeText(txt); $('#cucst').textContent = 'Copiada. Pégala en WhatsApp.'; }
+        catch { $('#cucst').innerHTML = `<textarea style="width:100%;height:160px">${esc(txt)}</textarea>`; }
+      };
+    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  };
+  pinta();
 }
 async function conteo() {
   $('#m').innerHTML = `<div id="r">Cargando…</div>`;
@@ -1317,6 +1389,7 @@ function documento() {
 }
 async function start() {
   if (!sess()) return login();
+  if (location.hash === '#cuadre') { tab = 'cuadre'; history.replaceState(null, '', location.pathname); } // viene del aviso de Prime Inventory
   // Si este equipo tiene el enlace de Pallet, el titular registra su script (así la página Pallet puede usar la IA).
   const pc = palCfg(); if (pc && localStorage.getItem('pallet.reg') !== pc.u) rpc('audit_pallet_registrar', { u:pc.u }).then(() => localStorage.setItem('pallet.reg', pc.u)).catch(() => {});
   try {

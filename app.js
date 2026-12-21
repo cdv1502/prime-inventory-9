@@ -1,6 +1,6 @@
 // Prime Inventory 9 · página única. Pantallas en español; informes para la empresa en inglés.
 import { CONFIG } from './config.js';
-import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves, uploadPhoto, uploadPhotoAt, photoUrls, explainDiffs } from './api.js';
+import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves, cuadreResumen, uploadPhoto, uploadPhotoAt, photoUrls, explainDiffs } from './api.js';
 import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
 import { linesFor, totalFor, category, CATEGORIES, NEWCAT, totalsByUnit, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual, readiness } from './logic.js';
 import { buildXlsx, STYLE, colName } from './xlsx.js';
@@ -26,7 +26,7 @@ async function load() {
   for (const [k, v] of Object.entries(S.pic)) if (!Array.isArray(v) || v[1] < Date.now() || String(v[0]).startsWith('blob:')) delete S.pic[k];
   S.entries = await allEntries();
   S.lastSync = await kvGet('lastSync');
-  S.liveHide = await kvGet('liveHide');
+  S.liveHide = await kvGet('liveHide'); S.cuHide = await kvGet('cuHide');
 }
 const campaignEntries = () => S.entries.filter(e => e.campaign === S.campaign?.id);
 const pending = () => campaignEntries().filter(e => e.state === 'local').sort((a, b) => String(a.at).localeCompare(String(b.at)));
@@ -71,6 +71,8 @@ async function sync({ full = false } = {}) {
       S.liveAt = Date.now(); const m = await conteoMoves(S.campaign.id);
       if (m) S.live = { n: (m.productos || []).length, pend: m.pendientes ?? 0 };
     }
+    // Titular: cada 5 min mira si el jefe ya corrigió Zoho y si quedó igual al conteo (también con la campaña cerrada).
+    if (S.me?.role === 'owner' && (full || Date.now() - (S.cuAt || 0) > 5 * 60000)) { S.cuAt = Date.now(); const c = await cuadreResumen(); if (c) S.cu = c; }
     S.lastSync = new Date().toISOString(); await kvSet('lastSync', S.lastSync);
     S.err = null;
   } catch (e) {
@@ -110,8 +112,16 @@ function header() {
     ${(() => { const old = pending()[0]; const min = old ? Math.floor((Date.now() - Date.parse(old.at)) / 60000) : 0;
       return min >= 10 ? `<div class="stalebox">⚠ Hay ${p} conteo(s) guardados solo en este equipo desde hace ${min} min. Están seguros aquí, pero busca wifi o señal para que lleguen a la central. No borres datos del navegador ni desinstales la app.</div>` : ''; })()}
     ${S.live?.n && S.campaign && `${S.live.n}/${S.live.pend}` !== S.liveHide ? `<div class="stalebox">ℹ Zoho cambió <b>${S.live.n}</b> producto${S.live.n > 1 ? 's' : ''} desde el corte (órdenes o llegadas nuevas). Es normal: Prime Audit los separa solo${S.live.pend ? `. <b>${S.live.pend}</b> sin decidir` : ''}. <a href="../audit/" target="_blank" rel="noopener" style="color:inherit"><b>Ver</b></a> <button class="b alt" data-act="livehide" style="padding:2px 10px;margin-left:6px">Entendido ✕</button></div>` : ''}
+    ${cuadreBanner()}
     ${S.updateReady ? `<div class="updbox">Versión nueva lista. Se aplica sola al terminar lo pendiente. <button class="b go" data-act="doupdate">Actualizar ahora</button></div>` : ''}
     ${S.chdev ? `<div class="devbox">${devSelect(S.device)}<div class="grid2" style="margin-top:6px"><button class="b go" data-act="savedev">Guardar</button><button class="b alt" data-act="nodev">Cancelar</button></div></div>` : ''}</header>`;
+}
+// Aviso cuando el jefe ya aplicó el ajuste en Zoho: todo cuadra, o qué falta. Vuelve a salir si el resultado cambia.
+function cuadreBanner() {
+  const c = S.cu; if (S.me?.role !== 'owner' || !c || !['cuadra', 'faltan'].includes(c.estado) || c.firma === S.cuHide) return '';
+  const partes = [c.shortage && `<b>${c.shortage}</b> con shortage`, c.surplus && `<b>${c.surplus}</b> con surplus`, c.decidir && `<b>${c.decidir}</b> por decidir`].filter(Boolean).join(' · ');
+  return `<div class="${c.estado === 'cuadra' ? 'updbox' : 'stalebox'}" data-cuadre="${c.estado}">${c.estado === 'cuadra' ? `✅ <b>Todo cuadra:</b> Zoho quedó igual al conteo (${c.ok} productos).` : `⚠ <b>El jefe corrigió Zoho, pero todavía no cuadra todo:</b> ${partes}.`}
+    ${c.sin_zoho ? `${c.sin_zoho} producto${c.sin_zoho > 1 ? 's nuevos no están' : ' nuevo no está'} en Zoho.` : ''} <a href="../audit/#cuadre" target="_blank" rel="noopener" style="color:inherit"><b>Ver</b></a> <button class="b alt" data-act="cuhide" style="padding:2px 10px;margin-left:6px">Entendido ✕</button></div>`;
 }
 function nav() {
   const tabs = [['count', 'Contar']];
@@ -822,6 +832,7 @@ document.addEventListener('click', async ev => {
       const mv = d.campaign ? await conteoMoves(d.campaign.id) : null;
       S.listo = readiness(d, { online: navigator.onLine, pending: pending().length, updateReady: !!S.updateReady, moves: mv }, fmtTime); render(); return; }
     case 'livehide': S.liveHide = `${S.live?.n}/${S.live?.pend}`; await kvSet('liveHide', S.liveHide); render(); return;
+    case 'cuhide': S.cuHide = S.cu?.firma; await kvSet('cuHide', S.cuHide); render(); return;
     case 'laterread': await ownerCall(() => rpc('later_read'), r => `${r.changed_since_cut} productos cambiaron en Zoho desde el corte (el corte no cambia)`); return;
     case 'opencamp': { const name = $('#cname').value.trim(); if (!name) { S.err = 'Escribe un nombre'; render(); return; }
       await ownerCall(() => rpc('open', { name, mode: $('#cmode').value }), r => `Campaña abierta: ${r.eligible} productos a contar, ${r.items} en el corte`);

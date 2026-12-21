@@ -47,6 +47,14 @@ export async function conteoMoves(campaign_id) {
     return r.ok ? await r.json() : null;
   } catch { return null; }
 }
+// ¿Zoho ya quedó igual al conteo oficial? (Prime Audit, solo titular). Si falla, no se avisa nada.
+export async function cuadreResumen() {
+  try {
+    const r = await fetch(`${CONFIG.url}/rest/v1/rpc/audit_cuadre`, {
+      method: 'POST', headers: headers(await fresh()), body: JSON.stringify({ op: 'resumen', p: {} }) });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
 export async function rpc(op, p = {}) {
   const r = await fetch(`${CONFIG.url}/rest/v1/rpc/pi9`, {
     method: 'POST', headers: headers(await fresh()), body: JSON.stringify({ op, p }) });
