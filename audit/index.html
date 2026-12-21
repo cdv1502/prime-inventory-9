@@ -772,14 +772,18 @@ function soMarcar(o, card, recargar) {
     row.querySelector('input').oninput = () => pinta(row);
   });
   box.querySelector('#sotodo').onclick = () => box.querySelectorAll('.pzi').forEach(row => { row.querySelector('input').value = row.dataset.q; pinta(row); });
-  box.querySelector('#socancel').onclick = () => recargar();
+  const cerrar = () => {
+    box.innerHTML = `${soMarcaTxt(o.marca)}<button class="go" data-mso="${esc(o.so_id)}" style="margin:6px 0">✍️ ${o.marca ? 'Cambiar lo que salió' : 'Marcar qué salió'}</button>`;
+    box.querySelector('[data-mso]').onclick = () => soMarcar(o, card, recargar);
+  };
+  box.querySelector('#socancel').onclick = cerrar;
   box.querySelector('#soguardar').onclick = async () => {
     const bt = box.querySelector('#soguardar'); bt.disabled = true;
     try {
       const lineas = [...box.querySelectorAll('.pzi')].map(r => ({ item_id:r.dataset.it, salio:Math.max(0, Number(r.querySelector('input').value || 0)) }));
       const m = await rpc('audit_ordenes', { op:'marcar', p:{ so_id:o.so_id, lineas, nota:box.querySelector('.sonota').value } });
-      box.innerHTML = `${soMarcaTxt(m)}<div class="m">✓ Guardado.</div>`;
-      setTimeout(() => recargar(), 1200);
+      o.marca = m; cerrar();
+      box.insertAdjacentHTML('afterbegin', '<div class="m">✓ Guardado.</div>');
     } catch (e) { bt.disabled = false; box.querySelector('#sost').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   };
 }
