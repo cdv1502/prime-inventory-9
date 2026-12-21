@@ -81,6 +81,7 @@
   tr.chg .nob { background:#fef3f2; border-color:#fda29b; }
   .lbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; } .lbar input { flex:1; min-width:160px; }
   .cnt { font-size:14px; font-weight:600; }
+  details.card > summary { cursor:pointer; list-style:none; } details.card table { margin-top:8px; width:100%; }
   details.mas { margin-top:12px; } details.mas > summary { cursor:pointer; font-size:15px; padding:12px; border:1px solid var(--line); border-radius:10px; background:#fff; list-style:none; }
   details.mas > summary::before { content:'▸ '; } details.mas[open] > summary::before { content:'▾ '; }
   @media print { header, nav, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } }
@@ -272,7 +273,7 @@ function shell() {
     <p class="help" style="text-align:center;margin:18px 0 28px">${esc(sess()?.email || '')} · <button class="link" id="salir">Cerrar sesión</button></p>`;
   $('#salir').onclick = salir;
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => goTab(b.dataset.t, 'sin_marcar'));
-  ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos })[tab]();
+  ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos, ordenes })[tab]();
 }
 async function alertas() {
   $('#m').innerHTML = `<p class="help">Lo que puede descuadrar el inventario. "Cambio sin documento" significa que Zoho cambió la cantidad y no encontramos ninguna factura, Bill o ajuste que lo explique (por ejemplo, un documento borrado).</p>
@@ -405,7 +406,11 @@ function hoy() {
           <div class="t">📦 Conteo «${esc(cc.campana.name)}» abierto</div>
           <div class="m">${cc.productos.length ? `${cc.productos.length} producto${cc.productos.length>1?'s':''} se movieron en Zoho después del corte${cc.pendientes ? ` · <b>${cc.pendientes} por decidir</b>` : ''}.` : '✅ Nada se movió en Zoho desde el corte.'} Toca para ver.</div></button>` : '';
       const cr = await rpc('audit_credito', { op:'estado', p:{} }).catch(() => null);
-      $('#r').innerHTML = conteoBox + creditoBox(cr) + `<div class="tiles">
+      const so = await rpc('audit_ordenes', { op:'estado', p:{} }).catch(() => null);
+      const soBox = !so ? '' : `<button class="card ${so.conectado && so.ordenes ? 'bad' : ''}" data-a="ordenes:" style="width:100%;text-align:left;font:inherit;cursor:pointer">
+          <div class="t">📝 Órdenes sin factura${so.conectado ? `: <b>${so.ordenes}</b>` : ''}</div>
+          <div class="m">${so.conectado ? (so.ordenes ? 'Sales Orders (Draft o sin facturar). Zoho todavía NO bajó ese stock. Toca para ver.' : '✅ Todas las Sales Orders ya son factura.') : 'Falta un paso para que Audit pueda leerlas. Toca para hacerlo.'}</div></button>`;
+      $('#r').innerHTML = conteoBox + soBox + creditoBox(cr) + `<div class="tiles">
           ${tile(s.sin_marcar, 'Invoices sin marcar', 'últimos 14 días', 'despachos:sin_marcar')}
           ${tile(s.no_cuadra, 'No cuadran con Zoho', 'lo que salió o llegó ≠ Zoho', 'despachos:no_cuadra', true)}
           ${tile(s.casos_abiertos, 'Casos abiertos', s.casos_corregidos_zoho ? `${s.casos_corregidos_zoho} ya cuadran en Zoho` : 'para avisar al jefe', 'casos:')}
@@ -632,15 +637,92 @@ function producto() {
     $('#r').textContent = 'Cargando…';
     try {
       const rows = await read('movimientos', { q:$('#q').value });
-      $('#r').innerHTML = rows.length ? `<table><tr><th>Cuándo</th><th>Producto</th><th class="hide">Zoho</th><th>Cambio</th><th>Sin explicar</th><th>Documentos</th></tr>${rows.map(m => `<tr>
+      const pend = await rpc('audit_ordenes', { op:'producto', p:{ q:$('#q').value } }).catch(() => []);
+      $('#r').innerHTML = soProductos(pend || []) + (rows.length ? `<table><tr><th>Cuándo</th><th>Producto</th><th class="hide">Zoho</th><th>Cambio</th><th>Sin explicar</th><th>Documentos</th></tr>${rows.map(m => `<tr>
         <td>${when(m.observed_at)}</td><td>${esc(m.name)}</td><td class="n hide">${m.antes} → ${m.despues}</td>
         <td class="n">${fmt(m.cambio)}</td><td class="n ${Number(m.sin_explicar)?'neg':''}">${Number(m.sin_explicar)?fmt(m.sin_explicar):'✓'}</td>
         <td>${(m.documentos||'').split('; ').filter(Boolean).map(d => `<button class="link" data-d="${esc(d.split(' ')[0])}">${esc(d)}</button>`).join('<br>')}</td></tr>`).join('')}</table>`
-        : '<p class="help">Sin cambios registrados para ese producto desde el 4 de diciembre.</p>';
+        : '<p class="help">Sin cambios registrados para ese producto desde el 4 de diciembre.</p>');
       document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { openDoc(b.dataset.d); });
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
+}
+// Sales Orders sin factura: Zoho todavía no bajó ese stock (solo la factura lo baja).
+const nn = x => String(+Number(x || 0).toFixed(2));
+function soProductos(P) {
+  if (!P.length) return '';
+  return `<div class="card bad"><div class="t">📝 Pedido en órdenes sin factura</div>
+    <div class="m">Zoho todavía no lo restó. Si ya salió, el estante tiene menos de lo que dice Zoho.</div>
+    ${P.map(x => `<div style="margin-top:8px"><b>${esc(x.name)}</b> · Zoho dice <b>${nn(x.saldo ?? 0)}</b> · pedido sin factura <b class="neg">${nn(x.pendiente)}</b>
+      → quedaría <b>${nn(Number(x.saldo ?? 0) - Number(x.pendiente))}</b>
+      <div class="m">${x.ordenes.map(o => `${esc(o.number)} · ${esc(o.customer || '')} · ${esc(o.so_date || '')} · ${o.status === 'draft' ? 'Draft' : esc(o.status || '')} · ${nn(o.pendiente)}`).join('<br>')}</div></div>`).join('')}</div>`;
+}
+// Pide de una vez otros permisos de solo lectura útiles para la auditoría (traslados, notas de crédito, devoluciones, paquetes, envíos).
+const SO_SCOPE = 'ZohoInventory.salesorders.READ,ZohoInventory.transferorders.READ,ZohoInventory.creditnotes.READ,ZohoInventory.salesreturns.READ,ZohoInventory.packages.READ,ZohoInventory.shipmentorders.READ';
+function ordenes() {
+  $('#m').innerHTML = `<div id="r">Cargando…</div>`;
+  const pinta = async () => {
+    try {
+      const st = await rpc('audit_ordenes', { op:'estado', p:{} });
+      if (!st.conectado) { conectarSO(st); return; }
+      $('#r').innerHTML = `<p class="help">Sales Orders que todavía <b>no son factura</b> (Draft o sin facturar). Zoho solo baja el stock con la factura.
+          Si la orden ya salió del warehouse, el estante tiene menos de lo que dice Zoho.</p>
+        ${st.sin_lineas ? `<p class="help">⏳ Leyendo ${st.sin_lineas} orden${st.sin_lineas > 1 ? 'es' : ''} más de Zoho… (cada 30 min)</p>` : ''}
+        <div class="bar"><button class="chip on" data-v="o">Por orden</button><button class="chip" data-v="p">Por producto</button>
+          <input id="q" type="search" placeholder="Orden, cliente o producto"><button class="go" id="b">Buscar</button></div><div id="l"></div>`;
+      let vista = 'o';
+      const go = async () => {
+        $('#l').textContent = 'Cargando…';
+        const q = $('#q').value;
+        if (vista === 'p') { const P = await rpc('audit_ordenes', { op:'producto', p:{ q } }); $('#l').innerHTML = P.length ? soProductos(P) : '<p class="help">Nada pendiente.</p>'; return; }
+        const O = await rpc('audit_ordenes', { op:'lista', p:{ q } });
+        $('#l').innerHTML = O.length ? O.map(o => `<details class="card"><summary><span class="t">${esc(o.number)} · ${esc(o.customer || '')}</span>
+            <span class="m"> · ${esc(o.so_date || '')} · ${o.status === 'draft' ? '<b>Draft</b>' : esc(o.status || '')}${o.invoiced_status === 'partially_invoiced' ? ' · facturada en parte' : ''} · ${nn(o.cajas)} sin facturar</span></summary>
+            ${o.reference ? `<div class="m">Ref: ${esc(o.reference)}</div>` : ''}
+            <table><tr><th>Producto</th><th>Sin facturar</th><th>Zoho dice</th></tr>${o.lineas.map(l => `<tr><td>${esc(l.name)}</td><td class="n">${nn(l.pendiente)}</td>
+              <td class="n ${Number(l.saldo ?? 0) - Number(l.pendiente) < 0 ? 'neg' : ''}">${nn(l.saldo ?? 0)}</td></tr>`).join('')}</table></details>`).join('')
+          : '<p class="help">✅ No hay órdenes sin factura.</p>';
+      };
+      document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { vista = b.dataset.v; document.querySelectorAll('[data-v]').forEach(x => x.classList.toggle('on', x === b)); go().catch(e => { $('#l').innerHTML = `<p class="err">${esc(e.message)}</p>`; }); });
+      $('#b').onclick = () => go().catch(e => { $('#l').innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+      $('#q').onkeydown = e => { if (e.key === 'Enter') $('#b').click(); };
+      go().catch(e => { $('#l').innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  };
+  // Primera vez: permiso de Zoho (solo lectura). Christian genera un código en Zoho y lo pega aquí.
+  const conectarSO = st => {
+    $('#r').innerHTML = `<div class="card"><div class="t">Un paso, una sola vez</div>
+      <div class="m">Audit necesita permiso de Zoho para <b>leer</b> las Sales Orders. Solo lee. Nunca cambia nada.</div>
+      <ol class="m" style="padding-left:18px;line-height:1.7">
+        <li>Abre <a href="https://api-console.zoho.com/" target="_blank" rel="noopener">api-console.zoho.com</a> con la cuenta de Zoho de siempre.</li>
+        <li>Toca <b>Self Client</b>.</li>
+        <li>Toca la pestaña <b>Generate Code</b>.</li>
+        <li>En <b>Scope</b> pega esto: <code id="scp">${SO_SCOPE}</code> <button class="link" id="cop">Copiar</button></li>
+        <li><b>Time Duration</b>: 10 minutes. <b>Scope Description</b>: Prime Audit.</li>
+        <li>Toca <b>Create</b>. Si pregunta la empresa, elige <b>Prime Hookah</b>.</li>
+        <li>Copia el código largo y pégalo aquí abajo.</li>
+      </ol>
+      <div style="display:flex;gap:8px;margin-top:6px"><input id="code" type="text" placeholder="Pega el código de Zoho" autocomplete="off" style="flex:1"><button class="go" id="ok">Listo</button></div>
+      <div id="cst" class="m">${st.error ? `<span class="err">${esc(st.error)}</span>` : st.esperando ? '⏳ Conectando con Zoho…' : ''}</div></div>`;
+    $('#cop').onclick = () => navigator.clipboard?.writeText(SO_SCOPE).then(() => { $('#cop').textContent = '✓ Copiado'; });
+    $('#ok').onclick = async () => {
+      const code = $('#code').value.trim();
+      if (!code) { $('#cst').textContent = 'Pega el código primero.'; return; }
+      $('#ok').disabled = true; $('#cst').textContent = '⏳ Conectando con Zoho…';
+      try {
+        await rpc('audit_ordenes', { op:'codigo', p:{ code } });
+        for (let i = 0; i < 20; i++) {
+          await new Promise(r => setTimeout(r, 3000));
+          const s2 = await rpc('audit_ordenes', { op:'estado', p:{} });
+          if (s2.conectado) { pinta(); return; }
+          if (s2.error) { $('#ok').disabled = false; $('#cst').innerHTML = `<span class="err">${esc(s2.error)}</span>`; return; }
+        }
+        $('#ok').disabled = false; $('#cst').textContent = 'Zoho tarda. Vuelve a abrir esta pantalla en un minuto.';
+      } catch (e) { $('#ok').disabled = false; $('#cst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+    };
+  };
+  pinta();
 }
 function documento() {
   $('#m').innerHTML = `<p class="help">Busca una factura, Bill, ajuste o recepción por su número y mira cada versión que vimos.</p>
