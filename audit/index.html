@@ -84,6 +84,7 @@
   details.card > summary { cursor:pointer; list-style:none; } details.card table { margin-top:8px; width:100%; }
   details.mas { margin-top:12px; } details.mas > summary { cursor:pointer; font-size:15px; padding:12px; border:1px solid var(--line); border-radius:10px; background:#fff; list-style:none; }
   details.mas > summary::before { content:'▸ '; } details.mas[open] > summary::before { content:'▾ '; }
+  .pista { padding:8px 0; border-top:1px solid var(--line); } .pista .link { margin-right:6px; } .t.pzg { margin-top:12px; }
   @media print { header, nav, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } }
   @media (max-width:640px) { th.hide, td.hide { display:none; } }
   /* Diseño "Niebla fría" (azul pastel, fondo calmado, letra Outfit) · elegido por Christian 2026-12-19 */
@@ -759,8 +760,10 @@ function historia() {
           <td>${d.kind === 'inv' || d.kind === 'bill' ? `<button class="link" data-d="${esc(d.number)}">${esc(d.number)}</button>` : esc(d.number || '')}</td>
           <td>${esc(d.party || '')}</td><td class="n">${nn(d.qty)}${d.kind === 'po' ? ` <small>(rec ${nn(d.rec)})</small>` : ''}</td></tr>`).join('')}</table></details>`
         : corriendo ? '' : '<p class="help">Todavía no lo he leído de Zoho.</p>'}
-      <div style="margin-top:8px"><button class="ghost" id="rl">${D.length ? '🔄 Volver a leer de Zoho' : '📥 Leer de Zoho'}</button></div></div>`;
+      <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">${D.length && !corriendo ? '<button class="go" id="be">🔍 Buscar el error</button>' : ''}<button class="ghost" id="rl">${D.length ? '🔄 Volver a leer de Zoho' : '📥 Leer de Zoho'}</button></div></div>
+      <div id="pz"></div>`;
     document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => openDoc(b.dataset.d));
+    if ($('#be')) $('#be').onclick = () => pistas(it);
     $('#rl').onclick = async () => { $('#rl').disabled = true; try { await rpc('audit_historia', { op:'leer', p:{ item_id:it } }); ver(it, true); } catch (e) { alert(e.message); } };
     if (corriendo || (leyendo && !J)) setTimeout(() => { if ($('#rl')) ver(it).catch(() => {}); }, 5000);
   };
@@ -781,6 +784,79 @@ function historia() {
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
+}
+// "🔍 Buscar el error": reglas gratis (devoluciones, órdenes sin factura, facturas editadas, faltantes…)
+// + botón aparte para leer con IA los papeles de las facturas recientes (Audit o Drive). Solo cuando se toca; muestra el costo antes.
+const IA_INV = 0.01, IA_INV_MAX = 0.04; // USD por factura: Haiku normal; máximo si hay que leer números a mano con Opus
+const PZG = [['estante_menos', '📉 Puede explicar que FALTE en el estante'], ['estante_mas', '📈 Puede explicar que SOBRE en el estante'],
+  ['revisar', '🔎 Para revisar'], ['ok', '✅ Esto cuadra']];
+async function pistas(it) {
+  const box = $('#pz'); if (!box) return;
+  box.innerHTML = '<p class="help">🔍 Buscando…</p>';
+  let P;
+  try { P = await rpc('audit_pistas', { it }); } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  const pz = x => {
+    const ia = x.ia, iaTxt = ia ? `<div class="m">🤖 Papel: ${ia.salio === null || ia.salio === undefined ? '❓ no se pudo leer esta línea' : `salió <b>${nn(ia.salio)}</b> de ${nn(x.qty)}`}${ia.nota ? ' · ' + esc(ia.nota) : ''}</div>` : '';
+    return `<div class="pista"><div><b>${esc(x.titulo)}</b></div><div class="m">${esc(x.detalle || '')}</div>${iaTxt}
+      ${(x.docs || []).length ? `<div>${x.docs.map(d => `<button class="link" data-d="${esc(d)}">${esc(d)}</button>`).join(' ')}</div>` : ''}</div>`;
+  };
+  const grupos = PZG.map(([k, t]) => {
+    const xs = P.filter(x => x.efecto === k); if (!xs.length) return '';
+    const body = xs.map(pz).join('');
+    return k === 'ok' ? `<details class="mas"><summary>${t} (${xs.length})</summary>${body}</details>` : `<div class="t pzg">${t}</div>${body}`;
+  }).join('');
+  const cand = P.filter(x => x.tipo === 'reciente' && !x.marcada && !x.ia);
+  let iaBox = '';
+  if (cand.length) {
+    const cr = await rpc('audit_credito', { op:'estado', p:{} }).catch(() => null);
+    const n = cand.length, s = n > 1 ? 's' : '';
+    iaBox = `<div class="card" id="iabox"><div class="t">📄 Leer los papeles con IA (${n} invoice${s})</div>
+      <div class="m">Busca el papel escaneado de cada invoice (en Audit o en Drive → pallets) y mira si este producto tiene check.</div>
+      <div class="m">Costo aprox. <b>$${(n * IA_INV).toFixed(2)}</b> (máximo $${(n * IA_INV_MAX).toFixed(2)} si hay números a mano).${cr ? ` Te quedan $${Number(cr.queda).toFixed(2)} de crédito.` : ''}</div>
+      ${palCfg() ? '' : '<div class="m">Este equipo no está conectado a Drive: solo leerá los papeles que ya están en Audit. (Para Drive, abre una vez el enlace de conexión de la página Pallet.)</div>'}
+      <button class="go" id="iago" style="margin-top:8px">📄 Leer ${n} papel${n > 1 ? 'es' : ''} · ~$${(n * IA_INV).toFixed(2)}</button><div id="ialog"></div></div>`;
+  }
+  box.innerHTML = `<div class="card"><div class="t">🔍 Lo que encontré</div>${grupos || '<p class="help">No encontré nada raro en Zoho.</p>'}</div>${iaBox}`;
+  box.querySelectorAll('[data-d]').forEach(b => b.onclick = () => openDoc(b.dataset.d));
+  if ($('#iago')) $('#iago').onclick = async () => {
+    const bt = $('#iago'), log = $('#ialog'); bt.disabled = true; bt.textContent = '⏳ Leyendo… (más o menos 1 minuto por papel)';
+    const linea = t => log.insertAdjacentHTML('beforeend', `<div class="m">${t}</div>`);
+    let gasto = 0;
+    for (const c of cand) {
+      try {
+        const d = (await read('documento', { q:c.number, kind:'inv' }).catch(() => null))?.doc;
+        if (!d) { linea(`${esc(c.number)}: no está en Audit.`); continue; }
+        if (!c.papel) {
+          if (!palCfg()) { linea(`${esc(c.number)}: no tiene papel en Audit.`); continue; }
+          const st = (await palStatus([{ ...palDoc(c.number, c.refs || d.refs), files:true }]))[c.number];
+          if (st?.found && !st.files) { linea(`${esc(c.number)}: hay que actualizar el script de Drive (Pallet) para traer papeles.`); continue; }
+          const f = st?.files?.[0];
+          if (!f) { linea(`${esc(c.number)}: no hay papel en Drive. Escanéalo o márcalo a mano.`); continue; }
+          linea(`📥 ${esc(c.number)}: trayendo el papel de Drive…`);
+          const blob = await palBajar(f.id);
+          if (/pdf/i.test(f.mime)) await pdfAPaginas(new Uint8Array(await blob.arrayBuffer()), b => uploadBlob(d, b, 'escaneo'));
+          else await uploadBlob(d, await toJpeg(blob, 2000), 'escaneo');
+          await palMarcar(f.id).catch(() => {});
+        }
+        const r = await fetch(`${CONFIG.url}/functions/v1/audit-read-slip`, { method:'POST', headers:H(await tok()), body:JSON.stringify({ kind:'inv', doc_id:d.doc_id, item_id:it }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+        gasto += Number(j.costo_usd || 0);
+        const ls = (j.lineas || []).filter(l => l.item_id === it);
+        if (!ls.length) { linea(`${esc(c.number)}: este producto no está en la factura.`); continue; }
+        const dudosa = ls.some(l => l.salio === null);
+        const salio = dudosa ? null : ls.reduce((a, l) => a + Number(l.salio), 0), fac = ls.reduce((a, l) => a + Number(l.facturado), 0);
+        const nota = ls.map(l => l.nota).filter(Boolean).join(' · ');
+        await rpc('audit_pistas_ia', { p:{ item_id:it, number:c.number, facturado:fac, salio:salio === null ? '' : salio, nota, costo:j.costo_usd } });
+        linea(`${salio === null ? '❓' : salio < fac ? '⚠️' : '✅'} ${esc(c.number)}: ${salio === null ? 'no se pudo leer' : `salió ${nn(salio)} de ${nn(fac)}`}${nota ? ' · ' + esc(nota) : ''}`);
+      } catch (e) {
+        linea(`<span class="err">${esc(c.number)}: ${esc(e.message)}</span>${/saldo|cr[eé]dito|l[ií]mite/i.test(e.message) ? ` <a href="${RECARGA_URL}" target="_blank" rel="noopener">💳 Recargar</a>` : ''}`);
+        if (/saldo|l[ií]mite/i.test(e.message)) break;
+      }
+    }
+    linea(`<b>Listo.</b> Costó $${gasto.toFixed(3)}.`);
+    setTimeout(() => pistas(it), 1500);
+  };
 }
 function documento() {
   $('#m').innerHTML = `<p class="help">Busca una factura, Bill, ajuste o recepción por su número y mira cada versión que vimos.</p>

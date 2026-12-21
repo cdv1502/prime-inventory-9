@@ -34,6 +34,9 @@ let n = P({ a: 'nuevos' }).files;
 ok('nuevos: solo el PDF sin marca', n.length === 1 && n[0].name === 'Scanned_20261218.pdf' && n[0].carpeta === '18846', JSON.stringify(n));
 const b = P({ a: 'bajar', id: n[0].id }); ok('bajar trae el PDF', Buffer.from(b.data, 'base64').toString() === '%PDF-1.4 test');
 ok('marcar', P({ a: 'marcar', id: n[0].id }).ok); ok('ya no sale en nuevos', P({ a: 'nuevos' }).files.length === 0);
+const pf = P({ a: 'status', docs: [{ id: 'INV-18846', files: true }, { id: 'INV-1', files: true }] }).docs;
+ok('status con files: trae también los papeles ya marcados', pf['INV-18846'].files.length === 2 && pf['INV-18846'].files.every(x => x.id && x.mime === 'application/pdf') && !pf['INV-1'].found, JSON.stringify(pf));
+ok('status sin files no los manda', !('files' in P({ a: 'status', docs: [{ id: 'INV-18846' }] }).docs['INV-18846']));
 const outside = G.File('secreto.pdf', G.Folder('Otra', null).getId(), 'application/pdf', Buffer.from('x'));
 ok('bajar fuera de pallets se niega', P({ a: 'bajar', id: outside.getId() }).error === 'FUERA');
 // scan copy from Audit with desc marker is not re-imported
