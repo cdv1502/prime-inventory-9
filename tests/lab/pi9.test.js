@@ -85,6 +85,8 @@ const jpg = __dirname + '/test.jpg';
   ok('CSV Zoho: TRAINING - DO NOT IMPORT', /TRAINING - DO NOT IMPORT/.test(csv));
   const [x] = await Promise.all([o.waitForEvent('download'), o.click('[data-act=xlsx]')]);
   ok('Excel se descarga', /\.xlsx$/.test(x.suggestedFilename()) && fs.statSync(await x.path()).size > 3000);
+  { const zb = fs.readFileSync(await x.path()).toString('latin1');
+    ok('Excel: foto del producto nuevo va dentro (miniatura)', /xl\/media\/image\d+_1\.jpeg/.test(zb) && /xl\/drawings\/drawing\d+\.xml/.test(zb)); }
   // backups
   await o.click('[data-tab=admin]'); await o.waitForTimeout(300);
   const [b] = await Promise.all([o.waitForEvent('download'), o.click('[data-act=backup]')]);
