@@ -200,7 +200,7 @@ async function loadPhotos(paths) {
 // i.pic = ruta base en pi9-fotos; '-t.jpg' es la chica (lista) y '-m.jpg' la grande. Los enlaces firmados duran 7 días
 // y se guardan en el equipo para no pedirlos cada vez (así el teléfono también usa su caché de imágenes).
 S.pic = {}; S.picWant = new Set(); let picTimer = null;
-const picOf = (i, size) => i.pic ? `${i.pic}-${size}.jpg` : (size === 'm' && i.photo ? i.photo : null);
+const picOf = (i, size) => i.pic ? `${i.pic}-${size}.jpg` : (i.photo || null); // productos nuevos: una sola foto para lista y detalle
 const picUrl = path => { const e = path && S.pic[path]; return e && e[1] > Date.now() ? e[0] : null; };
 function wantPics(paths) {
   for (const p of paths) if (p && !picUrl(p)) S.picWant.add(p);
@@ -661,11 +661,13 @@ document.addEventListener('change', async ev => {
     render(); return;
   }
   if ((ev.target.id === 'nphoto' || ev.target.id === 'iphoto') && ev.target.files?.[0]) {
-    let blob; try { blob = await shrink(await prepPhoto(ev.target.files[0])); S.msg = bgNote.trim() || null; } catch { S.err = 'No se pudo leer la foto. Intenta otra vez.'; render(); return; }
+    // Producto nuevo: si toca "Crear y contar" mientras la foto todavía se prepara, se espera a la foto (antes se creaba sin foto).
+    let ready = () => {}; if (ev.target.id === 'nphoto') S.photoWait = new Promise(r => { ready = r; });
+    let blob; try { blob = await shrink(await prepPhoto(ev.target.files[0])); S.msg = bgNote.trim() || null; } catch { ready(); S.photoWait = null; S.err = 'No se pudo leer la foto. Intenta otra vez.'; render(); return; }
     if (ev.target.id === 'nphoto') {
       const keepTxt = { name: $('#nname')?.value || '', unit: $('#nunit')?.value || 'MC', note: $('#nnote')?.value || '' };
       if (S.newItem?.preview) URL.revokeObjectURL(S.newItem.preview);
-      S.newItem = { ...S.newItem, ...keepTxt, blob, preview: URL.createObjectURL(blob) }; render(); return;
+      S.newItem = { ...S.newItem, ...keepTxt, blob, preview: URL.createObjectURL(blob) }; ready(); S.photoWait = null; render(); return;
     }
     if (!navigator.onLine) { S.err = 'Para subir la foto necesitas internet.'; render(); return; }
     try { S.err = null; S.msg = 'Subiendo foto…'; render();
@@ -739,6 +741,7 @@ document.addEventListener('click', async ev => {
       if (!navigator.onLine) { S.err = 'Para crear un producto nuevo necesitas internet.'; render(); return; }
       try {
         S.err = null; let photo = null;
+        if (S.photoWait) { S.msg = 'Esperando que termine la foto…'; render(); await S.photoWait; }
         if (S.newItem.blob) { S.msg = 'Subiendo foto…'; render(); photo = await uploadPhoto(S.newItem.blob); }
         const r = await rpc('new_item', { name, unit, note, photo });
         if (photo) S.photoUrl[photo] = S.newItem.preview;

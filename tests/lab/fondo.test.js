@@ -33,6 +33,15 @@ const R = []; const ok = (n, c, i = '') => { R.push(c); console.log(c ? 'PASS' :
   ok('aviso "1 foto … con fondo blanco"', /1 foto de productos nuevos ahora con fondo blanco/.test(await p.evaluate(() => document.body.innerText)));
   await p.reload(); await p.waitForSelector('.prog'); await p.waitForTimeout(4000);
   ok('no se repite al reabrir', S.cut.find(x => x.item_ref === 'NEW-aaa').photo === c1 && !/ahora con fondo blanco/.test(await p.evaluate(() => document.body.innerText)));
+  // Producto nuevo: tocar "Crear y contar" enseguida de tomar la foto (antes se creaba SIN foto)
+  await p.click('[data-act=newitem]'); await p.fill('#nname', 'JAR PROFESOR CROC 100ML');
+  await p.setInputFiles('#nphoto', __dirname + '/estante.jpg'); await p.click('[data-act=oknew]');
+  await p.waitForFunction(() => /Producto nuevo creado/.test(document.body.innerText), null, { timeout: 60000 }).catch(() => {});
+  const jar = S.cut.find(x => x.name === 'JAR PROFESOR CROC 100ML');
+  ok('producto nuevo creado rápido igual guarda la foto', !!jar?.photo, jar?.photo);
+  await p.click('[data-act=back] >> visible=true').catch(() => {}); await p.waitForTimeout(300);
+  await p.fill('#q', 'JAR PROFESOR'); await p.waitForTimeout(1500);
+  ok('producto nuevo muestra su foto en la lista (no 📦)', (await p.locator('.list .item .lt img').count()) === 1);
   await p.fill('#q', 'FLAVOR 0004'); await p.waitForTimeout(200); await p.click('[data-open=R4]'); await p.waitForTimeout(300);
   await p.evaluate(() => document.activeElement?.blur()); await p.evaluate(() => document.body.classList.remove('typing'));
   ok('casilla "Fondo blanco" marcada por defecto', await p.locator('.wbgchk').isChecked());
