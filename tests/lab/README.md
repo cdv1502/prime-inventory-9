@@ -15,5 +15,11 @@ node tests/lab/ordenes.test.js            # Audit: órdenes sin factura (conecta
 node tests/lab/historia.test.js           # Audit: historia de un producto (llegó vs vendido)
 node tests/lab/cuadre.test.js             # Audit + PI9: aviso de si Zoho quedó igual al conteo oficial
 node tests/lab/buscar_error.test.js       # Audit: Buscar el error (pistas + leer papeles de Drive con IA al tocar)
+node tests/lab/estricta.test.js           # PI9 + Pallet: doble toque, foto al producto correcto, conteos que no subieron, reanudar subida
+```
+Reglas SQL (`tests/lab/sql/estricta.sql`): se corren en un Postgres local con una copia de las tablas y funciones, nunca en Supabase.
+La copia (01_ddl.sql y 02_fn.sql, sin datos) está en los archivos del proyecto, carpeta `pi9/central_copia`.
+```
+createdb base && psql base -f 01_ddl.sql -f 02_fn.sql -f sql/2026-12-21_pruebas_estrictas.sql -f tests/lab/sql/estricta.sql
 ```
 `audit.test.js` necesita `pdfjs-dist@4.10.38` instalado (npm) y su ruta en `PDFJS`.

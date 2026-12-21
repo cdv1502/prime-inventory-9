@@ -316,8 +316,11 @@ async function subir() {
     }
   } finally { subiendo = false; try { await wake?.release(); } catch {} wake = null; getCfg() ? refresh() : setup('Hay que conectar otra vez.'); }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (subiendo && !wake) navigator.wakeLock?.request('screen').then(w => wake = w).catch(() => {}); else if (!subiendo) subir(); } });
-window.addEventListener('online', () => { cola.forEach(x => { if (x.err && /internet|Google/i.test(x.err)) x.err = ''; }); subir(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (subiendo && !wake) navigator.wakeLock?.request('screen').then(w => wake = w).catch(() => {}); else if (!subiendo) reanudar(); } });
+// Lo que falló por internet o por Google se intenta otra vez solo: al volver la red, al volver a la página, al abrirla y cada 2 minutos.
+function reanudar() { cola.forEach(x => { if (x.err && /internet|Google/i.test(x.err)) x.err = ''; }); subir(); }
+window.addEventListener('online', reanudar);
+setInterval(() => { if (!subiendo && navigator.onLine && cola.some(x => !x.ok && x.err)) reanudar(); }, 120000);
 
 // Recordatorio: si pasan ${RECORDAR_MIN} minutos sin otra pallet, la pantalla se lo recuerda (y vibra).
 setInterval(() => { if (orden?.ultima && document.visibilityState === 'visible' && !$('#recuerda') && !$('#cambia')?.innerHTML
@@ -328,7 +331,7 @@ cola = (await qAll().catch(() => [])).sort((a, b) => a.id.localeCompare(b.id));
 const link = readLinkHash();
 if (link) conectar(link, 'El enlace no funcionó:');
 else if (!getCfg()) setup();
-else { main(); if (cola.some(x => !x.ok)) subir(); }
+else { main(); if (cola.some(x => !x.ok)) reanudar(); }
 </script>
 </body>
 </html>
