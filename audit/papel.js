@@ -14,7 +14,7 @@ export function filasDe(items) {
     const cant = items.filter(o => Math.abs(o.y - w.y) < 4 && o.x > w.x + w.w && NUM.test(o.s)).sort((a, b) => a.x - b.x);
     if (cant.length < 3) continue;
     const q = cant[cant.length - 3], fin = cant[cant.length - 1]; // siempre: Qty, Rate, Amount
-    F.push({ n:Number(w.s), y:w.y, h:w.h, qty:aNum(q.s), qx0:q.x, qx1:q.x + q.w, x0:w.x, x1:fin.x + fin.w });
+    F.push({ n:Number(w.s), y:w.y, h:w.h, qty:aNum(q.s), qx0:q.x, qx1:q.x + q.w, rx0:cant[cant.length - 2].x, x0:w.x, x1:fin.x + fin.w });
   }
   F.sort((a, b) => a.y - b.y);
   F.forEach((f, i) => {
@@ -82,7 +82,9 @@ export async function hojasMarcadas(data, { lineas, marca, extras = [], directo 
     if (directo[id]) notas.push(`SHIPPED DIRECT BY SUPPLIER (${directo[id]})`);
     if (!bien) { cx.save(); cx.globalCompositeOperation = 'multiply'; cx.fillStyle = '#d4d4d4'; cx.fillRect((f.x0 - 9) * S, (f.y - 4) * S, (f.x1 - f.x0 + 11) * S, (f.y1 - f.y + 4) * S); cx.restore(); }
     cx.fillStyle = '#000'; cx.strokeStyle = '#000'; cx.textBaseline = 'top';
-    if (bien) { const x = (f.qx1 + 10) * S, y = (f.y + 12) * S; cx.lineWidth = 2.5 * S; cx.lineJoin = 'round'; cx.beginPath(); cx.moveTo(x, y + 6 * S); cx.lineTo(x + 5 * S, y + 11 * S); cx.lineTo(x + 15 * S, y); cx.stroke(); }
+    if (bien) { // ✓ en la misma línea que la cantidad, en el hueco antes del precio; si el precio es muy largo, a la izquierda de la cantidad
+      const hueco = f.rx0 - f.qx1 - 8, k = hueco >= 9 ? Math.min(14, hueco) : 11, x = (hueco >= 9 ? f.qx1 + 4 + Math.min(5.4, (hueco - k) / 2) : f.qx0 - 4 - k) * S, y = (f.y + f.h * .5 - k * .37) * S, u = k * S / 15;
+      cx.lineWidth = 2.4 * S * k / 14; cx.lineJoin = 'round'; cx.beginPath(); cx.moveTo(x, y + 6 * u); cx.lineTo(x + 5 * u, y + 11 * u); cx.lineTo(x + 15 * u, y); cx.stroke(); }
     else { t(f2(sal).length > 3 ? 11 : 16); cx.textAlign = 'right'; cx.fillText(f2(sal), f.qx1 * S, (f.y + 13) * S); cx.textAlign = 'left'; }
     if (notas.length) {
       const s = notas.join(' · '); let px = 8.5, x = f.dx, y = f.db + 2.5, ancho = f.qx1 - 46 - x;
