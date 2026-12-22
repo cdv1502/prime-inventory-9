@@ -402,7 +402,7 @@ let tab = 'hoy', docKind = null, added = new Set(), listFilter = 'sin_marcar', i
 const EST = { completo:'✅ Salió completo', falto:'⚠️ Faltó algo', cambio:'🔄 Se cambió un producto' };
 const ESTB = { completo:'✅ Llegó completo', falto:'⚠️ Faltó algo', cambio:'🔄 Llegó otro producto' };
 const estTxt = (k, e) => (k === 'bill' ? ESTB : EST)[e];
-const REC = { completo:'✅ Recibida en Zoho', parcial:'⚠️ Recibida en parte (Zoho)', pendiente:'⏳ Sin recibir en Zoho' };
+const REC = { completo:'✅ Recibida en Zoho', parcial:'⚠️ Recibida en parte (Zoho)', pendiente:'⏳ Sin recibir en Zoho', directo:'🚚 Envío directo del proveedor al cliente' };
 const CASO = { abierto:'Abierto', avisado:'Avisado al jefe', corregido:'Corregido en Zoho', cerrado:'Cerrado' };
 let autoIA = null; // al abrir un papel nuevo de Drive, la IA lo lee sola
 function openDoc(n, kind, ia) { autoIA = ia ? n : null; tab='documento'; shell(); docKind = kind || null; $('#q').value=n; $('#b').click(); }
@@ -626,23 +626,40 @@ async function revisar() {
 async function revisarCard(d) {
   const el = $('#rev'); if (!el) return;
   let r; try { r = await rpc('audit_revisar', { op:'ver', p:{ doc_id:d.doc_id } }); } catch { return; }
-  if (!r || !r.diffs?.length || !$('#rev')) return;
+  if (!$('#rev')) return;
+  if (!r || !r.diffs?.length) { el.className = ''; el.innerHTML = ''; return; }
   const pick = {};
   const fila = (v, i) => {
-    const elegir = v.dudoso || v.salio == null;
+    const elegir = !v.directo && (v.dudoso || v.salio == null);
     const otra = v.salio == null ? 0 : v.salio;
     return `<tr><td>${v.pos ?? '–'}</td><td>${esc(v.name)}${v.zoho == 0 ? ' <span class="tag">no está en Zoho</span>' : ''}<div class="m">${esc(v.nota || '')}</div>
+      ${v.directo ? `<div class="m">🚚 ¿Envío directo? Ver arriba (${esc(v.directo.po || v.directo.bill)})</div>` : ''}
       ${elegir ? `<div class="bar" style="margin-top:4px">❓ ¿Cuánto salió? <button class="chip" data-rp="${i}" data-q="${v.zoho}">${nn(v.zoho)} (Zoho)</button><button class="chip" data-rp="${i}" data-q="${otra}">${nn(otra)}${v.salio == null ? '' : ' (papel)'}</button></div>` : ''}</td>
       <td class="n">${nn(v.zoho)}</td><td class="n"><b data-rv="${i}">${v.salio == null ? '?' : nn(v.salio)}</b></td></tr>`;
   };
+  // Posible envío directo del proveedor: P.O./Bill del mismo día con los mismos productos y cajas, sin recibir en el almacén.
+  const grupos = {};
+  r.diffs.forEach(v => { if (v.directo) (grupos[v.directo.po || v.directo.bill] ||= { ...v.directo, items:[] }).items.push(v); });
+  const dirBox = Object.values(grupos).map(g => `<div class="warnbox" style="margin:8px 0">🚚 <b>¿Lo mandó el proveedor directo al cliente?</b><br>
+      ${esc(g.po || '')} (${esc(g.vendor || '')}, Bill ${esc(g.bill)}) tiene los mismos productos y cajas, y no se recibió en el almacén:<br>
+      ${g.items.map(v => `• ${esc(v.name)} ${nn(v.zoho)}`).join('<br>')}
+      <div class="bar" style="margin-top:6px"><button class="go" data-dir="${esc(g.po || g.bill)}" data-si="1">🚚 Sí, fue directo</button><button class="chip" data-dir="${esc(g.po || g.bill)}" data-si="0">No, faltó</button></div></div>`).join('');
   el.className = 'card bad';
   el.innerHTML = `<div class="t">🔁 ${r.reemplaza?.length ? 'El jefe borró esta factura y la hizo de nuevo' : 'Esta factura no cuadra con lo que ya sabemos'}</div>
     <div class="m">Comparé Zoho con: ${r.fuentes.map(esc).join(', ')}. ${pl(r.iguales, 'producto cuadra', 'productos cuadran')}. Estas son las diferencias:</div>
-    <table><tr><th>#</th><th>Producto</th><th class="n">Zoho</th><th class="n">Salió</th></tr>${r.diffs.map(fila).join('')}</table>
+    ${dirBox}<table><tr><th>#</th><th>Producto</th><th class="n">Zoho</th><th class="n">Salió</th></tr>${r.diffs.map(fila).join('')}</table>
     <div class="btns3" style="grid-template-columns:1fr 1fr"><button id="rvok" style="background:var(--grn);color:#fff">✅ Aceptar</button><button id="rvmod">✏️ Modificar</button></div>
     <div class="m" id="rvst">Aceptar guarda lo que dice la columna «Salió». No cambia Zoho ni PI9.</div>`;
-  const faltan = () => r.diffs.filter((v, i) => (v.dudoso || v.salio == null) && !(i in pick)).length;
-  const estado = () => { const n = faltan(); $('#rvok').disabled = n > 0; if (n) $('#rvst').textContent = `Elige cuánto salió en ${pl(n, 'producto con ❓', 'productos con ❓')} para poder aceptar.`; };
+  const faltan = () => r.diffs.filter((v, i) => !v.directo && (v.dudoso || v.salio == null) && !(i in pick)).length;
+  const nDir = Object.keys(grupos).length;
+  const estado = () => { const n = faltan(); $('#rvok').disabled = n > 0 || nDir > 0;
+    if (nDir) $('#rvst').textContent = 'Primero contesta si fue envío directo del proveedor.';
+    else if (n) $('#rvst').textContent = `Elige cuánto salió en ${pl(n, 'producto con ❓', 'productos con ❓')} para poder aceptar.`; };
+  el.querySelectorAll('[data-dir]').forEach(b => b.onclick = async () => {
+    const g = grupos[b.dataset.dir]; el.querySelectorAll('[data-dir]').forEach(z => z.disabled = true);
+    try { await rpc('audit_directo', { p:{ doc_id:d.doc_id, si:b.dataset.si === '1', items:g.items.map(v => v.item_id) } }); revisarCard(d); }
+    catch (e) { el.querySelectorAll('[data-dir]').forEach(z => z.disabled = false); $('#rvst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  });
   el.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => {
     const i = Number(b.dataset.rp); pick[i] = Number(b.dataset.q);
     el.querySelectorAll(`[data-rp="${i}"]`).forEach(z => z.classList.toggle('on', z === b));
@@ -1491,6 +1508,7 @@ function documento() {
           <button class="go" id="dsave" style="width:100%;margin-top:8px">Guardar</button>`;
         let solo = false;
         const marca = inputsChanged = () => {
+          if (!$('#lcnt')) return; // ya se cambió de pantalla
           let n = 0;
           document.querySelectorAll('[data-row]').forEach(tr => {
             const inp = tr.querySelector('[data-s]'), box = tr.querySelector('.sub');
