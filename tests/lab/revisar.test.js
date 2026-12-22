@@ -18,7 +18,7 @@ const REV = { doc_id: '746342', number: 'INV-18844', party: 'BFG DISTRIBUTION', 
   ] };
 (async () => {
   const br = await chromium.launch(); const ctx = await br.newContext({ ...devices['Galaxy S9+'] }); const pg = await ctx.newPage();
-  const errs = []; pg.on('pageerror', e => errs.push(e.message));
+  const errs = []; pg.on('pageerror', e => errs.push(e.message + ' @ ' + (e.stack || '').split('\n').slice(1, 3).join(' ')));
   const S = { zoho: { llamadas: 640, limite: false, pausa: 'presupuesto' }, aceptado: null, revisada: false };
   await pg.route('https://atjrwishikmvbjnvwnrs.supabase.co/**', async r => {
     const q = r.request(), p = new URL(q.url()).pathname, j = (b, s = 200) => r.fulfill({ status: s, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(b) });
@@ -30,6 +30,7 @@ const REV = { doc_id: '746342', number: 'INV-18844', party: 'BFG DISTRIBUTION', 
       if (b.op === 'ver') return j(S.revisada ? null : REV);
       if (b.op === 'aceptar') { S.aceptado = b.p; S.revisada = true; return j({ estado: 'falto' }); }
     }
+    if (p === '/rest/v1/rpc/audit_directo') { S.directo = q.postDataJSON().p; REV.diffs = REV.diffs.filter(v => !v.directo); return j({ guardados: 1 }); }
     if (p === '/rest/v1/rpc/audit_conteo') return j({ campana: null });
     if (/audit_(cuadre|credito)$/.test(p)) return j(null);
     if (/audit_extras$/.test(p)) return j(q.postDataJSON().op === 'lista' ? [] : { n: 0 });
@@ -64,6 +65,14 @@ const REV = { doc_id: '746342', number: 'INV-18844', party: 'BFG DISTRIBUTION', 
   await pg.click('nav button[data-t="hoy"]'); await pg.waitForSelector('.tiles');
   const h = await txt('#r');
   ok('Hoy: aviso rojo de límite de Zoho', /llegó a su límite de consultas de hoy/.test(h) && !/Facturas para revisar/.test(h));
+  // Envío directo del proveedor (caso 18846: carbón con P.O. del mismo día).
+  S.revisada = false; S.directo = null;
+  REV.diffs.push({ item_id: 'CL', name: 'COCONARA LARGE CHARCOAL', pos: 109, zoho: 80, salio: 0, dudoso: false, nota: '🤖 Sin check',
+    directo: { po: 'PO-01387', bill: 'PD18759075', vendor: 'master sales (coconara)', qty: 80, estado: null } });
+  await pg.click('nav button[data-t="documento"]'); await pg.fill('#q', 'INV-18844'); await pg.click('#b'); await pg.waitForSelector('[data-dir]');
+  ok('Directo: aviso con la P.O. y Aceptar bloqueado', /PO-01387/.test(await txt('#rev')) && /proveedor directo/.test(await txt('#rev')) && await pg.$eval('#rvok', b => b.disabled));
+  await pg.click('[data-dir="PO-01387"][data-si="1"]'); await pg.waitForTimeout(800);
+  ok('Directo: Sí manda los productos de esa P.O.', S.directo?.si === true && S.directo.items.join() === 'CL', JSON.stringify(S.directo));
   ok('sin errores de página', !errs.length, errs.join(' | '));
   await br.close();
 })();
