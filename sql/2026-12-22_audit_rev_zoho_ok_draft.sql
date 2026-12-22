@@ -3,7 +3,7 @@
 -- suma es 0, así que un «no salió» (0) cuadraba solo y quedaba como corregido para siempre (INV-18855, INV-18856).
 -- Ahora: se compara con la factura viva (la que no está borrada ni anulada), draft incluido, y si Zoho deja de
 -- cuadrar se quita la marca de corregido. No toca conteos, marcas, ni el aviso «Zoho quedó igual al conteo».
--- Arregla solas las filas que ya quedaron mal.
+-- Arregla solas las filas que ya quedaron mal. INSTALADO 2026-12-22 con el OK de Christian (7 filas: 18855 ×1, 18856 ×6).
 create or replace function audit.rev_actualizar() returns void
 language plpgsql security definer set search_path to 'audit', 'pg_temp' as $$
 begin
