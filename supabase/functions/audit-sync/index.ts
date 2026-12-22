@@ -1,5 +1,5 @@
 // Prime Audit | audit-sync v19: Zoho 429/code 45 = daily limit -> run stops and logs "zoho_limite"; before each run
-// audit_gone("presupuesto") says if Audit must pause (limit hit today, or Audit used its share: then max 1 run/hour).
+// audit_gone("presupuesto") says if Audit must pause (limit hit today, or Audit used 450 calls while PI9 syncs, Mon-Fri 9:00-17:30 ET: then max 1 run/hour).
 // Prime Audit | audit-sync v18: each run checks a few invoices still exist in Zoho (GET invoices/{id}); 404 = deleted
 // (audit_gone marks it 'deleted' and its lines stop counting). Boss often deletes an invoice and redoes it with the same number.
 // Prime Audit | audit-sync v16: POST {"item":"<item_id>"} = full Zoho history of one product (read-only): lists P.O., Bills,

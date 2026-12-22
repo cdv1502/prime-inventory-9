@@ -606,7 +606,7 @@ function zohoBox(z) {
   if (!z) return '';
   if (z.limite) return `<div class="card bad"><div class="t">⛔ Zoho llegó a su límite de consultas de hoy</div>
     <div class="m">Audit dejó de leer Zoho hasta mañana para no gastar más. Lo que el jefe cambie hoy se lee mañana temprano. Tus marcas y papeles se guardan igual.</div></div>`;
-  if (z.pausa === 'presupuesto') return `<div class="warnbox" style="margin-bottom:10px">⏸️ <b>Audit ya usó su parte de consultas a Zoho hoy</b> (${z.llamadas}). Ahora lee 1 vez por hora, para que los productos de PI9 tengan prioridad.</div>`;
+  if (z.pausa === 'presupuesto') return `<div class="warnbox" style="margin-bottom:10px">⏸️ <b>Audit ya usó su parte de consultas a Zoho hoy</b> (${z.llamadas}). Hasta las 5:30 pm lee 1 vez por hora, para que los productos de PI9 tengan prioridad. Después vuelve a cada 15 minutos.</div>`;
   return '';
 }
 // Facturas que el jefe cambió (o borró y rehízo) y no cuadran con lo que ya sabemos.
