@@ -19,9 +19,16 @@ const MSG = {
   NUMERO: 'Ese número no sirve. Escribe solo el número, por ejemplo 18846.',
   SESION: 'SESION', TIPO: 'Ese tipo de archivo no se puede subir.', TAMANO: 'El archivo es demasiado grande.',
 };
+// Si la pantalla se apagó en medio de un pedazo, al volver ese pedazo se da por perdido y se pregunta a Drive cuánto llegó.
+let ocultaDesde = 0; const vivos = new Set();
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { ocultaDesde = Date.now(); return; }
+  vivos.forEach(r => { if (r.t0 < ocultaDesde) r.ctl.abort('PANTALLA'); });
+});
 export async function call(body, cfg = getCfg(), timeout = 120000) {
   if (!cfg) throw new Error('SIN_CONEXION');
-  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), timeout);
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), timeout), vivo = { ctl, t0: Date.now() };
+  vivos.add(vivo);
   try {
     // Sin cabeceras extra: así Google no pide permiso CORS y la respuesta llega bien.
     const r = await fetch(cfg.u, { method: 'POST', body: JSON.stringify({ ...body, key: cfg.k }), signal: ctl.signal, redirect: 'follow' });
@@ -33,7 +40,7 @@ export async function call(body, cfg = getCfg(), timeout = 120000) {
     if (e.name === 'AbortError') throw new Error('Google tardó demasiado. Se reintenta.');
     if (e instanceof TypeError) throw new Error('Sin internet o Google no responde.');
     throw e;
-  } finally { clearTimeout(t); }
+  } finally { clearTimeout(t); vivos.delete(vivo); }
 }
 
 const DIRECTO = 'pallet.directo.no', DCHUNK = 8 * 1024 * 1024; // pedazos de 8 MB (múltiplo de 256 KB)
@@ -42,13 +49,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // Sube un archivo por pedazos de 4 MB. Si se corta el internet, pregunta a Google cuánto llegó y sigue desde ahí.
 // st = { id, next } se puede guardar para seguir después (onState). onProgress(bytesSubidos, total).
-export async function upload(blob, meta, { st = null, onState = () => {}, onProgress = () => {}, cfg = getCfg() } = {}) {
+// cancelar(): si devuelve true, se para entre pedazos (lo usa "Mandar con la app Drive"). Una subida que no terminó no deja archivo.
+export async function upload(blob, meta, { st = null, onState = () => {}, onProgress = () => {}, cfg = getCfg(), cancelar = () => false } = {}) {
   const total = blob.size, mime = meta.mime || blob.type || 'application/octet-stream';
   let s = st?.id ? { ...st } : null, fails = 0, rechazos = 0, reinicios = 0;
   // Subida directa teléfono → Drive (sin pasar por el script): más rápida. Si este teléfono no puede, se usa el camino de siempre.
   let directo = Number(localStorage.getItem(DIRECTO) || 0) < Date.now(), fallo = false;
   const begin = async () => { const j = await call({ a: 'start', doc: meta.doc, alt: meta.alt || [], desc: meta.desc ? 1 : 0, sub: meta.sub, name: meta.name, mime, size: total, origin: location.origin }, cfg); s = { id: j.id, next: 0, chunk: j.chunk, url: j.url, folder: j.folder, loc: j.loc || '' }; onState(s); };
   for (;;) {
+    if (cancelar()) throw new Error('CANCELADO');
     try {
       if (!s) await begin();
       if (!Number.isFinite(s.next)) s = { ...s, next: 0, resync: true }; // dato guardado raro: preguntar a Drive cuánto llegó
@@ -56,12 +65,25 @@ export async function upload(blob, meta, { st = null, onState = () => {}, onProg
         const end = Math.min(total, s.next + DCHUNK);
         onProgress(s.next, total);
         let r;
-        try { r = await fetch(s.loc, { method: 'PUT', headers: { 'Content-Range': `bytes ${s.next}-${end - 1}/${total}` }, body: blob.slice(s.next, end) }); }
-        catch (e) { directo = false; fallo = navigator.onLine !== false; s = { ...s, resync: true }; continue; } // no se pudo directo: sigue por el script, desde donde llegó
+        const ctl = new AbortController(), vivo = { ctl, t0: Date.now() }, t = setTimeout(() => ctl.abort('TIEMPO'), 240000);
+        vivos.add(vivo);
+        try { r = await fetch(s.loc, { method: 'PUT', headers: { 'Content-Range': `bytes ${s.next}-${end - 1}/${total}` }, body: blob.slice(s.next, end), signal: ctl.signal }); }
+        catch (e) {
+          s = { ...s, resync: true };
+          if (ctl.signal.aborted || navigator.onLine === false) { await sleep(1500); continue; } // pantalla apagada, sin wifi o muy lento: seguir directo, desde donde llegó
+          directo = false; fallo = true; continue; // este teléfono no puede directo: sigue por el script, desde donde llegó
+        } finally { clearTimeout(t); vivos.delete(vivo); }
         if (r.status === 200 || r.status === 201) { let id = null; try { id = (await r.json()).id; } catch {} onProgress(total, total); return { ...s, fileId: id }; }
         if (r.status === 308) { const m = String(r.headers.get('Range') || '').match(/-(\d+)$/); s = { ...s, next: m ? Number(m[1]) + 1 : end }; onState(s); fails = 0; rechazos = 0; continue; }
         if (r.status === 404 || r.status === 410) throw new Error('SESION');
         throw new Error('DRIVE ' + r.status);
+      }
+      if (s.resync && s.loc && directo) {
+        // Preguntar a Drive cuánto llegó (sin mandar datos)
+        const r = await fetch(s.loc, { method: 'PUT', headers: { 'Content-Range': `bytes */${total}` } }).catch(() => null);
+        if (r && (r.status === 200 || r.status === 201)) { let id = null; try { id = (await r.json()).id; } catch {} onProgress(total, total); return { ...s, fileId: id }; }
+        if (r && r.status === 308) { const m = String(r.headers.get('Range') || '').match(/-(\d+)$/); s = { ...s, next: m ? Number(m[1]) + 1 : 0, resync: false }; onState(s); continue; }
+        if (r && (r.status === 404 || r.status === 410)) throw new Error('SESION');
       }
       if (s.resync) { const j = await call({ a: 'offset', id: s.id }, cfg); if (j.done) return { ...s, fileId: j.fileId }; s = { ...s, next: j.next, resync: false }; onState(s); }
       const size = s.chunk || 4 * 1024 * 1024, end = Math.min(total, s.next + size);
@@ -76,7 +98,7 @@ export async function upload(blob, meta, { st = null, onState = () => {}, onProg
       // Drive rechazó la subida guardada (pasa si quedó a medias mucho rato): se empieza de nuevo ese video.
       // No se duplica: una subida que no terminó nunca crea archivo en Drive.
       if (/^DRIVE 4\d\d$/.test(e.message) && s && ++rechazos >= 2 && reinicios < 2) { reinicios++; rechazos = 0; s = null; onState(null); fails = 0; continue; }
-      if (/clave|no sirve|tipo de archivo|demasiado grande|SIN_CONEXION/i.test(e.message)) throw e;
+      if (/clave|no sirve|tipo de archivo|demasiado grande|SIN_CONEXION|CANCELADO/i.test(e.message)) throw e;
       if (++fails > 6) throw e;
       if (s) s = { ...s, resync: true };
       await sleep(Math.min(30000, 2000 * fails));
