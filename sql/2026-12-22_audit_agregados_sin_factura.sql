@@ -1,3 +1,4 @@
+-- ⚠️ NO INSTALADO en la base real: Christian decidió el 22 dic 2026 que no se instale. No aplicarlo sin su OK.
 -- Conteo: el aviso «Faltan en el conteo y están en una orden sin factura» también mira lo agregado a mano a esa orden.
 -- Ejemplo: 33 cajas escritas a mano en una orden de Bayonne. Si el jefe aplica el conteo antes de facturarlas, Zoho las restaría dos veces.
 -- Solo cambia ese aviso. No cambia conteos, marcas ni ajustes. La versión anterior queda en pi9.fn_versions.
