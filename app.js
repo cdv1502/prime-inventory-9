@@ -101,13 +101,33 @@ async function record(e) {
   return true;
 }
 
+// ---------- Iconos ----------
+// Los emojis se ven como iconos de línea. El texto no cambia: el emoji queda dentro del <span>.
+// Un emoji nuevo necesita su entrada aquí y su regla .i-nombre en style.css.
+const NAVI = { count: 'clipboard-list', mine: 'calendar-check', assign: 'list-x', progress: 'chart-column', report: 'file-text', admin: 'settings' };
+const ICONOS = { '👉': 'arrow-right', '📷': 'camera', '✅': 'circle-check ok', '➕': 'circle-plus', '❌': 'circle-x no', '⬇': 'download', '🌐': 'globe', 'ℹ': 'info', '💡': 'lightbulb', '📦': 'package', '🎉': 'party-popper', '🔎': 'search', '📱': 'smartphone', '⚠': 'triangle-alert av', '⚠️': 'triangle-alert av' };
+const ICO_RE = new RegExp(Object.keys(ICONOS).sort((a, b) => b.length - a.length).join('|'), 'g');
+function ponIconos(raiz) {
+  const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT), T = [];
+  while (w.nextNode()) { const p = w.currentNode.parentElement; if (p && !p.closest('.ic,select,textarea,script,style') && w.currentNode.data.search(ICO_RE) >= 0) T.push(w.currentNode); }
+  for (const t of T) {
+    const f = document.createDocumentFragment(); let k = 0;
+    for (const m of t.data.matchAll(ICO_RE)) {
+      if (m.index > k) f.append(t.data.slice(k, m.index));
+      const [n, c] = ICONOS[m[0]].split(' '), s = document.createElement('span'); s.className = `ic i-${n} ${c || ''}`; s.textContent = m[0]; f.append(s); k = m.index + m[0].length;
+    }
+    f.append(t.data.slice(k)); t.replaceWith(f);
+  }
+}
+new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.isConnected) ponIconos(n.nodeType === 3 ? n.parentElement : n); }))).observe($('#app'), { childList: true, subtree: true });
+
 // ---------- Pantallas ----------
 function header() {
   const p = pending().length, rej = campaignEntries().filter(e => e.state === 'rejected').length;
   const st = S.syncing ? ['', 'Sincronizando…'] : rej ? ['warn', `${rej} rechazados`] :
     p ? ['warn', `${p} solo en este equipo`] : !navigator.onLine ? ['', 'nada pendiente'] : ['ok', `Confirmado ${S.lastSync ? new Date(S.lastSync).toLocaleTimeString('es-US', { timeStyle: 'short' }) : ''}`];
   const c = S.campaign;
-  return `<header><div class="row"><b>Prime Inventory 9</b>
+  return `<header><div class="row"><b class="logo"><img src="logo.svg" alt="Prime Inventory 9 by CDV" width="719" height="192"></b>
     ${c ? `<span class="badge ${c.mode === 'official' ? 'official' : 'train'}">${c.mode === 'official' ? 'OFICIAL' : 'ENTRENAMIENTO'}</span>` : ''}
     <span class="sync ${st[0]}" data-act="sync">${navigator.onLine ? '' : 'Sin red · '}${h(st[1])}</span></div>
     <div class="muted" style="color:#cfd8e3">${h(S.me?.name)} · <button class="devbtn" data-act="chdev" title="Cambiar equipo">📱 ${h(S.device)} ✎</button> · ${c ? h(c.name) : 'Sin campaña abierta'}</div>
@@ -130,7 +150,7 @@ function nav() {
   const tabs = [['count', 'Contar']];
   if (S.me?.role === 'owner') tabs.push(['assign', 'Ceros por lote'], ['progress', 'Progreso'], ['report', 'Informe'], ['admin', 'Central']);
   else tabs.push(['mine', 'Mi jornada']);
-  return `<nav>${tabs.map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
+  return `<nav>${tabs.map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><i class="ic i-${NAVI[k]}"></i><span>${l}</span></button>`).join('')}</nav>`;
 }
 const notes = () => (S.err ? `<div class="err">${h(S.err)}</div>` : '') + (S.msg ? `<div class="okmsg">${h(S.msg)}</div>` : '');
 
@@ -173,7 +193,7 @@ function listPane() {
   wantPics(shown.map(i => picOf(i, 't')));
   const who = new Map(shown.map(i => [i.ref, new Set(linesFor(ents, i.ref).filter(l => !l.voided && l.by).map(l => l.by))]));
   return `<div class="prog"><div class="bar"><i style="width:${pct}%"></i></div><span><b>${done}</b> de ${all.length} contados</span></div>
-    <div class="search"><input id="q" type="search" placeholder="🔍 Buscar: nombre, sabor o SKU" value="${h(S.q)}" autocomplete="off">${S.q ? '<button class="clear" data-act="clearq" aria-label="Borrar búsqueda">✕</button>' : ''}<button class="b alt newbtn" data-act="newitem" title="Producto nuevo (no está en Zoho)">➕ Nuevo</button></div>
+    <div class="search"><input id="q" type="search" placeholder="Buscar: nombre, sabor o SKU" value="${h(S.q)}" autocomplete="off">${S.q ? '<button class="clear" data-act="clearq" aria-label="Borrar búsqueda">✕</button>' : ''}<button class="b alt newbtn" data-act="newitem" title="Producto nuevo (no está en Zoho)">➕ Nuevo</button></div>
     ${newItemBox()}
     <div class="chips">${[['pend', 'Sin contar'], ['hecho', 'Contados'], ['todo', 'Todos'], ...(S.me.role === 'owner' ? [['dif', 'Diferencias']] : []), ...(S.me.role === 'owner' && all.some(i => i.cand) ? [['fotos', `🌐 Fotos por aprobar (${all.filter(i => i.cand).length})`]] : [])]
       .map(([k, l]) => `<button data-filter="${k}" class="${S.filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -222,7 +242,7 @@ async function fetchPics() {
   } catch {}
   picTimer = null; if (got) render();
 }
-const thumb = i => { const u = picUrl(picOf(i, 't')); return `<div class="lt">${u ? `<img src="${h(u)}" alt="" loading="lazy" decoding="async">` : '<span>📦</span>'}</div>`; };
+const thumb = i => { const u = picUrl(picOf(i, 't')); return `<div class="lt">${u ? `<img src="${h(u)}" alt="" loading="lazy" decoding="async">` : '<span class="ic i-package">📦</span>'}</div>`; };
 // Achica una foto a un tamaño máximo (para la foto del producto: 640 px grande y 160 px para la lista).
 async function shrinkTo(file, max, q = 0.78) {
   const img = await createImageBitmap(file);
@@ -422,7 +442,7 @@ function viewReport() {
     ${zohoCard()}
     <div class="chips">${CATEGORIES.map(c => `<button data-rc="${c}" class="${S.rcat === c ? 'on' : ''}">${c} (${by(c).length})</button>`).join('')}</div>
     <div class="muted">Counted: ${u(tc)} · Zoho: ${u(tz)} · Difference: ${u(td)}</div>
-    <table><tr><th>Product</th><th>SKU</th><th>Unit</th><th class="num">Zoho</th><th class="num">Counted</th><th class="num">Diff</th><th>By</th></tr>
+    <table class="rep"><tr><th>Product</th><th>SKU</th><th>Unit</th><th class="num">Zoho</th><th class="num">Counted</th><th class="num">Diff</th><th>By</th></tr>
     ${['SHORTAGE', 'SURPLUS'].includes(S.rcat) && cur.length ? (() => { const all = [...by('SHORTAGE'), ...by('SURPLUS')]; const left = all.filter(r => !S.explain[r.ref]).length;
       return `<div class="card explaincard"><b>🔎 ¿Por qué no cuadra?</b> <span class="muted">Revisa facturas, compras, despachos marcados y movimientos durante el conteo, y sugiere la causa con el número de documento. Solo sugiere: no cambia nada.</span>
       <div class="grid2" style="margin-top:8px">${left ? `<button class="b" data-act="explain" ${S.explaining ? 'disabled' : ''}>Explicar ${left} diferencia${left > 1 ? 's' : ''}</button>` : '<span class="muted">Todas tienen sugerencia.</span>'}<button class="b alt" data-act="reexplain" ${S.explaining ? 'disabled' : ''}>Volver a explicar todas</button></div></div>`; })() : ''}
@@ -505,7 +525,7 @@ function viewLogin() {
     <label>Contraseña</label><input id="pw" name="password" type="password" autocomplete="current-password">${devSel}
     <button type="submit" class="b" style="margin-top:12px;width:100%" data-act="login">Entrar</button>
     <button type="button" class="linkbtn" data-act="forgot">Olvidé mi contraseña</button></form>`;
-  return `<header><b>Prime Inventory 9</b></header><main>${notes()}${body}<p class="muted">Versión ${CONFIG.version}</p></main>`;
+  return `<header><b class="logo"><img src="logo.svg" alt="Prime Inventory 9 by CDV" width="719" height="192"></b></header><main>${notes()}${body}<p class="muted">Versión ${CONFIG.version}</p></main>`;
 }
 
 function render() {
@@ -520,6 +540,7 @@ function render() {
     const body = { count: viewCount, mine: viewMine, assign: viewAssign, progress: viewProgress, report: viewReport, admin: viewAdmin }[S.tab] || viewCount;
     root.innerHTML = `<div class="top">${header()}${nav()}</div>` + `<main class="${S.tab === 'count' && wide() ? 'wide' : ''}">${S.tab === 'count' && !S.open && !wide() ? notes() : ''}${body()}</main>`;
   }
+  document.body.classList.toggle('sinmenu', !root.querySelector('nav')); // entrar: sin el espacio del menú
   // El aviso de Confirmar va al nivel de la página para que nada (encabezado, panel) lo tape.
   root.querySelectorAll('main .popbg, main .confirm.pop').forEach(el => root.appendChild(el));
   for (const [id, v] of Object.entries(keep)) { const el = document.getElementById(id); if (el && id !== 'q' && el.value !== v && v !== '') el.value = v; }
