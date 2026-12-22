@@ -16,6 +16,7 @@
 const PALLETS_ID = '1U06U8-75wBHujm_T_yq-qgTYRGk7hRrb'; // carpeta "pallets"
 const TZ = 'America/New_York';
 const CHUNK = 4 * 1024 * 1024;                          // 4 MB por pedazo (múltiplo de 256 KB)
+const ORIGENES = ['https://cdv1502.github.io']; // páginas que pueden subir directo a Drive
 const MESES_ATRAS = 3;                                   // busca carpetas existentes en los últimos 3 meses
 const MARCA = 'Prime Audit ✓';                           // papeles que Prime Audit ya tiene (no se vuelven a traer)
 
@@ -148,14 +149,16 @@ function start_(b) {
   try { f = findOrCreate_(b.doc, b.alt); dest = sub_(f, sub, true); } finally { lock.releaseLock(); }
   const r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
     method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
-    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size) },
+    headers: Object.assign({ Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size) },
+      ORIGENES.indexOf(b.origin) >= 0 ? { Origin: b.origin } : {}), // así el teléfono puede subir directo a Drive (más rápido)
     payload: JSON.stringify({ name: name, parents: [dest.getId()], description: b.desc ? MARCA : '' })
   });
   const h = r.getAllHeaders(), loc = h.Location || h.location;
   if (r.getResponseCode() !== 200 || !loc) throw new Error('DRIVE ' + r.getResponseCode());
   const id = Utilities.getUuid();
   CacheService.getScriptCache().put('up_' + id, JSON.stringify({ loc: loc, mime: mime, size: size }), 21600);
-  return { ok: true, id: id, chunk: CHUNK, folder: f.getName(), url: f.getUrl() };
+  // loc = dirección de subida de ESTE archivo solamente (sirve 1 semana, no da acceso a nada más)
+  return { ok: true, id: id, chunk: CHUNK, folder: f.getName(), url: f.getUrl(), loc: ORIGENES.indexOf(b.origin) >= 0 ? loc : '' };
 }
 
 function sess_(id) {
