@@ -1,3 +1,7 @@
+// Prime Audit | audit-sync v19: Zoho 429/code 45 = daily limit -> run stops and logs "zoho_limite"; before each run
+// audit_gone("presupuesto") says if Audit must pause (limit hit today, or Audit used 450 calls while PI9 syncs, Mon-Fri 9:00-17:30 ET: then max 1 run/hour).
+// Prime Audit | audit-sync v18: each run checks a few invoices still exist in Zoho (GET invoices/{id}); 404 = deleted
+// (audit_gone marks it 'deleted' and its lines stop counting). Boss often deletes an invoice and redoes it with the same number.
 // Prime Audit | audit-sync v16: POST {"item":"<item_id>"} = full Zoho history of one product (read-only): lists P.O., Bills,
 // invoices, credit notes, adjustments and transfer orders that have it, reads each new/changed one once, saves in audit.tx_docs.
 // Prime Audit | audit-sync v15: POST {"read":"<path>","q":{...}} = one read-only GET to Zoho (whitelisted paths and query
@@ -62,10 +66,13 @@ Deno.serve(async(req)=>{
     if(!x?.access_token) throw Error("oauth_"+t+"_"+(x?.error||res.status));
     return toks[t]=x.access_token;
   };
+  let limite="";
   const get=async(t:"docs"|"bills"|"so",path:string,q="")=>{
+    if(limite) throw Error(limite);
     calls++;
     const r=await fetch("https://www.zohoapis.com/inventory/v1/"+path+"?organization_id="+ORG+q,{redirect:"error",signal:AbortSignal.timeout(20000),headers:{Authorization:"Zoho-oauthtoken "+await (t==="so"?soToken():token(t))}});
     const x=ids(await r.text());
+    if(r.status===429||x?.code===45){ limite="zoho_limite_"+String(x?.message??r.status).slice(0,120); throw Error(limite); }
     if(!r.ok||x?.code!==0) throw Error("zoho_"+path.split("/")[0]+"_"+r.status+"_"+(x?.code??"")+"_"+String(x?.message??"").slice(0,80));
     return x;
   };
@@ -227,6 +234,8 @@ Deno.serve(async(req)=>{
       return reply({count:list.length,keys:one?Object.keys(one):[],sample:slim(one),nested});
     }catch(e){return reply({error:String((e as Error).message).slice(0,200)},502);}
   }
+  // Límite diario de Zoho: si ya se llegó hoy, o si Audit ya gastó su parte del día, no lee (PI9 tiene prioridad).
+  try{ const pz=await rpc("presupuesto",{},"audit_gone"); if(pz?.pausa) return reply({pausa:pz.motivo}); }catch{}
   try{
     for(const [k,c] of Object.entries(KINDS)){
       for(let page=1;page<=maxPages;page++){
@@ -239,8 +248,8 @@ Deno.serve(async(req)=>{
       }
     }
     try{ await syncDraft(); }catch(e){ skipped.push("draft:"+String((e as Error).message).slice(0,60)); }
-    // P.O.: 1 llamada por corrida. Guarda si Zoho ya la recibió (received / partially_received / to_be_received).
-    try{
+    // P.O.: 1 llamada cada media hora (no en las corridas de :25 y :55). Guarda si Zoho ya la recibió.
+    if(new Date().getUTCMinutes()%30<20) try{
       const x=await get("docs","purchaseorders","&per_page=200&page=1&sort_column=last_modified_time&sort_order=D");
       const pos=arr(x.purchaseorders).map((o:any)=>({id:String(o.purchaseorder_id??""),number:o.purchaseorder_number??"",vendor:o.vendor_name??"",date:o.date??"",
         received:o.received_status??"",billed:o.billed_status??"",order:o.order_status??o.status??"",qty:o.total_ordered_quantity??"",yet:o.quantity_yet_to_receive??"",modified:o.last_modified_time??""}));
@@ -262,6 +271,14 @@ Deno.serve(async(req)=>{
         fetched++;
       }catch(e){skipped.push(q.kind+":"+String((e as Error).message).slice(0,60));}
     }
+    // Facturas borradas: Zoho no avisa. Pregunta por unas pocas cada corrida (primero las que tienen otra más nueva con el mismo número).
+    try{
+      const cands=await rpc("candidatos",{},"audit_gone");
+      for(const id of cands as string[]){
+        try{ await get("docs","invoices/"+id); await rpc("resultado",{id,existe:true},"audit_gone"); }
+        catch(e){ const m=String((e as Error).message); if(/^zoho_invoices_404_/.test(m)) await rpc("resultado",{id,existe:false},"audit_gone"); else skipped.push("gone:"+m.slice(0,60)); }
+      }
+    }catch(e){ skipped.push("gone:"+String((e as Error).message).slice(0,60)); }
     const hist=Math.min(Math.max(Number(body?.hist??10)||0,0),40);
     const hneed=hist?await rpc("need",{limit:hist},"audit_history"):[];
     for(const h of hneed as {kind:string,id:string}[]){
@@ -272,7 +289,7 @@ Deno.serve(async(req)=>{
         await rpc("save",{kind:h.kind,id:h.id,items},"audit_history");
       }catch(e){skipped.push("hist_"+h.kind+":"+String((e as Error).message).slice(0,60));}
     }
-    const end=await rpc("run",{calls,listed,fetched,error:skipped.length?skipped.slice(0,10).join(" | "):null});
+    const end=await rpc("run",{calls,listed,fetched,error:limite||(skipped.length?skipped.slice(0,10).join(" | "):null)});
     return reply({calls,listed,fetched,pending:end.pending,skipped});
   }catch(e){
     const msg=String((e as Error).message).slice(0,300);
