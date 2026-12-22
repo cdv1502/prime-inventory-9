@@ -32,6 +32,33 @@ function instalar() {
 // Si alguna vez crees que alguien vio la clave: ejecuta esto, y vuelve a configurar la página Pallet.
 function cambiarClave() { PropertiesService.getScriptProperties().deleteProperty('PALLET_KEY'); instalar(); }
 
+// ---------- Videos mandados con la app de Google Drive ----------
+// El teléfono manda cada video a la carpeta "Pallet · Entrada (no tocar)" con nombre "Pallet 2 · 18849 · 2026-12-22 12.03.mp4".
+// Cada 5 minutos esto lo mueve a pallets → mes → número → videos (las mismas carpetas de siempre).
+const ENTRADA = 'Pallet · Entrada (no tocar)';
+function entrada_() {
+  const root = DriveApp.getRootFolder(), it = root.getFoldersByName(ENTRADA);
+  return it.hasNext() ? it.next() : root.createFolder(ENTRADA);
+}
+function moverEntrada() {
+  const lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return;
+  try {
+    const it = entrada_().getFiles(); let n = 0;
+    while (it.hasNext() && n < 40) {
+      const f = it.next(), m = f.getName().match(/^Pallet \d+ · (.+?) · \d{4}-\d\d-\d\d/);
+      if (!m || !/^video\//.test(f.getMimeType())) continue; // lo que no es de Pallet se queda ahí
+      f.moveTo(sub_(findOrCreate_(m[1], []), 'videos', true)); n++;
+    }
+  } finally { lock.releaseLock(); }
+}
+// Ejecutar UNA vez (Christian): crea la carpeta de entrada y el reloj de 5 minutos.
+function activarEntrada() {
+  entrada_();
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'moverEntrada').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('moverEntrada').timeBased().everyMinutes(5).create();
+  Logger.log('Listo: carpeta "' + ENTRADA + '" creada y revisión cada 5 minutos.');
+}
+
 function doGet() { return out({ ok: true, app: 'prime-pallets' }); }
 
 function doPost(e) {
@@ -40,7 +67,7 @@ function doPost(e) {
     const k = PropertiesService.getScriptProperties().getProperty('PALLET_KEY');
     if (!k || b.key !== k) return out({ ok: false, error: 'CLAVE' });
     if (b.a === 'ping') return out({ ok: true });
-    if (b.a === 'status') return out({ ok: true, docs: status_(b.docs || []) });
+    if (b.a === 'status') { try { moverEntrada(); } catch (e) {} return out({ ok: true, docs: status_(b.docs || []) }); }
     if (b.a === 'start') return out(start_(b));
     if (b.a === 'chunk') return out(chunk_(b));
     if (b.a === 'offset') return out(offset_(b));
