@@ -274,7 +274,8 @@
 import { CONFIG } from '../config.js';
 import { abrirFoto, renderScan, ajustarBordes, conectarBoton } from '../pallet/scan.js';
 import { getCfg as palCfg, status as palStatus, upload as palUpload, toJpeg, readNumber, nuevos as palNuevos, bajar as palBajar, marcar as palMarcar } from '../pallet/drive.js';
-import { crear } from './simple.js';
+import { crear, corto } from './simple.js';
+import { crearCopia, esCopia } from './copia.js';
 const SESSION = 'audit.session'; // separada de Prime Inventory: en un teléfono prestado, cada app tiene su propia cuenta
 const $ = s => document.querySelector(s);
 // Los emojis se ven como iconos de línea. El texto no cambia: el emoji queda dentro del <span>.
@@ -471,7 +472,13 @@ let LUG = {}, lugAt = 0;
 async function lugares() { if (Date.now() - lugAt > 60000) try { LUG = await rpc('audit_entrega', { op:'lista', p:{} }) || {}; lugAt = Date.now(); } catch { /* sin ciudad */ } return true; }
 const lugar = n => { const t = LUG[n]; return t == null ? '' : `<span class="lug">${t ? '📍 ' + esc(t) : 'Sin ciudad en Zoho'}</span>`; };
 // ---- Pantallas simples (simple.js) ----
-const simple = crear({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
+const copia = crearCopia({ rpc, read, arma:n => simple.arma(n), conectado:() => !!palCfg(), status:palStatus, subir:palUpload, palDoc, corto });
+window.addEventListener('online', () => { if (document.querySelector('nav')) copia.revisa({ ahora:true }); });
+const pintaCopia = () => { const el = $('#cop'); if (!el) return; const de = e => copia.todas().filter(c => c.e === e), s = xs => [...new Set(xs.map(c => esc(corto(c.number))))].join(', '), F = de('falta'), G = de('subiendo'), H = de('ok');
+  el.innerHTML = F.length ? `<div class="warnbox">Falta guardar en Drive: <b>${s(F)}</b>. ${esc(F[0].msg)} <button class="link" data-cre>Probar otra vez</button></div>`
+    : G.length ? `<p class="help">Guardando en Drive: ${s(G)}…</p>` : H.length ? `<p class="help pos">✓ Guardado en Drive: ${s(H)}</p>` : ''; };
+document.addEventListener('copia', pintaCopia);
+const simple = crear({ copia, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
   abrir:n => openDoc(n, 'inv'),
   ir:(t, n, o) => { if (n) arg = { n, o }; goTab(t, 'sin_marcar'); },
   // Guardar una marca. resto = lo que sigue faltando de una orden en espera («Enviar así»).
@@ -480,11 +487,11 @@ const simple = crear({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read,
   resto:p => rpc('audit_simple', { op:'resto', p }),
 });
 function hoy() {
-  $('#m').innerHTML = `<div id="r">Cargando…</div><div id="drv" style="margin-top:14px"></div>
+  $('#m').innerHTML = `<div id="r">Cargando…</div><div id="cop" style="margin-top:14px"></div><div id="drv" style="margin-top:14px"></div>
     <label class="cam" style="margin:16px 0 6px">📷 Escanear papel <small>(Audit busca la factura sola)</small><input id="nuevo" type="file" accept="image/*" capture="environment"></label><div id="nst" class="m"></div><input id="q" type="hidden">`;
   conectarBoton($('#nuevo').parentElement, $('#nuevo'));
   $('#nuevo').onchange = ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) papelNuevo(f); };
-  revisaDrive(); simple.hoy(); avisosHoy();
+  revisaDrive(); simple.hoy(); avisosHoy(); pintaCopia(); copia.revisa();
 }
 // Solo lo que no puede esperar: límite de Zoho, conteo por decidir, Zoho contra el conteo, y poco crédito de la IA.
 async function avisosHoy() {
@@ -1458,7 +1465,7 @@ async function pistas(it, saldo) {
           if (!palCfg()) { linea(`${esc(c.number)}: no tiene papel en Audit.`); continue; }
           const st = (await palStatus([{ ...palDoc(c.number, c.refs || d.refs), files:true }]))[c.number];
           if (st?.found && !st.files) { linea(`${esc(c.number)}: hay que actualizar el script de Drive (Pallet) para traer papeles.`); continue; }
-          const f = st?.files?.[0];
+          const f = st?.files?.find(z => !esCopia(z.name)); // la copia con marcas la hizo Audit: no es un papel
           if (!f) { linea(`${esc(c.number)}: no hay papel en Drive.`); continue; }
           linea(`📥 ${esc(c.number)}: trayendo el papel de Drive…`);
           const blob = await palBajar(f.id);

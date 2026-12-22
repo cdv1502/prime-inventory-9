@@ -2,6 +2,7 @@
 // Lo que no se toca salió como dice la factura. Todo se guarda de una sola vez (audit_simple) y con un número único:
 // tocar dos veces, o repetir después de quedarse sin internet, guarda una sola marca.
 import { hojasMarcadas, pdfDe } from './papel.js';
+import { leToca } from './copia.js';
 
 const BORR = 'audit.borrador.', LISTO = 'audit.listo.';
 const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
@@ -261,7 +262,7 @@ export function crear(D) {
           lineas:lineas((l, c) => dirSi.includes(l.item_id) ? Number(l.qty) : c.salio) };
         const resto = F.map(l => ({ item_id:l.item_id, qty:S.c[l.item_id].espera, modo:S.c[l.item_id].modo }));
         return D.guardar(p0, enEspera && resto.length ? resto : null); };
-      if ($('#fi')) { $('#fi').onclick = () => manda($('#fi'), guardar, () => ir('imprimir', d.number)); $('#fs').onclick = () => manda($('#fs'), guardar, () => abrir(d.number)); }
+      if ($('#fi')) { $('#fi').onclick = () => manda($('#fi'), guardar, () => ir('imprimir', d.number)); $('#fs').onclick = () => manda($('#fs'), guardar, () => { D.copia.revisa({ ahora:true }); abrir(d.number); }); }
       if ($('#espera')) $('#espera').onclick = () => manda($('#espera'), () => D.esperar({ req:S.req, doc_id:d.doc_id, base, en_espera:enEspera, zoho_modified:d.zoho_modified, productos:L.length, extras:S.ex, bayonne:bayonne(),
         faltan:F.map(l => ({ item_id:l.item_id, qty_pendiente:S.c[l.item_id].espera })), lineas:lineas((l, c) => c.salio) }), () => abrir(d.number));
     }
@@ -269,6 +270,13 @@ export function crear(D) {
     else if (paso === 'asi') pasoFinal();
     else pasoLista();
   }
+
+  // ¿El invoice con marcas ya está en su carpeta de Drive? Se actualiza sola en cualquier pantalla donde aparezca.
+  const copiaTxt = id => { const c = D.copia.de(id); return c?.e === 'ok' ? '✓ Guardada en Drive' : !D.copia.conectado() ? 'Este equipo no está conectado a Drive. La copia se guarda al abrir Audit en uno que sí.'
+    : c?.e === 'falta' ? `<span class="err">Falta guardarla en Drive: ${esc(c.msg)}</span> <button class="link" data-cre>Probar otra vez</button>` : 'Guardando copia en Drive…'; };
+  const copiaDe = x => { const m = x.despacho; return m && leToca({ ...m, ultima:true, sola:/\(Audit lo revisó solo\)/.test(m.nota || ''), papeles:(x.evidencias || []).length }) ? `<div class="m" data-cop="${m.id}" style="margin-top:10px">${copiaTxt(m.id)}</div>` : ''; };
+  document.addEventListener('copia', () => document.querySelectorAll('[data-cop]').forEach(e => { e.innerHTML = copiaTxt(e.dataset.cop); }));
+  document.addEventListener('click', e => { if (e.target.closest?.('[data-cre]')) D.copia.revisa({ ahora:true }); });
 
   // Tarjeta dentro de la factura: qué hacer ahora con esta orden.
   async function tarjeta(el, x) {
@@ -297,8 +305,9 @@ export function crear(D) {
     const m = x.despacho;
     el.innerHTML = `<div class="card">${m ? `<span class="tg ${m.estado === 'completo' ? 'g' : 'y'}">${m.estado === 'completo' ? 'Salió completa' : 'Salió con cambios'}</span><span class="tg">${when(m.marked_at)}</span>
         ${(m.lineas || []).filter(l => Number(l.salio) !== Number(l.facturado) || l.cambio_item_id).map(l => `<div class="m">• ${esc(l.name)}: pide ${nn(l.facturado)}, salió <b>${nn(l.salio)}</b>${l.cambio_por ? ` · en su lugar <b>${esc(l.cambio_por)} ${nn(l.cambio_qty)}</b>` : ''}</div>`).join('')}${bay}
-        <button class="sb go2 big" id="imp">Imprimir o mandar por WhatsApp</button><div class="two"><button class="sb" id="mar">Corregir</button><button class="sb" id="des">Deshacer</button></div>`
+        <button class="sb go2 big" id="imp">Imprimir o mandar por WhatsApp</button><div class="two"><button class="sb" id="mar">Corregir</button><button class="sb" id="des">Deshacer</button></div>${copiaDe(x)}`
       : `<div class="t">${p?.pendiente === 'por_preparar' ? 'Por preparar' : 'Todavía sin marcar'}</div><button class="sb go2 big" id="mar">Marcar lo que salió</button>`}</div>`;
+    if (el.querySelector('[data-cop]') && D.copia.de(m.id)?.e !== 'ok') D.copia.revisa();
     if (parcial) {
       el.insertAdjacentHTML('afterbegin', `<div class="card"><span class="tg z">Se manda después</span>${F.map(f => `<div class="ro" style="padding:8px 0"><span class="g t">${esc(nom[f.item_id].name)}</span><b class="q">${nn(f.qty_pendiente)}</b></div>`).join('')}
         <div class="m">Lo demás ya salió. Esto sigue en el warehouse o por llegar.</div><button class="sb ok big" id="rsal">Ya salió lo que faltaba</button><button class="sb big" id="rnova">Ya no se manda</button></div>`);
@@ -311,31 +320,39 @@ export function crear(D) {
   }
 
   // ---- Invoice original de Zoho con las marcas, listo para imprimir ----
+  // De uno en uno: Zoho rechaza el permiso si se le piden dos a la vez (la copia de Drive y el que se imprime).
+  let turno = Promise.resolve();
+  const arma = number => { const r = turno.then(() => armar(number)); turno = r.catch(() => {}); return r; };
+  async function armar(number) {
+    const x = await read('documento', { q:number, kind:'inv' }); if (!x?.doc) throw new Error('No encontré esa factura.');
+    const [v, p] = await Promise.all([rpc('audit_simple', { op:'ver', p:{ doc_id:x.doc.doc_id } }), rpc('audit_prep', { op:'ver', p:{ doc_id:x.doc.doc_id } })]);
+    // En espera todavía no hay marca: se usa lo que quedó preparado y lo que falta por llegar.
+    const enEspera = p?.pendiente === 'esperando';
+    if (enEspera ? !p.lineas.length || !p.preparado?.length : !x.despacho) throw new Error(enEspera ? 'Primero anota qué producto falta por llegar.' : 'Primero marca lo que salió.');
+    let marca = x.despacho?.lineas, extras = v.extras;
+    if (enEspera) {
+      const pr = Object.fromEntries(p.preparado.filter(y => !y.extra).map(y => [y.item_id, y])), fa = Object.fromEntries(p.lineas.map(f => [f.item_id, Number(f.qty_pendiente)]));
+      if (x.lineas.some(l => !pr[l.item_id]) || Object.keys(pr).some(i => !x.lineas.some(l => l.item_id === i)) || p.lineas.some(f => Number(f.qty_factura) !== Number(x.lineas.find(l => l.item_id === f.item_id)?.qty)))
+        throw new Error('El jefe cambió esta factura después de ponerla en espera. Abre «Cambiar lo que falta», revísala y guárdala otra vez.');
+      marca = x.lineas.map(l => ({ ...pr[l.item_id], facturado:l.qty, espera:fa[l.item_id] || 0 }));
+      extras = [...extras, ...p.preparado.filter(y => y.extra)];
+    }
+    const r = await fetch(`${config.url}/functions/v1/audit-zoho-pdf`, { method:'POST', headers:{ apikey:config.key, 'Content-Type':'application/json', Authorization:`Bearer ${await tok()}` }, body:JSON.stringify({ doc_id:x.doc.doc_id }), signal:AbortSignal.timeout(90000) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'Zoho no dio el invoice. Prueba en un minuto.'); }
+    const H = await hojasMarcadas(new Uint8Array(await r.arrayBuffer()), { lineas:x.lineas, marca, extras, directo:v.directo_si, pendiente:v.pend, bayonne:v.bayonne, number:x.doc.number, enEspera });
+    const falta = enEspera || extras.length || marca.some(m => Number(m.salio) !== Number(m.facturado) || m.cambio_item_id);
+    const pdf = new File([pdfDe(H)], `${x.doc.party || ''} ${corto(x.doc.number)}${falta ? ' missing items' : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim(), { type:'application/pdf' });
+    return { x, H, pdf, enEspera };
+  }
   async function imprimir(number) {
     $('#m').innerHTML = `<div class="noprint" id="r"><p class="help">Trayendo el invoice original de Zoho…</p></div><div id="hojas"></div>`;
     try {
-      const x = await read('documento', { q:number, kind:'inv' }); if (!x?.doc) throw new Error('No encontré esa factura.');
-      const [v, p] = await Promise.all([rpc('audit_simple', { op:'ver', p:{ doc_id:x.doc.doc_id } }), rpc('audit_prep', { op:'ver', p:{ doc_id:x.doc.doc_id } })]);
-      // En espera todavía no hay marca: se usa lo que quedó preparado y lo que falta por llegar.
-      const enEspera = p?.pendiente === 'esperando';
-      if (enEspera ? !p.lineas.length || !p.preparado?.length : !x.despacho) throw new Error(enEspera ? 'Primero anota qué producto falta por llegar.' : 'Primero marca lo que salió.');
-      let marca = x.despacho?.lineas, extras = v.extras;
-      if (enEspera) {
-        const pr = Object.fromEntries(p.preparado.filter(y => !y.extra).map(y => [y.item_id, y])), fa = Object.fromEntries(p.lineas.map(f => [f.item_id, Number(f.qty_pendiente)]));
-        if (x.lineas.some(l => !pr[l.item_id]) || Object.keys(pr).some(i => !x.lineas.some(l => l.item_id === i)) || p.lineas.some(f => Number(f.qty_factura) !== Number(x.lineas.find(l => l.item_id === f.item_id)?.qty)))
-          throw new Error('El jefe cambió esta factura después de ponerla en espera. Abre «Cambiar lo que falta», revísala y guárdala otra vez.');
-        marca = x.lineas.map(l => ({ ...pr[l.item_id], facturado:l.qty, espera:fa[l.item_id] || 0 }));
-        extras = [...extras, ...p.preparado.filter(y => y.extra)];
-      }
-      const r = await fetch(`${config.url}/functions/v1/audit-zoho-pdf`, { method:'POST', headers:{ apikey:config.key, 'Content-Type':'application/json', Authorization:`Bearer ${await tok()}` }, body:JSON.stringify({ doc_id:x.doc.doc_id }) });
-      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'Zoho no dio el invoice. Prueba en un minuto.'); }
-      const H = await hojasMarcadas(new Uint8Array(await r.arrayBuffer()), { lineas:x.lineas, marca, extras, directo:v.directo_si, pendiente:v.pend, bayonne:v.bayonne, number:x.doc.number, enEspera });
+      const { x, H, pdf, enEspera } = await arma(number);
+      if (!enEspera) D.copia.revisa({ ahora:true, lista:{ id:x.despacho.id, pdf } });
       if (!$('#hojas')) return;
       $('#hojas').replaceChildren(...H.map((c, i) => { const im = new Image(); im.alt = `${x.doc.number}, página ${i + 1}`; im.src = c.toDataURL('image/png'); return im; }));
-      const falta = enEspera || extras.length || marca.some(m => Number(m.salio) !== Number(m.facturado) || m.cambio_item_id);
-      const pdf = new File([pdfDe(H)], `${x.doc.party || ''} ${corto(x.doc.number)}${falta ? ' missing items' : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim(), { type:'application/pdf' });
       const bPr = `<button class="sb ${enEspera ? '' : 'go2 '}big" id="pr">Imprimir</button>`, bWa = `<button class="sb ${enEspera ? 'go2 ' : ''}big" id="ws">Mandar por WhatsApp</button>`;
-      pinta(`<div class="card"><div class="t">${esc(x.doc.number)} · ${esc(x.doc.party)}${lugar(x.doc.number)}</div><div class="m">${pl(H.length, 'página', 'páginas')}. ${enEspera ? '✓ = listo. Línea gris = falta o cambió. Dice que la orden está en espera.' : '✓ = salió. Línea gris = no salió completo.'}</div>${enEspera ? bWa + bPr : bPr + bWa}<div id="wst"></div><button class="sb big" id="vf">Volver a la factura</button></div>`);
+      pinta(`<div class="card"><div class="t">${esc(x.doc.number)} · ${esc(x.doc.party)}${lugar(x.doc.number)}</div><div class="m">${pl(H.length, 'página', 'páginas')}. ${enEspera ? '✓ = listo. Línea gris = falta o cambió. Dice que la orden está en espera.' : '✓ = salió. Línea gris = no salió completo.'}</div>${enEspera ? bWa + bPr : bPr + bWa}<div id="wst"></div>${enEspera ? '' : copiaDe(x)}<button class="sb big" id="vf">Volver a la factura</button></div>`);
       $('#pr').onclick = async () => { await Promise.all([...document.querySelectorAll('#hojas img')].map(i => i.decode().catch(() => {}))); print(); };
       // Abre la lista de compartir del teléfono: él elige WhatsApp, el contacto, y envía. Audit no manda nada solo.
       $('#ws').onclick = async () => {
@@ -352,5 +369,5 @@ export function crear(D) {
       $('#ot').onclick = () => imprimir(number); $('#vf').onclick = () => abrir(number);
     }
   }
-  return { hoy, ordenes, mas, hecho, marcar, tarjeta, imprimir };
+  return { hoy, ordenes, mas, hecho, marcar, tarjeta, imprimir, arma };
 }
