@@ -726,7 +726,8 @@ async function revisarCard(d) {
   $('#rvmod').onclick = () => {
     const previo = {}, fuera = [];
     r.diffs.forEach((v, i) => { if (Number(v.zoho) > 0) previo[v.item_id] = valor(v, i); else fuera.push({ item_id:v.item_id, name:v.name, qty:Number(valor(v, i)) }); });
-    arg = { n:d.number, o:{ previo, fuera } }; goTab('marcar');
+    const dudas = r.diffs.filter((v, i) => v.dudoso && !(i in pick)).map(v => v.name);
+    arg = { n:d.number, o:{ previo, fuera, dudas } }; goTab('marcar');
   };
   estado();
 }

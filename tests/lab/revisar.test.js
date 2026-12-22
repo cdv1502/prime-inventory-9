@@ -56,6 +56,7 @@ const REV = { doc_id: '746342', number: 'INV-18844', party: 'BFG DISTRIBUTION', 
   await pg.click('#rvmod'); await pg.waitForSelector('#listo'); const mt = await txt('#r');
   ok('Modificar: ya trae Starbuzz 2 y Rubbes small 0', /STARBUZZ 40MM\s*La factura pide 8 · Salió 2/.test(mt) && /RUBBES SMALL\s*La factura pide 1 · Salió 0/.test(mt), mt.slice(0, 300));
   ok('Modificar: trae lo que salió fuera de la factura', /También salió\s*1\s*RUBBES LARGE/.test(mt) && /Seguir · 3 cambios/.test(mt), mt.slice(-200));
+  ok('Modificar: avisa de lo que tiene ❓', /no está seguro de: STARBUZZ 40MM/.test(mt));
   await pg.click('#atras'); await pg.waitForSelector('#rvok');
   // Aceptar: elegir 8 (Zoho) en Starbuzz y aceptar.
   await pg.click('[data-rp="0"][data-q="8"]');

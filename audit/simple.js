@@ -126,7 +126,7 @@ export function crear(D) {
 
   // ---- Marcar solo lo que cambió ----
   // previo: valores que vienen de «Modificar» { item_id: salio }.
-  async function marcar(number, { previo, fuera, paso } = {}) {
+  async function marcar(number, { previo, fuera, dudas, paso } = {}) {
     $('#m').innerHTML = '<div id="r">Cargando…</div>';
     let x, v, p;
     try {
@@ -154,13 +154,14 @@ export function crear(D) {
     const olvida = () => localStorage.removeItem(K);
     const cajas = L.reduce((a, l) => a + Number(l.qty), 0);
     const cab = `<div class="card"><div class="t" style="font-size:20px">${esc(d.party)}</div><div class="m">${esc(d.number)}${d.refs ? ` · ${esc(d.refs)}` : ''} · ${pl(L.length, 'producto', 'productos')} · ${nn(cajas)} cajas</div>${d.status === 'draft' ? '<span class="tg z">Draft en Zoho</span>' : ''}</div>`;
+    const duda = dudas?.length ? `<div class="warnbox" style="margin-bottom:12px">❓ Audit no está seguro de: <b>${dudas.map(esc).join(', ')}</b>. Mira el papel y corrige la cantidad si hace falta.</div>` : '';
     const txt = (l, c) => c.t === 'cambio' ? `Salió <b>${nn(c.salio)}</b> · se mandó <b>${esc(c.cn)} ${nn(c.cq)}</b>` : c.t === 'falta' ? `Falta por llegar <b>${nn(c.espera)}</b>` : `La factura pide ${nn(l.qty)} · Salió <b>${nn(c.salio)}</b>`;
     const cambios = () => L.filter(l => S.c[l.item_id]);
     const faltan = () => L.filter(l => S.c[l.item_id]?.t === 'falta');
 
     function pasoLista() {
       const n = cambios().length + S.ex.length;
-      pinta(`${cab}${nota ? `<p class="help pos">${nota}</p>` : ''}<p class="help" style="font-size:15px">Toca <b>solo</b> lo que no salió como dice la factura.</p>
+      pinta(`${cab}${duda}${nota ? `<p class="help pos">${nota}</p>` : ''}<p class="help" style="font-size:15px">Toca <b>solo</b> lo que no salió como dice la factura.</p>
         ${L.length > 12 ? '<input id="mq" type="search" placeholder="Buscar producto o número" style="width:100%;margin-bottom:10px">' : ''}
         ${lista(L.map((l, i) => { const c = S.c[l.item_id]; return `<button class="ro ${c ? 'cam2' : ''}" data-it="${esc(l.item_id)}" data-b="${esc(`${l.pos ?? i + 1} ${l.name} ${l.sku || ''}`.toLowerCase())}"><span class="g"><span class="t">${l.pos ?? i + 1} · ${esc(l.name)}</span>${c ? `<span class="m">${txt(l, c)}</span>` : ''}</span><b class="q">${nn(c ? c.salio : l.qty)}</b><span class="x">›</span></button>`; }).join(''))}
         ${S.ex.length ? `<h2 class="gt">También salió<em>${S.ex.length}</em></h2>${lista(S.ex.map((e, i) => `<div class="ro"><span class="g"><span class="t">${esc(e.name)}</span><span class="m">No está en la factura</span></span><b class="q">${nn(e.qty)}</b><button class="link" data-xq="${i}">Quitar</button></div>`).join(''))}` : ''}
@@ -218,7 +219,7 @@ export function crear(D) {
       const dirs = C.filter(l => S.c[l.item_id].t === 'no' && v.directo?.[l.item_id] && !v.directo[l.item_id].estado);
       const sal = C.filter(l => S.c[l.item_id].t !== 'falta');
       const ya = v.extras.length ? `<div class="m" style="margin:8px 2px">Ya estaba agregado a mano: ${v.extras.map(e => `${esc(e.name)} ${nn(e.qty)}`).join(', ')}.</div>` : '';
-      pinta(`<button class="link" id="volver" style="margin:0 2px 10px">← Seguir marcando</button>${cab}
+      pinta(`<button class="link" id="volver" style="margin:0 2px 10px">← Seguir marcando</button>${cab}${duda}
         ${F.length ? `<h2 class="gt"><span class="pt p3"></span>Falta por llegar<em>${pl(F.length, 'producto', 'productos')}</em></h2>${enEspera && paso === 'asi' ? F.map(l => { const c = S.c[l.item_id]; return `<div class="card"><div class="t">${esc(l.name)}</div><div class="m">La factura pide ${nn(l.qty)} · Sale <b>${nn(c.salio)}</b></div><p style="margin:10px 0 0;font-weight:650">¿Qué pasa con ${Number(c.espera) === 1 ? 'la que falta' : `las ${nn(c.espera)} que faltan`}?</p>
             <div class="two"><button class="sb ${c.modo === 'no_va' ? 'go2' : ''}" data-md="no_va" data-mi="${esc(l.item_id)}">Ya no se manda</button><button class="sb ${c.modo === 'despues' ? 'go2' : ''}" data-md="despues" data-mi="${esc(l.item_id)}">Se manda después</button></div></div>`; }).join('')
           : lista(F.map(l => fila(esc(l.name), `La factura pide ${nn(l.qty)}`, { r:`<b class="q">${nn(S.c[l.item_id].espera)}</b>` })).join(''))}` : ''}
