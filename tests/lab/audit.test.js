@@ -45,6 +45,7 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
   await pg.goto('http://localhost:8099/pallet/'); await pg.evaluate(([u, k]) => { localStorage.setItem('pi9.session', JSON.stringify({ access: 'tok-o', exp: 9e9 })); localStorage.setItem('pallet.cfg', JSON.stringify({ u, k })); }, [U, KEY]);
   await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('#em');
   ok('sesión de PI9 no abre Audit (login separado)', true);
+  ok('logo arriba (se carga)', await pg.waitForFunction(() => document.querySelector('header h1 img')?.naturalWidth > 0, null, { timeout: 5000 }).then(() => true, () => false));
   await pg.fill('#em', 'counter@lab'); await pg.fill('#pw', 'pw'); await pg.click('#bt'); await pg.waitForTimeout(800);
   ok('contador no entra a Audit', /titular|no tiene acceso/.test(await pg.textContent('#app')), (await pg.textContent('#app')).slice(0, 80));
   await pg.click('#salir'); await pg.fill('#em', 'owner@lab'); await pg.fill('#pw', 'pw'); await pg.click('#bt');
