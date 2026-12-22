@@ -71,6 +71,12 @@ const ult = d => uno('select public.ult($1)', [d]), marcas = d => uno('select co
   ok('Agregado guardado una vez', await uno("select count(*)::int from audit.extras where number='INV-102' and qty=4") === 1);
   ok('Informe del jefe', await uno("select public.inf('INV-102')") === '1:5>0, 2:3>2, 3:2>0, 45:0>2, 46:0>4', await uno("select public.inf('INV-102')"));
   await pg.click('#pr'); await pg.waitForFunction(() => window.impreso === 1); ok('Imprimir abre la impresora', true);
+  // WhatsApp: con «compartir» del teléfono, si él cancela, y sin «compartir» (lo descarga).
+  const comparte = async (pg, modo) => { await pg.evaluate(m => { window.comp = null; navigator.canShare = () => m !== 'no'; navigator.share = async o => { if (m === 'cancela') throw new DOMException('x', 'AbortError'); const b = new Uint8Array(await o.files[0].arrayBuffer()); let s = ''; b.forEach(c => { s += String.fromCharCode(c); }); window.comp = { n:o.files[0].name, t:o.files[0].type, solo:Object.keys(o).join(), b:btoa(s) }; }; }, modo); await pg.click('#ws'); };
+  const pdfOk = async (pg, foto) => { await pg.waitForFunction(() => window.comp); const c = await pg.evaluate(() => window.comp), b = Buffer.from(c.b, 'base64'); fs.writeFileSync('/tmp/wa.pdf', b); if (OUT) fs.writeFileSync(`${OUT}/${foto}.pdf`, b); return c; };
+  await comparte(pg, 'si'); { const c = await pdfOk(pg, 'wa_terminada'); ok('WhatsApp: comparte un PDF con el número', /INV-102|102 missing items\.pdf$/.test(c.n) && c.t === 'application/pdf' && c.solo === 'files', c.n); }
+  await comparte(pg, 'cancela'); await pg.waitForTimeout(300); ok('WhatsApp: si cancela no pasa nada', (await T(pg, '#wst')) === '');
+  { const dl = pg.waitForEvent('download'); await comparte(pg, 'no'); ok('Sin compartir: lo descarga', /102 missing items\.pdf$/.test((await dl).suggestedFilename())); await pg.waitForSelector('#wst .help'); }
   if (OUT) { const h = await pg.$eval('#hojas img', i => i.src); fs.writeFileSync(`${OUT}/6_invoice.png`, Buffer.from(h.split(',')[1], 'base64')); fs.writeFileSync(`${OUT}/6_impreso.pdf`, await pg.pdf({ preferCSSPageSize:true, width:'8.5in', height:'11in' })); }
   // 3. Corregir y Deshacer
   await pg.click('#vf'); await hecho(pg); await pg.click('#mar'); await toca(pg, 'ITEM 1'); await pg.click('#h0'); await fin(pg); await pg.click('#fs'); await hecho(pg);
@@ -80,6 +86,10 @@ const ult = d => uno('select public.ult($1)', [d]), marcas = d => uno('select co
   await orden(pg, 'INV-103'); await pg.click('#mar'); await toca(pg, 'ITEM 5'); await pg.click('#h4'); await pg.fill('#hq', '9'); await pg.click('#hok'); ok('No deja esperar más de lo que pide', /entre 1 y 5/.test(await T(pg, '#hst')));
   await pg.fill('#hq', '3'); await pg.click('#hok'); await fin(pg, '#espera'); ok('Con algo por llegar no ofrece imprimir', !(await pg.$('#fi'))); await pg.click('#espera'); await pg.waitForSelector('#lleg'); await foto(pg, '7_espera');
   ok('En espera: sin marca', await ult('8003') == null); await pg.click('nav [data-t="lista"]'); await pg.waitForSelector('text=Esperando mercancía'); await pg.waitForSelector('text=falta: ITEM 5'); ok('Órdenes dice qué falta', true); await foto(pg, '8_ordenes');
+  await orden(pg, 'INV-103'); await pg.click('#wa'); await pg.waitForSelector('#hojas img', { timeout:20000 }); await foto(pg, 'wa_espera'); await comparte(pg, 'si'); await pdfOk(pg, 'wa_espera'); ok('WhatsApp en espera: no marca nada', await ult('8003') == null && await uno("select estado from audit.prep where number='INV-103'") === 'esperando');
+  if (OUT) { const h = await pg.$eval('#hojas img', i => i.src); fs.writeFileSync(`${OUT}/wa_espera_hoja.png`, Buffer.from(h.split(',')[1], 'base64')); }
+  await q("update audit.doc_lines set qty=qty+1 where kind='inv' and doc_id='8003' and item_id='1005'"); await pg.click('#vf'); await pg.waitForSelector('#wa'); await pg.click('#wa'); await pg.waitForSelector('#ot'); ok('Si el jefe cambió la factura, no la manda', /cambió esta factura/.test(await T(pg)));
+  await q("update audit.doc_lines set qty=qty-1 where kind='inv' and doc_id='8003' and item_id='1005'"); await pg.click('#vf');
   await orden(pg, 'INV-103'); await pg.click('#lleg'); await pg.waitForSelector('#fs'); await pg.click('#fs'); await hecho(pg); ok('Ya llegó: sale completa', await ult('8003') === 'completo 5=5,6=2', await ult('8003'));
   await pg.click('#des'); await pg.click('#des'); await pg.waitForSelector('#asi'); ok('Deshacer devuelve la espera', await ult('8003') == null);
   // 5. Enviar así
