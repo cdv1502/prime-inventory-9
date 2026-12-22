@@ -1,0 +1,161 @@
+// Prime Audit · pedidos que Christian toma en el warehouse. Él agrega cada producto; nada se lee solo de un papel.
+// Van aparte: no cambian facturas, marcas, conteos ni Zoho. Lo que no se ha guardado queda en este teléfono.
+import { errTxt } from './simple.js';
+
+const K = 'audit.pedido.';
+const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
+const clave = l => l.item_id || 'txt:' + l.name.trim().toLowerCase();
+const huella = x => JSON.stringify([x.cliente, x.lineas.map(l => [clave(l), l.name, Number(l.pidio), Number(l.salio)])]);
+const fecha = t => new Date(t).toLocaleString('en-US', { timeZone:'America/New_York', month:'numeric', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit' }).replace(/\u202f/g, ' ');
+
+// El último mensaje que decía algo distinto. Si existe, lo que toca mandar es una actualización de ese.
+const anterior = x => [...x.envios].reverse().find(e => huella(e) !== huella(x));
+export const mandado = x => { const e = x.envios[x.envios.length - 1]; return e && huella(e) === huella(x) ? e : null; };
+
+// Mensaje para el jefe, en inglés. *negrita* es de WhatsApp.
+export function mensaje(x) {
+  const n = v => String(Number(v)), nom = s => String(s).replace(/\*/g, ''), a = anterior(x), van = x.lineas.filter(l => Number(l.salio) > 0), no = x.lineas.filter(l => !Number(l.salio));
+  const todo = [...(van.length ? ['', a ? '*FULL ORDER NOW*' : '*TAKEN*', ...van.map(l => `${n(l.salio)} - ${nom(l.name)}${Number(l.pidio) !== Number(l.salio) ? ` (ordered ${n(l.pidio)})` : ''}`)] : []),
+    ...(no.length ? ['', '*NOT TAKEN*', ...no.map(l => `${n(l.pidio)} - ${nom(l.name)}`)] : [])];
+  if (!a) return [`*ORDER: ${nom(x.cliente)}*`, fecha(x.creado), ...todo].join('\n');
+  const antes = new Map(a.lineas.map(l => [clave(l), l])), ahora = new Map(x.lineas.map(l => [clave(l), l]));
+  const mas = [], otra = [], menos = [];
+  for (const l of van) { const v = Number(antes.get(clave(l))?.salio || 0); if (!v) mas.push(`${n(l.salio)} - ${nom(l.name)}`); else if (v !== Number(l.salio)) otra.push(`${nom(l.name)}: now ${n(l.salio)} (was ${n(v)})`); }
+  for (const l of a.lineas) if (Number(l.salio) > 0 && !Number(ahora.get(clave(l))?.salio || 0)) menos.push(`${n(l.salio)} - ${nom(l.name)}`);
+  const parte = (t, L) => L.length ? ['', `*${t}*`, ...L] : [];
+  return [`*UPDATE TO ORDER: ${nom(x.cliente)}*`, `Same order from ${fecha(x.creado)}. Not a new order.`, ...(a.cliente !== x.cliente ? [`Customer name before: ${nom(a.cliente)}`] : []),
+    ...parte('ADDED', mas), ...parte('CHANGED', otra), ...parte('REMOVED', menos), ...todo].join('\n');
+}
+
+export function crearPedidos(D) {
+  const { $, esc, nn, pl, when, rpc, ir } = D;
+  const llama = (op, p = {}) => rpc('audit_pedidos', { op, p });
+  const lee = id => { try { return JSON.parse(localStorage.getItem(K + id)); } catch { return null; } };
+  const guardaB = b => { try { localStorage.setItem(K + b.id, JSON.stringify(b)); } catch { /* sin espacio */ } };
+  const olvida = id => localStorage.removeItem(K + id);
+  const borradores = () => Object.keys(localStorage).filter(k => k.startsWith(K)).map(k => lee(k.slice(K.length))).filter(b => b?.id && (b.lineas.length || b.cliente));
+  const pinta = h => { $('#r').innerHTML = h; };
+  const mal = (s, e) => { if ($(s)) $(s).innerHTML = `<p class="err">${esc(typeof e === 'string' ? e : errTxt(e))}</p>`; };
+  const cab = (x, extra = '') => `<div class="card"><div class="t" style="font-size:20px">${esc(x.cliente)}</div><div class="m">${esc(when(x.creado))}</div>${extra}</div>`;
+  const cant = l => Number(l.salio) === Number(l.pidio) ? '' : Number(l.salio) ? `Pidió ${nn(l.pidio)} · Se lleva <b>${nn(l.salio)}</b>` : 'No se lo lleva';
+  // Segundo toque para lo que cuesta deshacer.
+  const seguro = (b, fn) => { b.onclick = () => { if (!b.dataset.s) { b.dataset.s = b.textContent; b.textContent = '¿Seguro? Toca otra vez'; setTimeout(() => { if (b.isConnected && b.dataset.s) { b.textContent = b.dataset.s; delete b.dataset.s; } }, 5000); return; } fn(); }; };
+
+  // ---- Lista dentro de Órdenes ----
+  async function datos() { try { return { L:await llama('lista') || [] }; } catch (e) { return { L:[], error:e }; } }
+  function grupo(d) {
+    const B = borradores(), enB = new Set(B.map(b => b.id)), ab = d.L.filter(x => x.estado === 'abierto' && !enB.has(x.id)), fa = d.L.filter(x => x.estado === 'facturado' && !enB.has(x.id));
+    const tag = x => mandado(x) ? '<span class="tg g">✓ Mandado</span>' : x.envios.length ? '<span class="tg y">Falta mandar la actualización</span>' : '<span class="tg y">Falta mandarlo</span>';
+    const f = (x, t) => `<button class="ro" data-ped="${esc(x.id)}"><span class="g"><span class="t">${esc(x.cliente || 'Sin nombre')}</span><span class="m">${esc(when(x.creado))} · ${pl(x.lineas.length, 'producto', 'productos')}</span>${t}</span><span class="x">›</span></button>`;
+    const filas = B.map(b => f(b, '<span class="tg y">Sin terminar</span>')).join('') + ab.map(x => f(x, tag(x))).join('');
+    return `<button class="sb go2 big" id="nped" style="margin:0 0 6px">+ Nuevo pedido</button>
+      ${d.error ? `<div class="card bad"><div class="t">⚠️ No pude leer los pedidos</div><div class="m">${esc(errTxt(d.error))}</div></div>` : ''}
+      ${filas ? `<h2 class="gt"><span class="pt p2"></span>Pedidos sin factura<em>${B.length + ab.length}</em></h2><div class="lst">${filas}</div>` : ''}
+      ${fa.length ? `<details class="lst otros"><summary class="ro"><span class="g"><span class="t">Pedidos con factura</span><span class="m">Últimos 14 días</span></span><b class="q">${fa.length}</b><span class="x">›</span></summary>${fa.map(x => f(x, '')).join('')}</details>` : ''}`;
+  }
+  function engancha() {
+    if ($('#nped')) $('#nped').onclick = () => ir('pedido', uuid());
+    document.querySelectorAll('[data-ped]').forEach(b => { b.onclick = () => ir('pedido', b.dataset.ped); });
+  }
+
+  // ---- Un pedido ----
+  async function pantalla(id) {
+    $('#m').innerHTML = '<div id="r">Cargando…</div>'; const r0 = $('#r');
+    const vivo = () => r0.isConnected;
+    const cierra = () => { $('#velo')?.remove(); $('#hoja')?.remove(); };
+    let S = null, B = lee(id), nota = '';
+    try { S = await llama('ver', { id }); } catch (e) { if (!vivo()) return; if (!B) { pinta(`<p class="err">${esc(errTxt(e))}</p>`); return; } nota = errTxt(e); }
+    if (!vivo()) return;
+    if (S?.estado === 'borrado') { olvida(id); pinta('<p class="help">Este pedido se borró.</p>'); return; }
+    if (B && S) {
+      if (huella(B) === huella(S)) { olvida(id); B = null; }
+      else if (B.rev !== S.rev) { olvida(id); B = null; nota = 'Este pedido cambió en otro teléfono. Aquí está lo último guardado.'; }
+    }
+    if (B) return B.cliente ? editar(B, nota || 'Seguimos donde te quedaste.') : cliente(B);
+    if (S) return ver(S, nota);
+    cliente({ id, rev:0, cliente:'', creado:new Date().toISOString(), lineas:[] });
+
+    function cliente(b) {
+      pinta(`<div class="card"><div class="t" style="font-size:19px">¿Quién es el cliente?</div><input id="cl" type="text" placeholder="Nombre del cliente" autocomplete="off" maxlength="80" value="${esc(b.cliente)}" style="width:100%;margin-top:10px"><div class="res" id="clr"></div><button class="sb go2 big" id="cls">Seguir</button><div id="est"></div></div>`);
+      const pon = n => { const v = n.replace(/\s+/g, ' ').trim(); if (!v) return mal('#est', 'Escribe el nombre del cliente.'); b.cliente = v; guardaB(b); editar(b); };
+      let t, k = 0; const i = $('#cl'); i.focus(); i.onkeydown = e => { if (e.key === 'Enter') pon(i.value); }; $('#cls').onclick = () => pon(i.value);
+      i.oninput = () => { clearTimeout(t); const z = ++k; t = setTimeout(async () => { let xs = []; const q = i.value.trim(); if (q.length >= 2) try { xs = await llama('clientes', { q }); } catch { /* se puede escribir igual */ }
+        if (z !== k || !$('#clr') || !i.isConnected) return; $('#clr').innerHTML = xs.map((n, j) => `<button class="opt" data-c="${j}">${esc(n)}</button>`).join(''); $('#clr').querySelectorAll('[data-c]').forEach(o => { o.onclick = () => pon(xs[+o.dataset.c]); }); }, 300); };
+    }
+
+    // Hoja de abajo con una o dos cantidades. ok(valores) devuelve un texto si algo está mal.
+    function hoja(tit, campos, ok, quitar) {
+      cierra();
+      $('#m').insertAdjacentHTML('beforeend', `<div class="velo" id="velo"></div><div class="hoja" id="hoja" role="dialog" aria-modal="true"><div class="t" style="font-size:19px;font-weight:750">${esc(tit)}</div>
+        ${campos.map(([t, v], i) => `<p class="m" style="margin-top:12px">${t}</p><div class="qty"><button class="sb" data-q="-1">−</button><input id="hq${i}" type="number" inputmode="decimal" min="0" step="any" value="${nn(v).replace(/,/g, '')}" aria-label="${t}"><button class="sb" data-q="1">+</button></div>`).join('')}
+        <button class="sb go2" id="hok">Guardar</button>${quitar ? '<button class="sb" id="hq">Quitar del pedido</button>' : ''}<div id="hst"></div><button class="link" id="hno" style="display:block;margin:14px auto 0">Cancelar</button></div>`);
+      const I = campos.map((_, i) => $('#hq' + i)); let tocado = I.length > 1 && I[0].value !== I[1].value;
+      if (I[1]) { I[1].oninput = () => { tocado = true; }; I[0].oninput = () => { if (!tocado) I[1].value = I[0].value; }; }
+      document.querySelectorAll('#hoja [data-q]').forEach(b => { b.onclick = () => { const i = b.parentElement.querySelector('input'); i.value = Math.max(0, +(Number(i.value || 0) + Number(b.dataset.q)).toFixed(2)); i.dispatchEvent(new Event('input')); }; });
+      const va = () => { const V = I.map(i => i.value === '' ? NaN : +Number(i.value).toFixed(2)); if (V.some(v => !Number.isFinite(v) || v < 0 || v > 999999)) return mal('#hst', 'Escribe un número.'); const e = ok(V); if (e) mal('#hst', e); };
+      $('#hok').onclick = va; I.forEach(i => { i.onkeydown = e => { if (e.key === 'Enter') va(); }; }); if (quitar) $('#hq').onclick = quitar;
+      $('#velo').onclick = $('#hno').onclick = cierra; I[0].focus(); I[0].select();
+    }
+
+    function editar(b, aviso = '') {
+      pinta(`${cab(b, '<button class="link" id="ccl" style="margin-top:6px">Cambiar nombre</button>')}${aviso ? `<p class="help pos">${esc(aviso)}</p>` : ''}
+        <input id="pq" type="search" placeholder="Busca un producto para agregarlo" autocomplete="off" style="width:100%"><div id="pres"></div><div id="plin"></div>
+        <p style="margin:14px 2px"><button class="link" id="fuera">${b.rev ? 'No guardar estos cambios' : 'Borrar este pedido'}</button></p><div id="est"></div><div style="height:80px"></div><button class="fijo" id="fin">Terminar</button>`);
+      const cambio = () => { guardaB(b); lineas(); };
+      const lineas = () => {
+        $('#plin').innerHTML = b.lineas.length ? `<h2 class="gt">En el pedido<em>${b.lineas.length}</em></h2><div class="lst">${b.lineas.map((l, i) => `<button class="ro ${cant(l) ? 'cam2' : ''}" data-l="${i}"><span class="g"><span class="t">${esc(l.name)}</span><span class="m">${[cant(l), l.item_id ? '' : 'Escrito a mano'].filter(Boolean).join(' · ')}</span></span><b class="q">${nn(l.salio)}</b><span class="x">›</span></button>`).join('')}</div><p class="help">Toca un producto si se lleva menos, o para quitarlo.</p>` : '<p class="help" style="margin-top:14px">Todavía no hay productos.</p>';
+        document.querySelectorAll('[data-l]').forEach(o => { o.onclick = () => toca(b.lineas[+o.dataset.l]); });
+      };
+      const toca = l => hoja(l.name, [['¿Cuántas pidió?', l.pidio], ['¿Cuántas se lleva?', l.salio]], ([p, s]) => { if (!p && !s) return 'Si no va, toca «Quitar del pedido».'; l.pidio = p; l.salio = s; cierra(); cambio(); },
+        () => { b.lineas.splice(b.lineas.indexOf(l), 1); cierra(); cambio(); });
+      const agrega = it => { const ya = b.lineas.find(l => clave(l) === clave(it)); if (ya) return toca(ya);
+        hoja(it.name, [['¿Cuántas se lleva?', 1]], ([n]) => { if (!n) return 'Escribe cuántas.'; b.lineas.push({ item_id:it.item_id || null, name:it.name, pidio:n, salio:n }); cierra(); cambio(); $('#pq').value = ''; $('#pres').innerHTML = ''; $('#pq').focus(); }); };
+      let t, k = 0; const q = $('#pq');
+      q.oninput = () => { clearTimeout(t); const z = ++k; if (q.value.trim().length < 2) $('#pres').innerHTML = ''; t = setTimeout(async () => {
+        const v = q.value.replace(/\s+/g, ' ').trim(); if (v.length < 2) return;
+        let xs = [], er = ''; try { xs = await llama('buscar', { q:v }); } catch (e) { er = errTxt(e); }
+        if (z !== k || !q.isConnected) return;
+        $('#pres').innerHTML = `${er ? `<p class="err">${esc(er)}</p>` : ''}${xs.length ? `<div class="lst" style="margin-top:8px">${xs.map((i, j) => `<button class="ro" data-o="${j}"><span class="g"><span class="t">${esc(i.name)}</span><span class="m">${i.stock == null ? '' : `Zoho dice que hay ${nn(i.stock)}`}</span></span><span class="x">›</span></button>`).join('')}</div>` : er ? '' : '<p class="help">No está en Zoho.</p>'}<p style="margin:10px 2px"><button class="link" id="txt">Agregar «${esc(v)}» escrito a mano</button></p>`;
+        $('#pres').querySelectorAll('[data-o]').forEach(o => { o.onclick = () => agrega(xs[+o.dataset.o]); }); $('#txt').onclick = () => agrega({ item_id:null, name:v.slice(0, 120) });
+      }, 300); };
+      $('#ccl').onclick = () => cliente(b);
+      seguro($('#fuera'), () => { olvida(b.id); if (b.rev && S) ver(S); else ir('lista'); });
+      $('#fin').onclick = async () => {
+        if (!b.lineas.length) return mal('#est', 'Agrega al menos un producto.');
+        const f = $('#fin'); if (f.disabled) return; f.disabled = true; f.textContent = 'Guardando…'; const enviada = huella(b);
+        try { const r = await llama('guardar', { id:b.id, rev:b.rev, cliente:b.cliente, creado:b.creado, lineas:b.lineas }); if (huella(b) === enviada) olvida(b.id); else { b.rev = r.rev; guardaB(b); } if (!vivo()) return; S = r; if (huella(b) !== enviada) return editar(b); ver(r); scrollTo(0, 0); }
+        catch (e) { if (!f.isConnected) return; f.disabled = false; f.textContent = 'Terminar'; mal('#est', e); $('#est').scrollIntoView({ block:'center' }); }
+      };
+      lineas(); if (!b.lineas.length) q.focus();
+    }
+
+    function ver(x, aviso = '') {
+      const m = mensaje(x), e = mandado(x), act = !!anterior(x), fact = x.estado === 'facturado';
+      const est = fact ? '<span class="tg g">Ya tiene factura</span>' : e ? `<span class="tg g">✓ Mandado ${esc(when(e.at))}</span>` : `<span class="tg y">${x.envios.length ? 'Cambió: falta mandar la actualización' : 'Falta mandarlo'}</span>`;
+      pinta(`${cab(x, est)}${aviso ? `<p class="help">${esc(aviso)}</p>` : ''}
+        <h2 class="gt">${act ? 'Actualización para tu jefe' : 'Mensaje para tu jefe'}</h2><div class="card" id="msg" style="white-space:pre-wrap;overflow-wrap:anywhere;background:var(--ok-b);border-color:transparent">${esc(m).replace(/\*([^*\n]+)\*/g, '<b>$1</b>')}</div>
+        <button class="sb ${e ? '' : 'go2 '}big" id="wa">${e ? 'Mandar otra vez por WhatsApp' : act ? 'Mandar la actualización por WhatsApp' : 'Mandar por WhatsApp'}</button>
+        <div id="est">${e ? '<p class="help">¿No lo mandaste? <button class="link" id="nom">Toca aquí</button></p>' : ''}</div>
+        <button class="sb big" id="mas">Agregar más o corregir</button><button class="sb big" id="fac">${fact ? 'Todavía no tiene factura' : 'Ya tiene factura'}</button>
+        <p style="margin:18px 2px;text-align:center"><button class="link" id="bor">Borrar este pedido</button></p>`);
+      const pide = async (op, p, luego) => { try { const r = await llama(op, { id:x.id, ...p }); if (vivo()) luego(r); } catch (er) { if (vivo()) mal('#est', er); } };
+      $('#mas').onclick = () => { editar({ id:x.id, rev:x.rev, cliente:x.cliente, creado:x.creado, lineas:structuredClone(x.lineas) }); scrollTo(0, 0); };
+      $('#fac').onclick = () => pide('estado', { estado:fact ? 'abierto' : 'facturado' }, ver);
+      seguro($('#bor'), () => pide('estado', { estado:'borrado' }, () => ir('lista')));
+      if ($('#nom')) $('#nom').onclick = () => pide('no_enviado', { req:e.req }, ver);
+      // Él elige WhatsApp, el contacto, y envía. Audit no manda nada solo.
+      const req = uuid(); let abierto = false;
+      const anota = async () => { try { const r = await llama('enviado', { id:x.id, rev:x.rev, req }); if (vivo()) ver(r); }
+        catch (er) { if (!vivo()) return; mal('#est', er); $('#est').insertAdjacentHTML('beforeend', '<button class="sb big" id="ano">Anotar que ya lo mandé</button>'); $('#ano').onclick = anota; } };
+      $('#wa').onclick = async () => {
+        if (abierto) return; abierto = true;
+        try {
+          if (navigator.share) { try { await navigator.share({ text:m }); } catch (er) { if (er.name === 'AbortError') return; window.open('https://wa.me/?text=' + encodeURIComponent(m), '_blank', 'noopener'); } }
+          else window.open('https://wa.me/?text=' + encodeURIComponent(m), '_blank', 'noopener');
+          await anota();
+        } finally { abierto = false; }
+      };
+    }
+  }
+  return { datos, grupo, engancha, pantalla };
+}
