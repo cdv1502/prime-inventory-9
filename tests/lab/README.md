@@ -34,3 +34,8 @@ La página real contra una copia local de la base (Postgres 16), con datos inven
 
 ## Pallet: órdenes como botones
 Copia local (01_ddl.sql + 02_fn.sql) + `sql/2026-12-22_pallet_ordenes.sql`, luego `tests/lab/sql/pallet_ordenes.sql` (21 reglas: titular solo, deliveries/anuladas fuera, 2 días sin terminar, 1 día terminada, 12 h sin ✓, número de prueba, no cambia marcas).
+
+## Pedidos tomados en el warehouse
+Van aparte: no tocan facturas, marcas, conteos ni Zoho. Primero `sql/2026-12-22_audit_pedidos.sql`, luego la página.
+1. Reglas: `createdb -T base t` y correr `tests/lab/sql/pedidos.sql`.
+2. Pantalla: `createdb -T base ped`, con el titular, los productos MAZ y un cliente RIMON inventados, y correr `tests/lab/pedidos_e2e.test.js` (necesita `pg` en `NODE_PATH`).

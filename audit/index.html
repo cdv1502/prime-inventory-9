@@ -263,7 +263,7 @@
   .qty { display:flex; gap:8px; margin-top:8px; } .qty .sb { min-width:56px; font-size:22px; } .qty input { flex:1; text-align:center; font-size:22px; font-weight:800; }
   .fijo { position:fixed; left:16px; right:16px; bottom:calc(var(--navh) + 12px); z-index:9; min-height:54px; border:0; border-radius:18px; background:var(--grn); color:#fff; font:inherit; font-size:17px; font-weight:750; box-shadow:0 6px 18px rgba(14,42,71,.25); cursor:pointer; }
   #hojas img { display:block; width:100%; max-width:760px; margin:12px auto; border:1px solid var(--line); background:#fff; }
-  @media (min-width:900px) { .stop { margin:-19px -28px 18px; padding:12px 30px 26px; border-radius:0 0 0 30px; } .fijo { left:240px; right:28px; } .hoja { left:50%; right:auto; bottom:auto; top:50%; width:460px; transform:translate(-50%,-50%); border-radius:26px; } :is(body[data-t=hoy], body[data-t=lista], body[data-t=marcar], body[data-t=hecho], body[data-t=imprimir]) #r > :not(.stop), body[data-t=hoy] #m > .cam, #drv, body[data-t=mas] #m { max-width:900px; } }
+  @media (min-width:900px) { .stop { margin:-19px -28px 18px; padding:12px 30px 26px; border-radius:0 0 0 30px; } .fijo { left:240px; right:28px; } .hoja { left:50%; right:auto; bottom:auto; top:50%; width:460px; transform:translate(-50%,-50%); border-radius:26px; } :is(body[data-t=hoy], body[data-t=lista], body[data-t=marcar], body[data-t=hecho], body[data-t=imprimir], body[data-t=pedido]) #r > :not(.stop), body[data-t=hoy] #m > .cam, #drv, body[data-t=mas] #m { max-width:900px; } }
   @media print { @page { margin:0; } body[data-t=imprimir] main { padding:0; max-width:none; } body[data-t=imprimir] #app > p { display:none; } #hojas img { width:100vw; max-width:none; height:auto; max-height:100vh; object-fit:contain; margin:0; border:0; break-after:page; break-inside:avoid; } #hojas img:last-child { break-after:auto; } }
 </style>
 </head>
@@ -275,6 +275,7 @@ import { CONFIG } from '../config.js';
 import { abrirFoto, renderScan, ajustarBordes, conectarBoton } from '../pallet/scan.js';
 import { getCfg as palCfg, status as palStatus, upload as palUpload, toJpeg, readNumber, nuevos as palNuevos, bajar as palBajar, marcar as palMarcar } from '../pallet/drive.js';
 import { crear, corto } from './simple.js';
+import { crearPedidos } from './pedidos.js';
 import { crearCopia, entregar, esCopia } from './copia.js';
 const SESSION = 'audit.session'; // separada de Prime Inventory: en un teléfono prestado, cada app tiene su propia cuenta
 const $ = s => document.querySelector(s);
@@ -451,10 +452,10 @@ function atras(delNavegador) {
   volviendo = true; retorno = p.x || null; tab = p.tab; listFilter = p.f; docKind = p.k; shown = null; shell(); volviendo = false; retorno = null;
 }
 const NAVI = { hoy:'house', lista:'receipt-text', documento:'search', mas:'clipboard-list' };
-const SECCION = { despachos:'lista', llegadas:'lista', todas:'lista', marcar:'lista', imprimir:'lista', revisar:'hoy', clasico:'mas', hecho:'mas', casos:'mas', alertas:'mas', depurar:'mas', ocultos:'mas', producto:'mas', historia:'mas', reporte:'mas', conteo:'mas', cuadre:'mas', ordenes:'mas', agregados:'mas' };
+const SECCION = { despachos:'lista', llegadas:'lista', todas:'lista', marcar:'lista', imprimir:'lista', pedido:'lista', revisar:'hoy', clasico:'mas', hecho:'mas', casos:'mas', alertas:'mas', depurar:'mas', ocultos:'mas', producto:'mas', historia:'mas', reporte:'mas', conteo:'mas', cuadre:'mas', ordenes:'mas', agregados:'mas' };
 function shell() {
   document.body.dataset.t = tab; document.body.dataset.s = SECCION[tab] || tab;
-  if (shown && !volviendo && !['marcar','imprimir'].includes(shown.tab) && (shown.tab !== tab || tab === 'documento')) { pila.push(shown); history.pushState({ n:pila.length }, ''); }
+  if (shown && !volviendo && !['marcar','imprimir','pedido'].includes(shown.tab) && (shown.tab !== tab || tab === 'documento')) { pila.push(shown); history.pushState({ n:pila.length }, ''); }
   shown = { tab, f:listFilter, k:docKind };
   document.body.style.overflow = '';
   $('#app').innerHTML = `<nav>${[['hoy','Hoy'],['lista','Órdenes'],['documento','Buscar'],['mas','Más']].map(([k,l]) =>
@@ -463,7 +464,7 @@ function shell() {
   $('#salir').onclick = salir;
   if ($('#atras')) $('#atras').onclick = () => atras(false);
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => goTab(b.dataset.t, 'sin_marcar'));
-  ({ hoy, lista:() => simple.ordenes(), mas:() => simple.mas(), hecho:() => simple.hecho(), marcar:() => simple.marcar(arg.n, arg.o), imprimir:() => simple.imprimir(arg.n), todas:() => { listFilter = ''; lista('inv'); },
+  ({ hoy, lista:() => simple.ordenes(), mas:() => simple.mas(), hecho:() => simple.hecho(), marcar:() => simple.marcar(arg.n, arg.o), imprimir:() => simple.imprimir(arg.n), pedido:() => pedidos.pantalla(arg.n), todas:() => { listFilter = ''; lista('inv'); },
     clasico, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos, ordenes, historia, agregados, cuadre, revisar })[tab]();
 }
 // ---- A dónde va cada orden: ciudad y estado de entrega (Delivery To) de Zoho ----
@@ -478,7 +479,8 @@ const pintaCopia = () => { const el = $('#cop'); if (!el) return; const de = e =
   el.innerHTML = !palCfg() ? '<p class="help">Este equipo no está conectado a Drive: no guarda los invoices ahí. <a href="../pallet/">Conectar</a></p>' : F.length ? `<div class="warnbox">Falta guardar en Drive: <b>${s(F)}</b>. ${esc(F[0].msg)} <button class="link" data-cre>Probar otra vez</button></div>`
     : G.length ? `<p class="help">Preparando para Drive: ${s(G)}… No cierres Audit todavía.</p>` : E.length ? `<p class="help pos">Enviado a Drive: ${s(E)}. Tarda 1 o 2 minutos. Ya puedes cerrar Audit.</p>` : H.length ? `<p class="help pos">✓ Guardado en Drive: ${s(H)}</p>` : ''; };
 document.addEventListener('copia', pintaCopia);
-const simple = crear({ copia, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
+const pedidos = crearPedidos({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, ir:(t, n) => { if (n) arg = { n }; goTab(t, 'sin_marcar'); } });
+const simple = crear({ copia, pedidos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
   abrir:n => openDoc(n, 'inv'),
   ir:(t, n, o) => { if (n) arg = { n, o }; goTab(t, 'sin_marcar'); },
   // Guardar una marca. resto = lo que sigue faltando de una orden en espera («Enviar así»).

@@ -72,9 +72,9 @@ export function crear(D) {
   async function ordenes() {
     $('#m').innerHTML = `<div class="chips"><button class="chip on">Ventas</button><button class="chip" data-ir="tab:llegadas">Compras (P.O.)</button></div><div id="r">Cargando…</div>`;
     enlaza($('#m'));
-    const [d, so] = await Promise.all([datos(), rpc('audit_ordenes', { op:'estado', p:{} }).catch(() => null)]);
+    const [d, so, ped] = await Promise.all([datos(), rpc('audit_ordenes', { op:'estado', p:{} }).catch(() => null), D.pedidos.datos()]);
     if (!$('#r') || document.body.dataset.t !== 'lista') return;
-    const g = [];
+    const g = [D.pedidos.grupo(ped)];
     g.push(d.rev.error ? falla('facturas para revisar') : grupo(1, 'Para revisar', d.rev.length, d.rev.length ? lista(d.rev.map(x => fila(esc(x.party) + lugar(x.number), `${esc(corto(x.number))} · ${pl(x.diffs.length, 'producto no cuadra', 'productos no cuadran')}`, { a:'doc:' + x.number })).join('')) : '<p class="help">✅ Nada.</p>'));
     if (d.prep.error) g.push(falla('por preparar y en espera'));
     else {
@@ -85,7 +85,7 @@ export function crear(D) {
     }
     if (so) g.push(grupo(3, 'Sin factura todavía', so.ordenes ?? '', lista(fila('Sales Orders y facturas en Draft', 'Zoho todavía no bajó ese stock', { a:'tab:ordenes' }))));
     g.push(grupo(5, 'Completas', '', lista(fila('Ver todas las facturas', 'Últimos 14 días', { a:'tab:todas' }))));
-    pinta(g.join('')); enlaza($('#r'));
+    pinta(g.join('')); enlaza($('#r')); D.pedidos.engancha();
   }
 
   function mas() {

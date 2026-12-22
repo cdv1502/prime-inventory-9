@@ -1,0 +1,47 @@
+// Pedidos del warehouse, de punta a punta: la página REAL contra una copia LOCAL (Postgres). Datos inventados. Nunca Supabase ni Zoho.
+// Prepara la base "ped" (ver README):  node tests/lab/serve.js "$PWD" 8099 &   LAB_DB=ped NODE_PATH=<carpeta con pg> node tests/lab/pedidos_e2e.test.js
+const { chromium, devices } = require('playwright'), { Pool } = require('pg');
+const db = new Pool({ host:'localhost', user:'postgres', password:process.env.PGPASSWORD || 'lab', database:process.env.LAB_DB || 'ped' }), OUT = process.env.FOTOS || '';
+const UID = '00000000-0000-0000-0000-000000000001', SB = 'https://atjrwishikmvbjnvwnrs.supabase.co';
+let mal = 0; const ok = (n, c, i = '') => { if (!c) mal++; console.log(c ? 'PASS' : 'FAIL', n, c ? '' : i); };
+async function rpc(fn, a) { const c = await db.connect(); try { await c.query('begin'); await c.query('select set_config($1,$2,true)', ['lab.uid', UID]); await c.query('set local role authenticated'); const k = Object.keys(a);
+  const r = await c.query(`select public.${fn}(${k.map((x, i) => `${x} => $${i + 1}`).join(',')}) r`, k.map(x => typeof a[x] === 'object' && a[x] ? JSON.stringify(a[x]) : a[x])); await c.query('commit'); return [200, r.rows[0].r]; } catch (e) { await c.query('rollback'); return [400, { message:e.message }]; } finally { c.release(); } }
+(async () => {
+  const br = await chromium.launch(), errs = []; let red = true, pierde = false;
+  const tel = async dev => { const cx = await br.newContext({ ...devices[dev || 'Galaxy S9+'] }), pg = await cx.newPage(); pg.setDefaultTimeout(8000); pg.on('pageerror', e => { errs.push(e.message); console.log('ERROR EN LA PÁGINA', e.stack); });
+    await pg.route(SB + '/**', async r => { const q = r.request(), p = new URL(q.url()).pathname, h = { 'access-control-allow-origin':'*', 'access-control-allow-headers':'*' }; if (!red) return r.abort('internetdisconnected'); if (q.method() === 'OPTIONS') return r.fulfill({ status:200, headers:h });
+      const j = (s, b) => r.fulfill({ status:s, contentType:'application/json', headers:h, body:JSON.stringify(b) }); if (!p.startsWith('/rest/v1/rpc/')) return j(200, []);
+      const b = q.postDataJSON(), [s, x] = await rpc(p.split('/').pop(), b); if (pierde && b.op === 'guardar') { pierde = false; return r.abort('internetdisconnected'); } return j(s, x); });
+    await pg.addInitScript(() => { localStorage.setItem('audit.session', JSON.stringify({ access:'tok', exp:9e9 })); window.M = []; navigator.share = async d => { if (window.cancela) throw Object.assign(new Error('x'), { name:'AbortError' }); window.M.push(d.text); }; });
+    await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop'); return pg; };
+  const T = async (pg, s = '#m') => (await pg.textContent(s)).replace(/\s+/g, ' '), foto = async (pg, n) => { if (OUT) await pg.screenshot({ path:`${OUT}/${n}.png` }); };
+  const lista = async pg => { await pg.click('nav [data-t="lista"]'); await pg.waitForSelector('#nped'); };
+  const pon = async (pg, b, n, c) => { await pg.fill('#pq', b); await pg.click(n ? `#pres .ro:has-text("${n}")` : '#txt'); await pg.fill('#hq0', String(c)); await pg.press('#hq0', 'Enter'); await pg.waitForSelector('#hoja', { state:'detached' }); };
+  const M = pg => pg.evaluate(() => window.M.at(-1)), n = async () => (await db.query("select count(*)::int n from audit.pedidos where estado<>'borrado'")).rows[0].n;
+
+  const pg = globalThis.PG = await tel(); await lista(pg); await foto(pg, '1_ordenes'); await pg.click('#nped'); await pg.fill('#cl', 'rim'); await pg.click('#clr .opt:has-text("RIMON")');
+  await pg.fill('#pq', 'grape mint'); await pg.waitForSelector('#pres .ro'); await foto(pg, '2_buscar'); ok('Buscador: Zoho dice cuánto hay', /MAZ VAPE GRAPE MINT\s*Zoho dice que hay 10/.test(await T(pg, '#pres')), await T(pg, '#pres'));
+  await pon(pg, 'grape mint', 'MAZ VAPE GRAPE MINT', 10); await pon(pg, 'vape mixed', 'MAZ VAPE MIXED BERRY', 10); await pon(pg, 'lychee ice', '', 10);
+  await pg.click('[data-l]:has-text("MIXED")'); await pg.fill('#hq1', '5'); await foto(pg, '3_cantidad'); await pg.click('#hok'); await pg.click('[data-l]:has-text("lychee")'); await pg.fill('#hq1', '0'); await pg.click('#hok');
+  await pg.fill('#pq', 'grape mint'); await pg.click('#pres .ro:has-text("MAZ VAPE GRAPE MINT")'); ok('Producto repetido: abre el que ya está', await pg.inputValue('#hq0') === '10' && !!(await pg.$('#hq'))); await pg.click('#hno'); await pg.fill('#pq', '');
+  await foto(pg, '4_pedido'); await pg.reload(); await pg.waitForSelector('.stop'); await lista(pg); ok('Cerrar la app no pierde el pedido', /RIMON.*Sin terminar/.test(await T(pg)), await T(pg)); await pg.click('[data-ped]'); await pg.waitForSelector('[data-l]');
+  ok('Sigue con los 3 productos', (await pg.$$('[data-l]')).length === 3);
+  red = false; await pg.click('#fin'); await pg.waitForSelector('#est .err'); ok('Sin internet: avisa y no pierde nada', /Sin internet/.test(await T(pg, '#est')) && (await n()) === 0); red = true;
+  pierde = true; await pg.click('#fin'); await pg.waitForFunction(() => document.querySelector('#fin')?.disabled === false); await pg.click('#fin'); await pg.waitForSelector('#wa'); ok('Se guardó pero se cortó la respuesta: un solo pedido', (await n()) === 1);
+  await foto(pg, '5_mensaje'); await pg.evaluate(() => { window.cancela = true; }); await pg.click('#wa'); await pg.waitForTimeout(400); ok('Cerrar WhatsApp sin elegir no lo da por mandado', /Falta mandarlo/.test(await T(pg)));
+  await pg.evaluate(() => { window.cancela = false; }); await pg.click('#wa'); await pg.waitForSelector('#nom'); const m1 = await M(pg);
+  ok('Mensaje 1', /^\*ORDER: RIMON\*\n\d+\/\d+\/\d{4}, \d+:\d\d [AP]M\n\n\*TAKEN\*\n10 - MAZ VAPE GRAPE MINT\n5 - MAZ VAPE MIXED BERRY \(ordered 10\)\n\n\*NOT TAKEN\*\n10 - lychee ice$/.test(m1), m1);
+  await pg.click('#nom'); await pg.waitForSelector('.tg.y'); ok('«No lo mandé» lo devuelve a pendiente', /Falta mandarlo/.test(await T(pg))); await pg.click('#wa'); await pg.waitForSelector('#nom');
+  await lista(pg); ok('Lista: mandado', /RIMON.*✓ Mandado/.test(await T(pg)), await T(pg)); await pg.click('[data-ped]'); await pg.click('#mas');
+  await pon(pg, 'pan raas', 'MAZ 250 PAN RAAS', 2); await pg.click('[data-l]:has-text("GRAPE")'); await pg.fill('#hq0', '12'); await pg.click('#hok'); await pg.click('[data-l]:has-text("MIXED")'); await pg.click('#hq'); await pg.click('#fin'); await pg.waitForSelector('#wa');
+  ok('Al agregar más: falta mandar la actualización', /Cambió: falta mandar la actualización/.test(await T(pg)) && /Mandar la actualización/.test(await T(pg, '#wa'))); await foto(pg, '6_actualizacion'); await pg.click('#wa'); await pg.waitForSelector('#nom'); const m2 = await M(pg);
+  ok('Mensaje 2 dice que no es otro pedido y qué cambió', /^\*UPDATE TO ORDER: RIMON\*\nSame order from .+\. Not a new order\.\n\n\*ADDED\*\n2 - MAZ 250 PAN RAAS\n\n\*CHANGED\*\nMAZ VAPE GRAPE MINT: now 12 \(was 10\)\n\n\*REMOVED\*\n5 - MAZ VAPE MIXED BERRY\n\n\*FULL ORDER NOW\*\n12 - MAZ VAPE GRAPE MINT\n2 - MAZ 250 PAN RAAS\n\n\*NOT TAKEN\*\n10 - lychee ice$/.test(m2), m2);
+  const otro = await tel(); await lista(otro); await otro.click('[data-ped]'); await otro.click('#mas'); await pon(otro, 'strawberry', 'MAZ VAPE STRAWBERRY', 1);
+  await pg.click('#mas'); await pon(pg, 'berry orange', 'MAZ VAPE BERRY ORANGE', 3); await pg.click('#fin'); await pg.waitForSelector('#wa'); await otro.click('#fin'); await otro.waitForSelector('#est .err'); ok('Dos teléfonos: el segundo no pisa al primero', /cambió en otro teléfono/.test(await T(otro, '#est')));
+  await pg.click('#fac'); await pg.waitForFunction(() => /Todavía no tiene/.test(document.querySelector('#fac')?.textContent)); await lista(pg); ok('Con factura: sale de pendientes y se puede abrir', !/Pedidos sin factura/.test(await T(pg)) && /Pedidos con factura/.test(await T(pg)));
+  await pg.click('details.otros summary:has-text("Pedidos con factura")'); await pg.click('[data-ped]'); await pg.click('#mas'); await pon(pg, 'strawberry', 'MAZ VAPE STRAWBERRY', 1); await pg.click('#fin'); await pg.waitForSelector('#wa'); await lista(pg); ok('Agregarle algo lo vuelve a poner en pendientes', /Pedidos sin factura/.test(await T(pg)));
+  await pg.click('[data-ped]'); await pg.waitForSelector('#bor'); await pg.goBack(); await pg.waitForSelector('#nped'); ok('Atrás del teléfono vuelve a Órdenes', true); await pg.click('[data-ped]'); await pg.click('#bor'); ok('Borrar pide otro toque', (await n()) === 1); await pg.click('#bor'); await pg.waitForSelector('#nped'); ok('Borrado', (await n()) === 0);
+  const lap = await tel('Desktop Chrome'); await lista(lap); await lap.click('#nped'); await lap.fill('#cl', 'CLIENTE <b>X</b>'); await lap.press('#cl', 'Enter'); await pon(lap, 'grape', 'MAZ VAPE GRAPE MINT', 1); await lap.click('#fin'); await lap.waitForSelector('#wa'); ok('Nombre raro no rompe la página', /CLIENTE <b>X<\/b>/.test(await T(lap)));
+  for (const g of [pg, lap]) ok('No se sale a los lados', await g.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  ok('Sin errores en la página', !errs.length, errs.join(' | ')); console.log(mal ? `${mal} FALLARON` : 'TODO PASÓ'); await br.close(); await db.end(); process.exit(mal ? 1 : 0);
+})().catch(async e => { if (OUT) await globalThis.PG?.screenshot({ path:`${OUT}/fallo.png` }).catch(() => {}); console.log('FAIL se detuvo:', e.message.slice(0, 700), e.stack.split('\n').filter(x => /pedidos_e2e/.test(x)).join('\n')); process.exit(1); });
