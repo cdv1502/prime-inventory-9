@@ -426,7 +426,7 @@ function atras(delNavegador) {
   volviendo = true; retorno = p.x || null; tab = p.tab; listFilter = p.f; docKind = p.k; shown = null; shell(); volviendo = false; retorno = null;
 }
 const NAVI = { hoy:'house', despachos:'receipt-text', llegadas:'package-check', casos:'folder-open', documento:'search' };
-const SECCION = { alertas:'hoy', depurar:'hoy', ocultos:'hoy', producto:'hoy', historia:'hoy', reporte:'hoy', conteo:'hoy', cuadre:'hoy', ordenes:'hoy', agregados:'hoy' };
+const SECCION = { alertas:'hoy', depurar:'hoy', ocultos:'hoy', producto:'hoy', historia:'hoy', reporte:'hoy', conteo:'hoy', cuadre:'hoy', ordenes:'hoy', agregados:'hoy', revisar:'hoy' };
 function shell() {
   document.body.dataset.t = tab; document.body.dataset.s = SECCION[tab] || tab;
   if (shown && !volviendo && (shown.tab !== tab || tab === 'documento')) { pila.push(shown); history.pushState({ n:pila.length }, ''); }
@@ -437,7 +437,7 @@ function shell() {
   $('#salir').onclick = salir;
   if ($('#atras')) $('#atras').onclick = () => atras(false);
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => goTab(b.dataset.t, 'sin_marcar'));
-  ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos, ordenes, historia, agregados, cuadre })[tab]();
+  ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos, ordenes, historia, agregados, cuadre, revisar })[tab]();
 }
 async function alertas() {
   $('#m').innerHTML = `<p class="help">Lo que puede descuadrar el inventario. "Cambio sin documento" significa que Zoho cambió la cantidad y no encontramos ninguna factura, Bill o ajuste que lo explique (por ejemplo, un documento borrado).</p>
@@ -578,13 +578,17 @@ function hoy() {
       const ex = await rpc('audit_extras', { op:'pendientes', p:{} }).catch(() => null);
       const exBox = ex?.n ? `<button class="card bad" data-a="agregados:" style="width:100%;text-align:left;font:inherit;cursor:pointer">
           <div class="t">➕ Agregados a mano sin poner en Zoho: <b>${ex.n}</b></div><div class="m">Salieron escritos a mano y el jefe todavía no los puso en la factura. Toca para ver.</div></button>` : '';
-      $('#r').innerHTML = `<div class="tiles">
+      const rv = await rpc('audit_revisar', { op:'lista', p:{} }).catch(() => null);
+      const rvBox = rv?.length ? `<button class="card bad" data-a="revisar:" style="width:100%;text-align:left;font:inherit;cursor:pointer">
+          <div class="t">🔁 Facturas para revisar: <b>${rv.length}</b></div><div class="m">No cuadran con lo que ya sabemos (tu marca, el papel o lo agregado a mano). Toca para ver solo las diferencias.</div></button>` : '';
+      const zs = await rpc('audit_revisar', { op:'zoho', p:{} }).catch(() => null);
+      $('#r').innerHTML = `${zohoBox(zs)}<div class="tiles">
           ${tile(s.sin_marcar, 'Invoices sin marcar', 'últimos 14 días', 'despachos:sin_marcar', false, 'receipt-text')}
           ${tile(s.no_cuadra, 'No cuadran con Zoho', 'lo que salió o llegó ≠ Zoho', 'despachos:no_cuadra', true, 'triangle-alert')}
           ${tile(s.casos_abiertos, 'Casos abiertos', s.casos_corregidos_zoho ? `${s.casos_corregidos_zoho} ya cuadran en Zoho` : 'para avisar al jefe', 'casos:', false, 'folder-open')}
           ${tile(s.llegadas_sin_marcar, 'P.O. sin marcar', s.po_por_recibir ? `${s.po_por_recibir} sin recibir en Zoho` : 'Purchase orders últimos 30 días', 'llegadas:sin_marcar', false, 'package-check')}
         </div>
-        <div class="avisos">${cuadreBox(cu)}${conteoBox}${soBox}${exBox}${creditoBox(cr)}</div>
+        <div class="avisos">${cuadreBox(cu)}${rvBox}${conteoBox}${soBox}${exBox}${creditoBox(cr)}</div>
         <div class="chips tools">
           <button class="chip" data-a="alertas:">🔔 Alertas: ${s.alertas_7d ?? 0} cambios esta semana · ${s.negativos ?? 0} en negativo</button>
           <button class="chip" data-a="producto:">📦 Buscar producto</button>
@@ -596,6 +600,74 @@ function hoy() {
       conectarCredito();
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   })();
+}
+// Límite diario de Zoho: aviso claro en Hoy.
+function zohoBox(z) {
+  if (!z) return '';
+  if (z.limite) return `<div class="card bad"><div class="t">⛔ Zoho llegó a su límite de consultas de hoy</div>
+    <div class="m">Audit dejó de leer Zoho hasta mañana para no gastar más. Lo que el jefe cambie hoy se lee mañana temprano. Tus marcas y papeles se guardan igual.</div></div>`;
+  if (z.pausa === 'presupuesto') return `<div class="warnbox" style="margin-bottom:10px">⏸️ <b>Audit ya usó su parte de consultas a Zoho hoy</b> (${z.llamadas}). Ahora lee 1 vez por hora, para que los productos de PI9 tengan prioridad.</div>`;
+  return '';
+}
+// Facturas que el jefe cambió (o borró y rehízo) y no cuadran con lo que ya sabemos.
+async function revisar() {
+  $('#m').innerHTML = `<p class="help">Audit compara cada factura nueva o corregida con tu marca, el papel ya leído y lo agregado a mano. Las que cuadran se marcan solas. Aquí quedan solo las que tienen diferencias.</p><div id="r">Cargando…</div>`;
+  try {
+    const L = await rpc('audit_revisar', { op:'lista', p:{} });
+    $('#r').innerHTML = L.length ? L.map(x => `<button class="card" data-d="${esc(x.number)}" style="width:100%;text-align:left;font:inherit;cursor:pointer">
+        <div class="t">${esc(x.number)} · ${esc(x.party)}</div>
+        <div class="m">${x.reemplaza?.length ? '🔁 El jefe la borró y la hizo de nuevo · ' : ''}${pl(x.diffs.length, 'diferencia', 'diferencias')} · ${pl(x.iguales, 'producto cuadra', 'productos cuadran')}</div>
+        <div class="m">${x.diffs.slice(0, 4).map(v => `• ${esc(v.name)}: Zoho <b>${nn(v.zoho)}</b>, salió <b>${v.salio == null ? '?' : nn(v.salio)}</b>${v.dudoso ? ' ❓' : ''}`).join('<br>')}${x.diffs.length > 4 ? '<br>…' : ''}</div></button>`).join('')
+      : '<p class="help">✅ Nada para revisar. Todas las facturas cuadran con lo que ya sabemos.</p>';
+    document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => openDoc(b.dataset.d, 'inv'));
+  } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+// Tarjeta dentro de la factura: solo las diferencias, con Aceptar o Modificar.
+async function revisarCard(d) {
+  const el = $('#rev'); if (!el) return;
+  let r; try { r = await rpc('audit_revisar', { op:'ver', p:{ doc_id:d.doc_id } }); } catch { return; }
+  if (!r || !r.diffs?.length || !$('#rev')) return;
+  const pick = {};
+  const fila = (v, i) => {
+    const elegir = v.dudoso || v.salio == null;
+    const otra = v.salio == null ? 0 : v.salio;
+    return `<tr><td>${v.pos ?? '–'}</td><td>${esc(v.name)}${v.zoho == 0 ? ' <span class="tag">no está en Zoho</span>' : ''}<div class="m">${esc(v.nota || '')}</div>
+      ${elegir ? `<div class="bar" style="margin-top:4px">❓ ¿Cuánto salió? <button class="chip" data-rp="${i}" data-q="${v.zoho}">${nn(v.zoho)} (Zoho)</button><button class="chip" data-rp="${i}" data-q="${otra}">${nn(otra)}${v.salio == null ? '' : ' (papel)'}</button></div>` : ''}</td>
+      <td class="n">${nn(v.zoho)}</td><td class="n"><b data-rv="${i}">${v.salio == null ? '?' : nn(v.salio)}</b></td></tr>`;
+  };
+  el.className = 'card bad';
+  el.innerHTML = `<div class="t">🔁 ${r.reemplaza?.length ? 'El jefe borró esta factura y la hizo de nuevo' : 'Esta factura no cuadra con lo que ya sabemos'}</div>
+    <div class="m">Comparé Zoho con: ${r.fuentes.map(esc).join(', ')}. ${pl(r.iguales, 'producto cuadra', 'productos cuadran')}. Estas son las diferencias:</div>
+    <table><tr><th>#</th><th>Producto</th><th class="n">Zoho</th><th class="n">Salió</th></tr>${r.diffs.map(fila).join('')}</table>
+    <div class="btns3" style="grid-template-columns:1fr 1fr"><button id="rvok" style="background:var(--grn);color:#fff">✅ Aceptar</button><button id="rvmod">✏️ Modificar</button></div>
+    <div class="m" id="rvst">Aceptar guarda lo que dice la columna «Salió». No cambia Zoho ni PI9.</div>`;
+  const faltan = () => r.diffs.filter((v, i) => (v.dudoso || v.salio == null) && !(i in pick)).length;
+  const estado = () => { const n = faltan(); $('#rvok').disabled = n > 0; if (n) $('#rvst').textContent = `Elige cuánto salió en ${pl(n, 'producto con ❓', 'productos con ❓')} para poder aceptar.`; };
+  el.querySelectorAll('[data-rp]').forEach(b => b.onclick = () => {
+    const i = Number(b.dataset.rp); pick[i] = Number(b.dataset.q);
+    el.querySelectorAll(`[data-rp="${i}"]`).forEach(z => z.classList.toggle('on', z === b));
+    el.querySelector(`[data-rv="${i}"]`).textContent = nn(pick[i]);
+    estado(); if (!faltan()) $('#rvst').textContent = 'Listo. Toca ✅ Aceptar.';
+  });
+  const valor = (v, i) => i in pick ? pick[i] : (v.salio == null ? v.zoho : v.salio);
+  $('#rvok').onclick = async () => {
+    $('#rvok').disabled = true; $('#rvst').textContent = 'Guardando…';
+    const salio = {}; r.diffs.forEach((v, i) => { salio[v.item_id] = valor(v, i); });
+    try { await rpc('audit_revisar', { op:'aceptar', p:{ doc_id:d.doc_id, salio } }); $('#b').click(); }
+    catch (e) { $('#rvok').disabled = false; $('#rvst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  };
+  $('#rvmod').onclick = () => {
+    const bt = document.querySelector('[data-e="falto"]'); if (!bt) return; bt.click();
+    const fuera = [];
+    r.diffs.forEach((v, i) => {
+      const inp = document.querySelector(`[data-s="${CSS.escape(v.item_id)}"]`);
+      if (inp) { inp.value = valor(v, i); inp.dispatchEvent(new Event('input')); }
+      else if (valor(v, i) > 0) fuera.push(`${esc(v.name)} ${nn(valor(v, i))}`);
+    });
+    if (fuera.length) $('#dl').insertAdjacentHTML('afterbegin', `<div class="warnbox">➕ También salió y no está en la factura: <b>${fuera.join(', ')}</b>. Ponlo en «Agregado a mano» más abajo.</div>`);
+    $('#lsolo')?.click(); $('#dl').scrollIntoView({ behavior:'smooth', block:'start' });
+  };
+  estado();
 }
 // Crédito de la IA: lo cargado en la cuenta de Anthropic menos lo que gastaron las lecturas. Amarillo < $1.50, rojo < $0.50.
 const RECARGA_URL = 'https://platform.claude.com/settings/billing';
@@ -1355,6 +1427,7 @@ function documento() {
         <div class="m">Fecha ${esc(d.doc_date)} · Estado ${esc(d.status)} · Creado ${when(d.zoho_created)} · Última modificación ${when(d.zoho_modified)}</div>
         ${d.refs ? `<div class="m">También se conoce como: <b>${esc(d.refs)}</b></div>` : ''}
         ${rc?.zoho_rec ? `<div class="m">Zoho: <b>${REC[rc.zoho_rec]}</b>${rc.prs ? ` · ${esc(rc.prs)}` : ''}${rc.zoho_rec !== 'completo' && rc.qty_yet ? ` · faltan ${rc.qty_yet} por recibir` : ''}</div>` : ''}</div>
+        ${d.kind === 'inv' ? '<div id="rev"></div>' : ''}
         ${['inv','bill'].includes(d.kind) ? `<div class="card ${nc.length?'bad':''}"><div class="t">${bill ? '¿Qué llegó?' : '¿Cómo salió?'}</div>
           <div class="m">${x.despacho ? `Marcado: <b>${estTxt(d.kind, x.despacho.estado)}</b> · ${when(x.despacho.marked_at)}` : 'Todavía no está marcado.'}</div>
           ${nc.length ? `<p class="err" style="margin:8px 0 4px"><b>No cuadra con Zoho:</b></p>${nc.map(v => `<div class="m">• ${esc(v.name)}: Zoho dice <b>${v.zoho_qty}</b>, ${V} <b>${v.salio}</b>${v.cambio_por?` (cambiado por ${esc(v.cambio_por)})`:''}</div>`).join('')}${nc.some(v=>v.editada_despues)?'<div class="m err">Se cambió en Zoho después de marcarlo.</div>':''}
@@ -1396,6 +1469,7 @@ function documento() {
         el.innerHTML = `${falta ? `⚠️ <b>Falta${s.esperadas - s.videos > 1 ? 'n' : ''} ${s.esperadas - s.videos} video${s.esperadas - s.videos > 1 ? 's' : ''}:</b> hay ${s.videos} de ${s.esperadas} pallets.` : `✅ <b>${s.videos} video${s.videos > 1 ? 's' : ''}</b>${s.esperadas ? ` (${s.esperadas} pallet${s.esperadas > 1 ? 's' : ''})` : ''}.`}
           ${s.papeles ? ` · 📄 ${s.papeles} papel${s.papeles > 1 ? 'es' : ''} en Drive` : ''}<br>${carpeta}`;
       }).catch(e => { const el = $('#palm'); if (el) el.innerHTML = `<span class="err">No se pudo ver Drive: ${esc(e.message)}</span>`; });
+      if (d.kind === 'inv') revisarCard(d);
       if (autoIA === d.number && $('#ia') && !x.despacho) { autoIA = null; setTimeout(() => $('#ia')?.click(), 300); }
       document.querySelectorAll('[data-e]').forEach(bt => bt.onclick = async () => {
         const est = bt.dataset.e;
