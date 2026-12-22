@@ -42,7 +42,7 @@ export function empareja(filas, lineas) {
   }
   return R;
 }
-export async function hojasMarcadas(data, { lineas, marca, extras = [], directo = {}, pendiente = {}, number = '' }) {
+export async function hojasMarcadas(data, { lineas, marca, extras = [], directo = {}, pendiente = {}, number = '', enEspera = false }) {
   const lib = await import(PDFJS + 'pdf.min.mjs'); lib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
   const pdf = await lib.getDocument({ data }).promise, S = 200 / 72, P = [], M = Object.fromEntries((marca || []).map(m => [m.item_id, m]));
   let texto = '';
@@ -70,7 +70,12 @@ export async function hojasMarcadas(data, { lineas, marca, extras = [], directo 
     const { cx } = p, t = (px, b = true) => { cx.font = `${b ? 'bold ' : ''}${px * S}px "DejaVu Sans", Verdana, Arial, sans-serif`; };
     const bien = igual(sal, f.qty) && !m.cambio_por;
     const notas = [];
-    if (m.cambio_por && f === ult[id]) notas.push(`SENT INSTEAD: ${m.cambio_por} — ${f2(m.cambio_qty)}`);
+    if (enEspera) { // todavía no salió nada: dice qué se espera y cómo va a salir
+      const w = f === ult[id] ? Number(m.espera) || 0 : 0;
+      if (m.cambio_por && f === ult[id]) notas.push(`SENDING INSTEAD: ${m.cambio_por} — ${f2(m.cambio_qty)}`);
+      if (w) notas.push(`WAITING FOR ${f2(w)}${sal ? ` · ${f2(sal)} READY` : ''}`);
+      else if (!bien && !m.cambio_por) notas.push(sal > f.qty ? `SENDING ${f2(sal)} (ORDERED ${f2(f.qty)})` : m.espera ? 'WAITING' : sal === 0 ? 'NOT SENDING' : `SENDING ${f2(sal)} OF ${f2(f.qty)}`);
+    } else if (m.cambio_por && f === ult[id]) notas.push(`SENT INSTEAD: ${m.cambio_por} — ${f2(m.cambio_qty)}`);
     else if (!bien) notas.push(sal > f.qty ? `SHIPPED ${f2(sal)} (ORDERED ${f2(f.qty)})` : sal === 0 ? 'NOT SHIPPED' : `SHIPPED ${f2(sal)} OF ${f2(f.qty)}`);
     if (Number(pendiente[id]) > 0 && f === ult[id]) notas[0] = `${notas[0] ? notas[0] + ' · ' : ''}${f2(pendiente[id])} TO SHIP LATER`;
     if (directo[id]) notas.push(`SHIPPED DIRECT BY SUPPLIER (${directo[id]})`);
@@ -86,13 +91,31 @@ export async function hojasMarcadas(data, { lineas, marca, extras = [], directo 
     }
   }
   // Lo que salió y no está en el invoice, en el espacio libre del final.
-  if (extras.length) {
-    const u = P[P.length - 1], bajo = Math.max(...u.it.filter(t => t.y < u.H - 60).map(t => t.y + t.h)), alto = 16 + 13 * extras.length;
+  const pie = [...(enEspera ? ['ORDER ON HOLD. NOTHING HAS SHIPPED YET.', 'Check = ready. Gray = waiting or changed.'] : []),
+    ...(extras.length ? [`${enEspera ? 'ALSO SENDING' : 'ALSO SHIPPED'}, NOT ON THIS INVOICE${number ? ` (${number})` : ''}:`, ...extras.map(e => `   ${e.name} — ${f2(e.qty)}`)] : [])];
+  if (pie.length) {
+    const u = P[P.length - 1], bajo = Math.max(...u.it.filter(t => t.y < u.H - 60).map(t => t.y + t.h)), alto = 3 + 13 * pie.length;
     let p = u, y = bajo + 16;
     if (y + alto > u.H - 60) { const c = document.createElement('canvas'); c.width = u.c.width; c.height = u.c.height; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); p = { c, cx }; P.push(p); y = 60; }
     const { cx } = p; cx.fillStyle = '#000'; cx.textBaseline = 'top'; cx.textAlign = 'left';
-    cx.font = `bold ${10 * S}px "DejaVu Sans", Verdana, Arial, sans-serif`; cx.fillText(`ALSO SHIPPED, NOT ON THIS INVOICE${number ? ` (${number})` : ''}:`, 50 * S, y * S);
-    cx.font = `bold ${9 * S}px "DejaVu Sans", Verdana, Arial, sans-serif`; extras.forEach((e, i) => cx.fillText(`${e.name} — ${f2(e.qty)}`, 58 * S, (y + 16 + 13 * i) * S));
+    cx.font = `bold ${9.5 * S}px "DejaVu Sans", Verdana, Arial, sans-serif`; pie.forEach((t, i) => cx.fillText(t, 50 * S, (y + 13 * i) * S));
   }
   return P.map(p => p.c);
+}
+
+// Un PDF con las páginas marcadas, para mandarlo por WhatsApp como los papeles escaneados de siempre.
+export function pdfDe(hojas) {
+  const te = new TextEncoder(), T = [], X = []; let n = 0;
+  const pon = b => { const u = typeof b === 'string' ? te.encode(b) : b; T.push(u); n += u.length; }, obj = (i, ...b) => { X[i] = n; pon(`${i} 0 obj\n`); b.forEach(pon); pon('\nendobj\n'); };
+  pon('%PDF-1.4\n'); obj(1, '<</Type/Catalog/Pages 2 0 R>>');
+  obj(2, `<</Type/Pages/Count ${hojas.length}/Kids[${hojas.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}]>>`);
+  hojas.forEach((c, i) => {
+    const k = 3 + i * 3, w = +(c.width * .36).toFixed(2), h = +(c.height * .36).toFixed(2), d = `q ${w} 0 0 ${h} 0 0 cm /I Do Q`; // 200 puntos por pulgada → 72
+    const b = atob(c.toDataURL('image/jpeg', .85).split(',')[1]), J = new Uint8Array(b.length); for (let z = 0; z < b.length; z++) J[z] = b.charCodeAt(z);
+    obj(k, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${w} ${h}]/Resources<</XObject<</I ${k + 1} 0 R>>>>/Contents ${k + 2} 0 R>>`);
+    obj(k + 1, `<</Type/XObject/Subtype/Image/Width ${c.width}/Height ${c.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${J.length}>>stream\n`, J, '\nendstream');
+    obj(k + 2, `<</Length ${d.length}>>stream\n${d}\nendstream`);
+  });
+  const x0 = n; pon(`xref\n0 ${X.length}\n0000000000 65535 f \n${X.slice(1).map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<</Size ${X.length}/Root 1 0 R>>\nstartxref\n${x0}\n%%EOF`);
+  return new Blob(T, { type:'application/pdf' });
 }

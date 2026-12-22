@@ -1,7 +1,7 @@
 // Prime Audit · pantallas simples: Hoy, Órdenes, Marcar solo lo que cambió, órdenes en espera, y lo que Audit hizo solo.
 // Lo que no se toca salió como dice la factura. Todo se guarda de una sola vez (audit_simple) y con un número único:
 // tocar dos veces, o repetir después de quedarse sin internet, guarda una sola marca.
-import { hojasMarcadas } from './papel.js';
+import { hojasMarcadas, pdfDe } from './papel.js';
 
 const BORR = 'audit.borrador.';
 const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
@@ -268,17 +268,18 @@ export function crear(D) {
         ${F.length ? `<div class="m" style="margin-top:8px"><b>Falta por llegar:</b></div>${F.map(f => `<div class="ro" style="padding:8px 0"><span class="g t">${esc(nom[f.item_id].name)}</span><b class="q">${nn(f.qty_pendiente)}</b></div>`).join('')}`
           : '<div class="m" style="margin-top:8px">Todavía no anotaste qué producto falta.</div>'}
         <div class="m">${F.length ? `Ya preparado: <b>${nn(cj)} cajas</b>. ` : ''}Siguen en el warehouse: en el conteo oficial <b>sí se cuentan</b>.</div>
-        <button class="sb ok big" id="lleg">Ya llegó</button>${F.length ? '<button class="sb big" id="asi">Enviar así</button>' : ''}
+        <button class="sb ok big" id="lleg">Ya llegó</button>${F.length ? '<button class="sb big" id="asi">Enviar así</button><button class="sb big" id="wa">Mandar por WhatsApp</button>' : ''}
         <button class="link" id="cfa" style="display:block;margin:12px auto 0">${F.length ? 'Cambiar lo que falta' : 'Anotar lo que falta'}</button></div>`;
       $('#lleg').onclick = () => ir('marcar', d.number, { paso:'llego' });
       if ($('#asi')) $('#asi').onclick = () => ir('marcar', d.number, { paso:'asi' });
+      if ($('#wa')) $('#wa').onclick = () => ir('imprimir', d.number);
       $('#cfa').onclick = () => ir('marcar', d.number);
       return;
     }
     const m = x.despacho;
     el.innerHTML = `<div class="card">${m ? `<span class="tg ${m.estado === 'completo' ? 'g' : 'y'}">${m.estado === 'completo' ? 'Salió completa' : 'Salió con cambios'}</span><span class="tg">${when(m.marked_at)}</span>
         ${(m.lineas || []).filter(l => Number(l.salio) !== Number(l.facturado) || l.cambio_item_id).map(l => `<div class="m">• ${esc(l.name)}: pide ${nn(l.facturado)}, salió <b>${nn(l.salio)}</b>${l.cambio_por ? ` · en su lugar <b>${esc(l.cambio_por)} ${nn(l.cambio_qty)}</b>` : ''}</div>`).join('')}
-        <button class="sb go2 big" id="imp">Imprimir invoice con las marcas</button><div class="two"><button class="sb" id="mar">Corregir</button><button class="sb" id="des">Deshacer</button></div>`
+        <button class="sb go2 big" id="imp">Imprimir o mandar por WhatsApp</button><div class="two"><button class="sb" id="mar">Corregir</button><button class="sb" id="des">Deshacer</button></div>`
       : `<div class="t">${p?.pendiente === 'por_preparar' ? 'Por preparar' : 'Todavía sin marcar'}</div><button class="sb go2 big" id="mar">Marcar lo que salió</button>`}</div>`;
     if (parcial) {
       el.insertAdjacentHTML('afterbegin', `<div class="card"><span class="tg z">Se manda después</span>${F.map(f => `<div class="ro" style="padding:8px 0"><span class="g t">${esc(nom[f.item_id].name)}</span><b class="q">${nn(f.qty_pendiente)}</b></div>`).join('')}
@@ -296,15 +297,36 @@ export function crear(D) {
     $('#m').innerHTML = `<div class="noprint" id="r"><p class="help">Trayendo el invoice original de Zoho…</p></div><div id="hojas"></div>`;
     try {
       const x = await read('documento', { q:number, kind:'inv' }); if (!x?.doc) throw new Error('No encontré esa factura.');
-      if (!x.despacho) throw new Error('Primero marca lo que salió.');
-      const v = await rpc('audit_simple', { op:'ver', p:{ doc_id:x.doc.doc_id } });
+      const [v, p] = await Promise.all([rpc('audit_simple', { op:'ver', p:{ doc_id:x.doc.doc_id } }), rpc('audit_prep', { op:'ver', p:{ doc_id:x.doc.doc_id } })]);
+      // En espera todavía no hay marca: se usa lo que quedó preparado y lo que falta por llegar.
+      const enEspera = p?.pendiente === 'esperando';
+      if (enEspera ? !p.lineas.length || !p.preparado?.length : !x.despacho) throw new Error(enEspera ? 'Primero anota qué producto falta por llegar.' : 'Primero marca lo que salió.');
+      let marca = x.despacho?.lineas, extras = v.extras;
+      if (enEspera) {
+        const pr = Object.fromEntries(p.preparado.filter(y => !y.extra).map(y => [y.item_id, y])), fa = Object.fromEntries(p.lineas.map(f => [f.item_id, Number(f.qty_pendiente)]));
+        if (x.lineas.some(l => !pr[l.item_id]) || Object.keys(pr).some(i => !x.lineas.some(l => l.item_id === i)) || p.lineas.some(f => Number(f.qty_factura) !== Number(x.lineas.find(l => l.item_id === f.item_id)?.qty)))
+          throw new Error('El jefe cambió esta factura después de ponerla en espera. Abre «Cambiar lo que falta», revísala y guárdala otra vez.');
+        marca = x.lineas.map(l => ({ ...pr[l.item_id], facturado:l.qty, espera:fa[l.item_id] || 0 }));
+        extras = [...extras, ...p.preparado.filter(y => y.extra)];
+      }
       const r = await fetch(`${config.url}/functions/v1/audit-zoho-pdf`, { method:'POST', headers:{ apikey:config.key, 'Content-Type':'application/json', Authorization:`Bearer ${await tok()}` }, body:JSON.stringify({ doc_id:x.doc.doc_id }) });
       if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'Zoho no dio el invoice. Prueba en un minuto.'); }
-      const H = await hojasMarcadas(new Uint8Array(await r.arrayBuffer()), { lineas:x.lineas, marca:x.despacho.lineas, extras:v.extras, directo:v.directo_si, pendiente:v.pend, number:x.doc.number });
+      const H = await hojasMarcadas(new Uint8Array(await r.arrayBuffer()), { lineas:x.lineas, marca, extras, directo:v.directo_si, pendiente:v.pend, number:x.doc.number, enEspera });
       if (!$('#hojas')) return;
       $('#hojas').replaceChildren(...H.map((c, i) => { const im = new Image(); im.alt = `${x.doc.number}, página ${i + 1}`; im.src = c.toDataURL('image/png'); return im; }));
-      pinta(`<div class="card"><div class="t">${esc(x.doc.number)} · ${esc(x.doc.party)}</div><div class="m">${pl(H.length, 'página', 'páginas')}. ✓ = salió. Línea gris = no salió completo.</div><button class="sb go2 big" id="pr">Imprimir</button><button class="sb big" id="vf">Volver a la factura</button></div>`);
+      const falta = enEspera || extras.length || marca.some(m => Number(m.salio) !== Number(m.facturado) || m.cambio_item_id);
+      const pdf = new File([pdfDe(H)], `${x.doc.party || ''} ${corto(x.doc.number)}${falta ? ' missing items' : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim(), { type:'application/pdf' });
+      const bPr = `<button class="sb ${enEspera ? '' : 'go2 '}big" id="pr">Imprimir</button>`, bWa = `<button class="sb ${enEspera ? 'go2 ' : ''}big" id="ws">Mandar por WhatsApp</button>`;
+      pinta(`<div class="card"><div class="t">${esc(x.doc.number)} · ${esc(x.doc.party)}</div><div class="m">${pl(H.length, 'página', 'páginas')}. ${enEspera ? '✓ = listo. Línea gris = falta o cambió. Dice que la orden está en espera.' : '✓ = salió. Línea gris = no salió completo.'}</div>${enEspera ? bWa + bPr : bPr + bWa}<div id="wst"></div><button class="sb big" id="vf">Volver a la factura</button></div>`);
       $('#pr').onclick = async () => { await Promise.all([...document.querySelectorAll('#hojas img')].map(i => i.decode().catch(() => {}))); print(); };
+      // Abre la lista de compartir del teléfono: él elige WhatsApp, el contacto, y envía. Audit no manda nada solo.
+      $('#ws').onclick = async () => {
+        if (navigator.canShare?.({ files:[pdf] })) {
+          try { await navigator.share({ files:[pdf] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+        }
+        const a = document.createElement('a'); a.href = URL.createObjectURL(pdf); a.download = pdf.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        if ($('#wst')) $('#wst').innerHTML = `<p class="help">Lo guardé en Descargas: <b>${esc(pdf.name)}</b>. Adjúntalo en WhatsApp.</p>`;
+      };
       $('#vf').onclick = () => abrir(x.doc.number);
     } catch (e) {
       if (!$('#r')) return;
