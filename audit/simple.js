@@ -273,7 +273,7 @@ export function crear(D) {
 
   // ¿El invoice con marcas ya está en su carpeta de Drive? Se actualiza sola en cualquier pantalla donde aparezca.
   const copiaTxt = id => { const c = D.copia.de(id); return c?.e === 'ok' ? '✓ Guardada en Drive' : !D.copia.conectado() ? 'Este equipo no está conectado a Drive. La copia se guarda al abrir Audit en uno que sí.'
-    : c?.e === 'falta' ? `<span class="err">Falta guardarla en Drive: ${esc(c.msg)}</span> <button class="link" data-cre>Probar otra vez</button>` : 'Guardando copia en Drive…'; };
+    : c?.e === 'falta' ? `<span class="err">Falta guardarla en Drive: ${esc(c.msg)}</span> <button class="link" data-cre>Probar otra vez</button>` : c?.e === 'enviado' ? 'Enviada a Drive. Ya puedes cerrar Audit.' : 'Preparando la copia para Drive… No cierres Audit todavía.'; };
   const copiaDe = x => { const m = x.despacho; return m && leToca({ ...m, ultima:true, sola:/\(Audit lo revisó solo\)/.test(m.nota || ''), papeles:(x.evidencias || []).length }) ? `<div class="m" data-cop="${m.id}" style="margin-top:10px">${copiaTxt(m.id)}</div>` : ''; };
   document.addEventListener('copia', () => document.querySelectorAll('[data-cop]').forEach(e => { e.innerHTML = copiaTxt(e.dataset.cop); }));
   document.addEventListener('click', e => { if (e.target.closest?.('[data-cre]')) D.copia.revisa({ ahora:true }); });

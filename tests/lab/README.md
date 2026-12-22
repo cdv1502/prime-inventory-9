@@ -30,3 +30,4 @@ La página real contra una copia local de la base (Postgres 16), con datos inven
 2. Reglas: `createdb -T base t` y correr `tests/lab/sql/simple.sql`, `bayonne.sql`, `entrega.sql`, `enviar_asi.sql` y `estricta.sql` (una copia nueva para cada uno).
 3. Pantalla: `createdb -T base e2e`, cargar la primera parte de `simple.sql` (hasta «== A. Marcar») y correr `tests/lab/simple_e2e.test.js` (necesita `pg` y `pdfjs-dist@4.10.38` en `NODE_PATH`).
 4. PDF de Zoho: `node tests/lab/zoho_pdf.test.mjs` (Zoho simulado).
+4. PDF de Zoho: `node tests/lab/audit_drive.test.mjs   # función audit-drive: guardar el invoice con marcas en Drive (Google simulado)

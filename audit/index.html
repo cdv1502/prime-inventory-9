@@ -275,7 +275,7 @@ import { CONFIG } from '../config.js';
 import { abrirFoto, renderScan, ajustarBordes, conectarBoton } from '../pallet/scan.js';
 import { getCfg as palCfg, status as palStatus, upload as palUpload, toJpeg, readNumber, nuevos as palNuevos, bajar as palBajar, marcar as palMarcar } from '../pallet/drive.js';
 import { crear, corto } from './simple.js';
-import { crearCopia, esCopia } from './copia.js';
+import { crearCopia, entregar, esCopia } from './copia.js';
 const SESSION = 'audit.session'; // separada de Prime Inventory: en un teléfono prestado, cada app tiene su propia cuenta
 const $ = s => document.querySelector(s);
 // Los emojis se ven como iconos de línea. El texto no cambia: el emoji queda dentro del <span>.
@@ -472,11 +472,11 @@ let LUG = {}, lugAt = 0;
 async function lugares() { if (Date.now() - lugAt > 60000) try { LUG = await rpc('audit_entrega', { op:'lista', p:{} }) || {}; lugAt = Date.now(); } catch { /* sin ciudad */ } return true; }
 const lugar = n => { const t = LUG[n]; return t == null ? '' : `<span class="lug">${t ? '📍 ' + esc(t) : 'Sin ciudad en Zoho'}</span>`; };
 // ---- Pantallas simples (simple.js) ----
-const copia = crearCopia({ rpc, read, arma:n => simple.arma(n), conectado:() => !!palCfg(), status:palStatus, subir:palUpload, palDoc, corto });
+const copia = crearCopia({ rpc, read, arma:n => simple.arma(n), conectado:() => !!palCfg(), status:palStatus, manda:(pdf, meta, entregado) => entregar({ url:CONFIG.url, key:CONFIG.key, tok, cfg:palCfg() }, pdf, meta, entregado), palDoc, corto });
 window.addEventListener('online', () => { if (document.querySelector('nav')) copia.revisa({ ahora:true }); });
-const pintaCopia = () => { const el = $('#cop'); if (!el) return; const de = e => copia.todas().filter(c => c.e === e), s = xs => [...new Set(xs.map(c => esc(corto(c.number))))].join(', '), F = de('falta'), G = de('subiendo'), H = de('ok');
-  el.innerHTML = F.length ? `<div class="warnbox">Falta guardar en Drive: <b>${s(F)}</b>. ${esc(F[0].msg)} <button class="link" data-cre>Probar otra vez</button></div>`
-    : G.length ? `<p class="help">Guardando en Drive: ${s(G)}…</p>` : H.length ? `<p class="help pos">✓ Guardado en Drive: ${s(H)}</p>` : ''; };
+const pintaCopia = () => { const el = $('#cop'); if (!el) return; const de = e => copia.todas().filter(c => c.e === e), s = xs => [...new Set(xs.map(c => esc(corto(c.number))))].join(', '), F = de('falta'), G = de('subiendo'), E = de('enviado'), H = de('ok');
+  el.innerHTML = !palCfg() ? '<p class="help">Este equipo no está conectado a Drive: no guarda los invoices ahí. <a href="../pallet/">Conectar</a></p>' : F.length ? `<div class="warnbox">Falta guardar en Drive: <b>${s(F)}</b>. ${esc(F[0].msg)} <button class="link" data-cre>Probar otra vez</button></div>`
+    : G.length ? `<p class="help">Preparando para Drive: ${s(G)}… No cierres Audit todavía.</p>` : E.length ? `<p class="help pos">Enviado a Drive: ${s(E)}. Tarda 1 o 2 minutos. Ya puedes cerrar Audit.</p>` : H.length ? `<p class="help pos">✓ Guardado en Drive: ${s(H)}</p>` : ''; };
 document.addEventListener('copia', pintaCopia);
 const simple = crear({ copia, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
   abrir:n => openDoc(n, 'inv'),
