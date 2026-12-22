@@ -43,7 +43,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // st = { id, next } se puede guardar para seguir después (onState). onProgress(bytesSubidos, total).
 export async function upload(blob, meta, { st = null, onState = () => {}, onProgress = () => {}, cfg = getCfg() } = {}) {
   const total = blob.size, mime = meta.mime || blob.type || 'application/octet-stream';
-  let s = st?.id ? { ...st } : null, fails = 0;
+  let s = st?.id ? { ...st } : null, fails = 0, rechazos = 0, reinicios = 0;
   const begin = async () => { const j = await call({ a: 'start', doc: meta.doc, alt: meta.alt || [], desc: meta.desc ? 1 : 0, sub: meta.sub, name: meta.name, mime, size: total }, cfg); s = { id: j.id, next: 0, chunk: j.chunk, url: j.url, folder: j.folder }; onState(s); };
   for (;;) {
     try {
@@ -57,6 +57,9 @@ export async function upload(blob, meta, { st = null, onState = () => {}, onProg
       s = { ...s, next: j.next }; onState(s);
     } catch (e) {
       if (e.message === 'SESION') { s = null; onState(null); continue; }
+      // Drive rechazó la subida guardada (pasa si quedó a medias mucho rato): se empieza de nuevo ese video.
+      // No se duplica: una subida que no terminó nunca crea archivo en Drive.
+      if (/^DRIVE 4\d\d$/.test(e.message) && s && ++rechazos >= 2 && reinicios < 2) { reinicios++; rechazos = 0; s = null; onState(null); fails = 0; continue; }
       if (/clave|no sirve|tipo de archivo|demasiado grande|SIN_CONEXION/i.test(e.message)) throw e;
       if (++fails > 6) throw e;
       if (s) s = { ...s, resync: true };
