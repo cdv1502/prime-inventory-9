@@ -133,14 +133,11 @@ async function main(aviso = '') {
   // El envío queda abierto: se graba una pallet tras otra, sin saber antes cuántas son. Al final, "Terminar envío".
   const mios = cola.filter(x => x.doc === docOf(orden) && x.sub !== 'invoice');
   const enDrive = orden.enDrive || 0, grabadas = Math.max(enDrive, orden.max || 0, ...mios.map(x => x.n), 0);
-  const porMandar = cola.filter(x => x.share && !x.ok);
   const sig = grabadas + 1;
   const quieto = grabadas && orden.ultima && Date.now() - orden.ultima >= RECORDAR_MIN * 60000;
   const desde = orden.ultima ? new Date(orden.ultima).toLocaleTimeString('es-US', { hour:'numeric', minute:'2-digit', hour12:true }).replace(/\.$/, '') : '';
   $('#app').innerHTML = `${aviso ? `<div class="warn" style="background:var(--accsoft);border-color:#9BCFB1;color:var(--acc)">${esc(aviso)}</div>` : ''}
-    ${porMandar.length ? `<div class="warn big">📤 <b>${NOMBRE}, falta mandar a Drive:</b>${porMandar.map(x => `<button class="go" data-sh="${x.id}" style="margin-top:8px">📤 Mandar Pallet ${x.n} · ${esc(x.titulo)}</button>`).join('')}
-      <div class="m">En la lista que sale toca <b>Drive</b> y después <b>Guardar</b>. Luego puedes apagar la pantalla: Drive la sube solo.</div></div>` : ''}
-    ${cola.some(x => !x.ok && !x.share) ? `<div class="warn">⏳ <b>${NOMBRE}, no cierres esta página</b> hasta que todos los videos digan ✅. Si se cierra, ábrela otra vez y sigue sola.</div>` : ''}
+    <div id="estado">${estado()}</div>
     ${quieto ? `<div class="warn big" id="recuerda">🔔 <b>${NOMBRE}, ¿ya terminaste ${esc(titulo(orden))}?</b><br>La última pallet fue a las ${esc(desde)}. Si ya no quedan pallets, toca <b>✅ Terminar envío</b> abajo.</div>` : ''}
     <div class="card">
       <div class="m">Envío abierto</div><div class="t" style="font-size:26px">${esc(titulo(orden))} <button class="link" id="cambiar" style="font-size:15px;font-weight:400">cambiar</button></div>
@@ -151,7 +148,8 @@ async function main(aviso = '') {
       ${grabadas ? `<button class="go" id="fin" style="background:var(--grn);margin-top:14px">✅ Terminar envío (${grabadas} pallet${grabadas > 1 ? 's' : ''})</button>
       <div class="m" style="text-align:center">${NOMBRE}: tócalo cuando ya no quedan pallets de esta orden.</div>` : ''}
     </div>
-    <div class="card" id="lista"${cola.length ? '' : ' hidden'}><div class="t">Subiendo a Drive</div><div id="qs"></div></div>
+    <div class="card" id="lista"${cola.length ? '' : ' hidden'}><div class="t">Subiendo a Drive</div><div id="qs"></div>
+      ${PUEDE_COMPARTIR ? `<details class="m" style="margin-top:8px"><summary>⚙️</summary><button class="ghost" id="mapp">📤 Mandar lo que falta con la app Drive</button><p>Solo si hay que apagar la pantalla antes de que termine. En la lista elige <b>Drive</b> → <b>Guardar</b>.</p></details>` : ''}</div>
     <p class="m" style="text-align:center">Los videos van a Drive → pallets → mes → número → videos.</p>`;
   $('#cambiar').onclick = () => {
     if (!grabadas) { orden = null; saveOrden(); return main(); }
@@ -194,6 +192,7 @@ function pedirOrden(aviso = '', err = '') {
     <input id="num" class="big" type="text" inputmode="numeric" placeholder="18846" autocomplete="off">
     <p class="m" style="margin:6px 2px 0">Escribe solo el número del papel.</p>
     <button class="go" id="seguir">Seguir</button><p class="err" id="e">${esc(err)}</p></div>
+    <div id="estado">${estado()}</div>
     <div class="card" id="lista"${cola.length ? '' : ' hidden'}><div class="t">Subiendo a Drive</div><div id="qs"></div></div>
     <details class="m" style="margin-top:24px"><summary>⚙️ Conectar otro teléfono (solo Christian)</summary>
       <p><b>Con el otro teléfono:</b> abre Pallet (o su ícono) y toca <b>📷 Escanear el código QR</b>. Tómale foto a este código. Listo.</p>
@@ -201,7 +200,9 @@ function pedirOrden(aviso = '', err = '') {
       <p>Este código tiene la clave: no dejes que otra persona le tome foto. También puedes copiar el enlace:</p>
       <code id="lnk"></code><button class="ghost" id="cp">📋 Copiar enlace</button><button class="ghost" id="wa">💬 Mandar por WhatsApp</button>
       <button class="ghost" id="desc" style="color:var(--red)">Desconectar este teléfono</button>
-      <button class="ghost" id="cnom">👤 Cambiar el nombre (ahora: ${esc(NOMBRE)})</button></details>`;
+      <button class="ghost" id="cnom">👤 Cambiar el nombre (ahora: ${esc(NOMBRE)})</button>
+      ${PUEDE_COMPARTIR ? `<button class="ghost" id="mapp">📤 Mandar lo que falta con la app Drive</button><p>Solo si hay que apagar la pantalla antes de que termine. En la lista elige <b>Drive</b> → <b>Guardar</b>.</p>` : ''}</details>`;
+
   const L = linkFor(getCfg()); $('#lnk').textContent = L;
   // El código QR se hace aquí mismo, en el equipo (la clave no sale a ningún sitio).
   $('details').ontoggle = () => { if (!$('details').open || $('#qr').firstChild) return;
@@ -273,13 +274,13 @@ function pintaCola() {
   el.innerHTML = cola.map(x => {
     const p = prog[x.id], pct = x.ok ? 100 : p ? Math.floor(p.done / p.total * 100) : 0;
     return `<div class="q"><div style="flex:1"><div class="n">${x.sub === 'invoice' ? `📄 Papel${x.name.match(/pág \d+/) ? ' ' + x.name.match(/pág \d+/)[0] : ''}` : `Pallet ${x.n}${x.m ? ` de ${x.m}` : ''}`} · ${esc(x.titulo)}</div>
-      <div class="m">${x.ok ? (x.via === 'app' ? '<span class="ok">📤 En la app Drive (sube sola)</span>' : '<span class="ok">✅ En Drive</span>') : x.share ? 'Falta mandar a Drive' : x.err ? `<span class="err">⚠️ ${esc(x.err)}</span>` : p ? `Subiendo… ${pct}%` : 'Esperando…'} · ${x.size < 1048576 ? Math.ceil(x.size/1024) + ' KB' : (x.size/1048576).toFixed(0) + ' MB'}</div>
+      <div class="m">${x.ok ? (x.via === 'app' ? '<span class="ok">📤 En la app Drive (sube sola)</span>' : '<span class="ok">✅ En Drive</span>') : x.err ? `<span class="err">⚠️ ${esc(x.err)}</span>` : p ? `Subiendo… ${pct}%` : 'Esperando…'} · ${x.size < 1048576 ? Math.ceil(x.size/1024) + ' KB' : (x.size/1048576).toFixed(0) + ' MB'}</div>
       ${x.ok ? '' : `<div class="bar"><i style="width:${pct}%"></i></div>`}</div>
       ${x.err ? `<button class="ghost" style="width:auto;margin:0" data-re="${x.id}">Reintentar</button>` : ''}
-      ${x.share && !x.ok ? `<div><button class="ghost" style="width:auto;margin:0 0 6px" data-sh="${x.id}">📤 Mandar</button><br><button class="link" data-aqui="${x.id}">subir desde aquí</button></div>` : ''}</div>`;
+</div>`;
   }).join('');
-  el.querySelectorAll('[data-aqui]').forEach(b => b.onclick = async () => { const x = cola.find(z => z.id === b.dataset.aqui); x.share = false; await qPut(x).catch(() => {}); refresh(); subir(); });
-  document.querySelectorAll('[data-sh]').forEach(b => b.onclick = () => mandar(b.dataset.sh));
+  if ($('#estado')) $('#estado').innerHTML = estado();
+  if ($('#mapp')) $('#mapp').onclick = mandarTodo;
   el.querySelectorAll('[data-re]').forEach(b => b.onclick = async () => { const x = cola.find(z => z.id === b.dataset.re); x.err = ''; await qPut(x); subir(); pintaCola(); });
 }
 
@@ -290,15 +291,23 @@ async function agregarPapel(blob, pag) {
   try { await qPut(it); } catch {}
   cola.push(it); subir();
 }
-async function mandar(id) {
-  const x = cola.find(z => z.id === id); if (!x?.blob) return;
-  try {
-    // El nombre lleva la orden: el script lo mueve solo a pallets → mes → número → videos
-    await navigator.share({ files: [new File([x.blob], x.name, { type: x.mime })] });
-    x.ok = true; x.via = 'app'; x.blob = null; await qDel(x.id).catch(() => {});
-    avisoFijo = { t:`📤 Listo ${NOMBRE}. Drive sube la pallet ${x.n} solo, aunque apagues la pantalla.`, hasta: Date.now() + 60000 };
+// Lo que falta, en letras grandes: Anibal solo tiene que mirar esto.
+function estado() {
+  if (!cola.length) return '';
+  if (cola.every(x => x.ok)) return `<div class="warn big" style="background:var(--accsoft);border-color:#9BCFB1;color:var(--acc);text-align:center">✓ Ya puedes apagar</div>`;
+  const sinRed = cola.some(x => !x.ok && x.err);
+  return `<div class="warn big" style="text-align:center">⏳ Subiendo… no apagues la pantalla${sinRed ? '<div class="m" style="font-size:14px">Sin internet. Sigue sola cuando vuelva.</div>' : ''}</div>`;
+}
+// Opcional (⚙️): manda a la app Drive lo que falta, para poder apagar la pantalla. La subida de aquí se para entre pedazos.
+async function mandarTodo() {
+  const xs = cola.filter(x => !x.ok && x.blob && x.sub !== 'invoice'); if (!xs.length) return;
+  try { await navigator.share({ files: xs.map(x => new File([x.blob], x.name, { type: x.mime })) }); } catch { return; } // cancelado: sigue subiendo desde aquí
+  for (const x of xs) {
+    if (x.ok) continue; // justo terminó aquí
+    x.via = 'app'; x.ok = true; x.blob = null; await qDel(x.id).catch(() => {});
     setTimeout(() => { cola = cola.filter(z => z !== x); refresh(); }, 60000);
-  } catch (e) { if (e.name !== 'AbortError') { x.share = false; await qPut(x).catch(() => {}); subir(); } } // si no se puede compartir, sube desde aquí
+  }
+  avisoFijo = { t:`📤 Listo ${NOMBRE}. Drive lo sube solo. Ya puedes apagar.`, hasta: Date.now() + 60000 };
   refresh();
 }
 async function agregar(file, n) {
@@ -306,11 +315,11 @@ async function agregar(file, n) {
   const d = new Date(), hora = d.toLocaleString('sv-SE', { timeZone:'America/New_York' }).slice(0, 16).replace(':', '.');
   const doc = docOf(orden);
   const it = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, doc, alt: orden.alt || [], titulo: titulo(orden), sub: 'videos', n,
-    name: `Pallet ${n} · ${doc} · ${hora}.${ext}`, mime: file.type || 'video/mp4', size: file.size, blob: file, st: null, ok: false, err: '', share: PUEDE_COMPARTIR };
+    name: `Pallet ${n} · ${doc} · ${hora}.${ext}`, mime: file.type || 'video/mp4', size: file.size, blob: file, st: null, ok: false, err: '' };
   try { await qPut(it); } catch { it.blob = file; } // si el teléfono no tiene espacio, se sube igual desde memoria
   orden.ultima = Date.now(); orden.max = Math.max(orden.max || 0, n); saveOrden();
   cola.push(it); vibrar(150);
-  avisoFijo = { t: it.share ? `👍 ${NOMBRE}, pallet ${n} grabada. Toca 📤 Mandar arriba.` : `👍 ${NOMBRE}, pallet ${n} guardada. ¿Hay otra pallet? Grábala. Si no queda ninguna, toca ✅ Terminar envío.`, hasta: Date.now() + 60000 };
+  avisoFijo = { t: `👍 ${NOMBRE}, pallet ${n} guardada. ¿Hay otra pallet? Grábala. Si no queda ninguna, toca ✅ Terminar envío.`, hasta: Date.now() + 60000 };
   main(); subir();
 }
 
@@ -320,17 +329,18 @@ async function subir() {
   try { wake = await navigator.wakeLock?.request('screen'); } catch {}
   try {
     for (;;) {
-      const x = cola.find(z => !z.ok && !z.err && !z.share); if (!x) break;
+      const x = cola.find(z => !z.ok && !z.err); if (!x) break;
       try {
         await upload(x.blob, { doc: x.doc, alt: x.alt || [], sub: x.sub || 'videos', name: x.name, mime: x.mime }, {
-          st: x.st,
+          st: x.st, cancelar: () => x.via === 'app',
           onState: s => { x.st = s; qPut(x).catch(() => {}); },
           onProgress: (done, total) => { prog[x.id] = { done, total }; pintaCola(); },
         });
+        if (x.via === 'app') continue; // ya se mandó con la app Drive
         x.ok = true; x.blob = null; await qDel(x.id).catch(() => {});
         if (orden && x.doc === docOf(orden) && x.sub !== 'invoice') { orden.enDrive = Math.max(orden.enDrive || 0, x.n); saveOrden(); }
         setTimeout(() => { cola = cola.filter(z => z !== x); refresh(); }, 60000); // se queda 1 minuto como ✅
-      } catch (e) { x.err = e.message; await qPut(x).catch(() => {}); if (/clave/i.test(e.message)) { clearCfg(); break; } }
+      } catch (e) { if (x.via === 'app') continue; x.err = e.message; await qPut(x).catch(() => {}); if (/clave/i.test(e.message)) { clearCfg(); break; } }
       refresh();
     }
   } finally { subiendo = false; try { await wake?.release(); } catch {} wake = null; getCfg() ? refresh() : setup('Hay que conectar otra vez.'); }
@@ -347,6 +357,7 @@ setInterval(() => { if (orden?.ultima && document.visibilityState === 'visible' 
 
 // ---------- Arranque ----------
 cola = (await qAll().catch(() => [])).sort((a, b) => a.id.localeCompare(b.id));
+cola.forEach(x => { if (x.share) { x.share = false; qPut(x).catch(() => {}); } }); // de la versión anterior: ahora suben solos
 const link = readLinkHash();
 if (link) conectar(link, 'El enlace no funcionó:');
 else if (!getCfg()) setup();
