@@ -1182,7 +1182,8 @@ async function agregados() {
   } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 // Marcar una Sales Order (sin factura todavía) con lo que salió. Al llegar la factura, se pasa sola.
-const soMarcaTxt = m => !m ? '' : `<div class="m">${m.estado === 'falto' ? '⚠️ Marcada: faltó algo' : '✅ Marcada: salió completa'} · ${when(m.marked_at)}${m.aplicado_inv ? ` · pasada a <b>${esc(m.aplicado_inv)}</b>` : ' · pasa sola a la factura cuando el jefe la haga'}</div>`;
+const soMarcaTxt = m => !m ? '' : `<div class="m">${m.estado === 'falto' ? '⚠️ Marcada: faltó algo' : '✅ Marcada: salió completa'} · ${when(m.marked_at)}${m.aplicado_inv ? ` · pasada a <b>${esc(m.aplicado_inv)}</b>` : ' · pasa sola a la factura cuando el jefe la haga'}</div>${m.aplicado_inv ? '' : `<button class="go" data-pso="${esc(m.number)}" style="margin:6px 0;display:block">🖨️ Imprimir la orden</button>`}`;
+document.addEventListener('click', e => { const b = e.target.closest?.('[data-pso]'); if (b) { arg = { n:b.dataset.pso }; goTab('imprimir', 'sin_marcar'); } });
 // Subir el papel de una Sales Order sin factura. Pasa solo a la factura cuando el jefe la hace. La IA no lo lee sola.
 // Copia en Drive: pallets → mes → "so 09024" → invoice (la factura después usa esa misma carpeta).
 async function soADrive(o, blob, name, mime, ids) {

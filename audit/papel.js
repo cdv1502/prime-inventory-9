@@ -7,19 +7,20 @@ const igual = (a, b) => Math.abs(Number(a) - Number(b)) < 0.0051;
 const f2 = n => String(+Number(n || 0).toFixed(2));
 
 // Filas del invoice en una página: número de línea a la izquierda y al menos tres cantidades en la misma altura.
-export function filasDe(items) {
+// izq = dónde empieza el nombre del producto: en la factura después de 140; en la Sales Order un poco antes.
+export function filasDe(items, izq = 140) {
   const F = [];
   for (const w of items) {
     if (!/^\d{1,3}$/.test(w.s) || w.x >= 60) continue;
     const cant = items.filter(o => Math.abs(o.y - w.y) < 4 && o.x > w.x + w.w && NUM.test(o.s)).sort((a, b) => a.x - b.x);
     if (cant.length < 3) continue;
     const q = cant[cant.length - 3], fin = cant[cant.length - 1]; // siempre: Qty, Rate, Amount
-    F.push({ n:Number(w.s), y:w.y, h:w.h, qty:aNum(q.s), qx0:q.x, qx1:q.x + q.w, rx0:cant[cant.length - 2].x, x0:w.x, x1:fin.x + fin.w });
+    F.push({ n:Number(w.s), y:w.y, h:w.h, qty:aNum(q.s), qx0:q.x, qx1:q.x + q.w, rx0:cant[cant.length - 2].x, unidad:items.some(o => Math.abs(o.x + o.w - q.x - q.w) < 3 && o.y > w.y + 6 && o.y < w.y + 16), x0:w.x, x1:fin.x + fin.w });
   }
   F.sort((a, b) => a.y - b.y);
   F.forEach((f, i) => {
     f.y1 = F[i + 1] ? F[i + 1].y - 4 : f.y + 38;
-    const desc = items.filter(o => o.x > 140 && o.x + o.w < f.qx0 + 2 && o.y > f.y - 3 && o.y < f.y1 + (F[i + 1] ? 0 : 14)).sort((a, b) => a.y - b.y);
+    const desc = items.filter(o => o.x > izq && o.x + o.w < f.qx0 + 2 && o.y > f.y - 3 && o.y < f.y1 + (F[i + 1] ? 0 : 14)).sort((a, b) => a.y - b.y);
     const mia = []; for (const o of desc) if (!mia.length || o.y - mia[mia.length - 1].y < 16) mia.push(o); // en la última fila no toma el texto de abajo
     f.dx = mia.length ? Math.min(...mia.map(o => o.x)) : 145; f.db = mia.length ? Math.max(...mia.map(o => o.y + o.h)) : f.y + f.h;
     f.dr = mia.length ? Math.max(...mia.filter(o => o.y + o.h > f.db - 3).map(o => o.x + o.w)) : f.dx; f.desc = mia.map(o => o.s).join(' ').trim();
@@ -42,7 +43,7 @@ export function empareja(filas, lineas) {
   }
   return R;
 }
-export async function hojasMarcadas(data, { lineas, marca, extras = [], directo = {}, pendiente = {}, bayonne = {}, number = '', enEspera = false }) {
+export async function hojasMarcadas(data, { lineas, marca, extras = [], directo = {}, pendiente = {}, bayonne = {}, number = '', enEspera = false, orden = false }) {
   const lib = await import(PDFJS + 'pdf.min.mjs'); lib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
   const pdf = await lib.getDocument({ data }).promise, S = 200 / 72, P = [], M = Object.fromEntries((marca || []).map(m => [m.item_id, m]));
   let texto = '';
@@ -54,13 +55,13 @@ export async function hojasMarcadas(data, { lineas, marca, extras = [], directo 
       return { s:t.str.trim(), x, y:y - h * .8, w:t.width, h }; });
     texto += ' ' + it.map(t => t.s).join(' ');
     await pg.render({ canvasContext:cx, viewport:vp }).promise;
-    P.push({ c, cx, it, H:v1.height, W:v1.width, F:filasDe(it) });
+    P.push({ c, cx, it, H:v1.height, W:v1.width, F:filasDe(it, orden ? 100 : 140) });
   }
   if (number && !texto.replace(/\s+/g, '').includes(number.replace(/\s+/g, ''))) throw new Error('Zoho mandó otro documento. No lo marqué.');
   const R = empareja(P.flatMap(p => p.F), lineas);
-  if (!R) throw new Error('No pude ubicar cada producto con seguridad en este invoice, así que no puse marcas. Tu marca sí está guardada en Audit. Imprímelo desde Zoho y márcalo a mano.');
+  if (!R) throw new Error(`No pude ubicar cada producto con seguridad en ${orden ? 'esta orden' : 'este invoice'}, así que no puse marcas. Tu marca sí está guardada en Audit. Imprímelo desde Zoho y márcalo a mano.`);
   if (lineas.some(l => !M[l.item_id] || !igual(M[l.item_id].facturado, l.qty)) || (marca || []).some(m => !lineas.some(l => l.item_id === m.item_id)))
-    throw new Error('El jefe cambió esta factura después de tu marca. Revísala primero y luego imprime.');
+    throw new Error(`El jefe cambió esta ${orden ? 'orden' : 'factura'} después de tu marca. Revísala primero y luego imprime.`);
   // Si un producto está en dos líneas, lo que salió se reparte de arriba a abajo.
   const queda = Object.fromEntries(lineas.map(l => [l.item_id, Number(M[l.item_id].salio)])), ult = {};
   for (const p of P) for (const f of p.F) if (R.get(f)) ult[R.get(f).l.item_id] = f;
@@ -85,6 +86,9 @@ export async function hojasMarcadas(data, { lineas, marca, extras = [], directo 
     if (bien) { // ✓ en la misma línea que la cantidad, en el hueco antes del precio; si el precio es muy largo, a la izquierda de la cantidad
       const hueco = f.rx0 - f.qx1 - 8, k = hueco >= 9 ? Math.min(14, hueco) : 11, x = (hueco >= 9 ? f.qx1 + 4 + Math.min(5.4, (hueco - k) / 2) : f.qx0 - 4 - k) * S, y = (f.y + f.h * .5 - k * .37) * S, u = k * S / 15;
       cx.lineWidth = 2.4 * S * k / 14; cx.lineJoin = 'round'; cx.beginPath(); cx.moveTo(x, y + 6 * u); cx.lineTo(x + 5 * u, y + 11 * u); cx.lineTo(x + 15 * u, y); cx.stroke(); }
+    else if (f.unidad) { // debajo de la cantidad dice CASE: el número va al lado, en el hueco antes del precio
+      const hueco = f.rx0 - f.qx1 - 6; let px = 16; t(px); while (px > 7 && cx.measureText(f2(sal)).width > hueco * S) t(px -= .5);
+      cx.textAlign = 'center'; cx.fillText(f2(sal), (f.qx1 + f.rx0) / 2 * S, (f.y + f.h / 2 - px * .42) * S); cx.textAlign = 'left'; }
     else { t(f2(sal).length > 3 ? 11 : 16); cx.textAlign = 'right'; cx.fillText(f2(sal), f.qx1 * S, (f.y + 13) * S); cx.textAlign = 'left'; }
     if (notas.length) {
       const s = notas.join(' · '); let px = 8.5, x = f.dx, y = f.db + 2.5, ancho = f.qx1 - 46 - x;
@@ -95,7 +99,7 @@ export async function hojasMarcadas(data, { lineas, marca, extras = [], directo 
   }
   // Lo que salió y no está en el invoice, en el espacio libre del final.
   const pie = [...(enEspera ? ['ORDER ON HOLD. NOTHING HAS SHIPPED YET.', 'Check = ready. Gray = waiting or changed.'] : []),
-    ...(extras.length ? [`${enEspera ? 'ALSO SENDING' : 'ALSO SHIPPED'}, NOT ON THIS INVOICE${number ? ` (${number})` : ''}:`, ...extras.map(e => `   ${e.name} — ${f2(e.qty)}`)] : [])];
+    ...(extras.length ? [`${enEspera ? 'ALSO SENDING' : 'ALSO SHIPPED'}, NOT ON THIS ${orden ? 'ORDER' : 'INVOICE'}${number ? ` (${number})` : ''}:`, ...extras.map(e => `   ${e.name} — ${f2(e.qty)}`)] : [])];
   if (pie.length) {
     const u = P[P.length - 1], bajo = Math.max(...u.it.filter(t => t.y < u.H - 60).map(t => t.y + t.h)), alto = 3 + 13 * pie.length;
     let p = u, y = bajo + 16;

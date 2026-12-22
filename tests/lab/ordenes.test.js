@@ -35,7 +35,7 @@ const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordene
       if (b.op === 'estado') { if (S.code && ++S.polls >= 2) { if (S.code === 'malo'.padEnd(30, 'x')) S.error = 'Zoho no aceptó el código (invalid_code).'; else S.conectado = true; S.code = null; }
         return j({ conectado: S.conectado, ordenes: S.conectado ? 1 : 0, sin_lineas: 0, error: S.error, esperando: !!S.code }); }
       if (b.op === 'lista') return j(LISTA);
-      if (b.op === 'marcar') { S.marcar = b.p; const m = { estado: 'falto', marked_at: new Date().toISOString(), aplicado_inv: null, nota: b.p.nota, lineas: b.p.lineas };
+      if (b.op === 'marcar') { S.marcar = b.p; const m = { number: "SO-09020", estado: 'falto', marked_at: new Date().toISOString(), aplicado_inv: null, nota: b.p.nota, lineas: b.p.lineas };
         LISTA[1].marca = m; return j(m); }
       if (b.op === 'producto') return j(b.p.q && !/raqasa/i.test(b.p.q) ? [] : PROD);
     }

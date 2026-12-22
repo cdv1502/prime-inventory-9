@@ -347,15 +347,33 @@ export function crear(D) {
     const pdf = new File([pdfDe(H)], `${x.doc.party || ''} ${corto(x.doc.number)}${falta ? ' missing items' : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim(), { type:'application/pdf' });
     return { x, H, pdf, enEspera };
   }
+  // Sales Order que todavía no tiene factura (las de Bayonne salen así): la hoja original de Zoho con lo que él marcó en la orden.
+  async function armarOrden(number) {
+    const [O, extras] = await Promise.all([rpc('audit_ordenes', { op:'lista', p:{ q:number } }), rpc('audit_extras', { op:'lista', p:{ number } })]);
+    const o = O.find(y => y.number === number); if (!o) throw new Error('Esta orden ya no está pendiente. Si el jefe ya hizo la factura, imprime la factura.');
+    if (!o.marca) throw new Error('Primero marca lo que salió.');
+    const r = await fetch(`${config.url}/functions/v1/audit-zoho-pdf`, { method:'POST', headers:{ apikey:config.key, 'Content-Type':'application/json', Authorization:`Bearer ${await tok()}` }, body:JSON.stringify({ so_id:o.so_id, number }), signal:AbortSignal.timeout(90000) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'Zoho no dio la orden. Prueba en un minuto.'); }
+    const Z = JSON.parse(r.headers.get('x-lineas') || '[]'), nom = Object.fromEntries(o.marca.lineas.map(m => [m.item_id, m.name])), P = new Map();
+    if (!Z.length || Z.some(([id]) => !id)) throw new Error('Esta orden tiene una línea que Audit no conoce. Imprímela desde Zoho y márcala a mano. Tu marca sí está guardada.');
+    if (Z.some(([, , inv]) => inv > 0)) throw new Error('El jefe ya facturó una parte de esta orden. Imprime la factura.');
+    Z.forEach(([id, q], i) => { const l = P.get(id); if (l) l.qty += q; else P.set(id, { item_id:id, pos:i + 1, qty:q, name:nom[id] || '' }); });
+    const marca = o.marca.lineas.map(m => ({ ...m, facturado:m.pedido }));
+    const H = await hojasMarcadas(new Uint8Array(await r.arrayBuffer()), { lineas:[...P.values()], marca, extras, number, orden:true });
+    const falta = extras.length || marca.some(m => Number(m.salio) !== Number(m.pedido));
+    const pdf = new File([pdfDe(H)], `${o.customer || ''} ${number}${falta ? ' missing items' : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim(), { type:'application/pdf' });
+    return { x:{ doc:{ number, party:o.customer || '' } }, H, pdf, enEspera:false };
+  }
   async function imprimir(number) {
-    $('#m').innerHTML = `<div class="noprint" id="r"><p class="help">Trayendo el invoice original de Zoho…</p></div><div id="hojas"></div>`;
+    const so = /^SO-/i.test(number), volver = so ? 'Volver a las órdenes' : 'Volver a la factura', atras = () => so ? ir('ordenes') : abrir(number);
+    $('#m').innerHTML = `<div class="noprint" id="r"><p class="help">Trayendo ${so ? 'la orden' : 'el invoice'} original de Zoho…</p></div><div id="hojas"></div>`;
     try {
-      const { x, H, pdf, enEspera } = await arma(number);
-      if (!enEspera) D.copia.revisa({ ahora:true, lista:{ id:x.despacho.id, pdf } });
+      const { x, H, pdf, enEspera } = await (so ? armarOrden(number) : arma(number));
+      if (!enEspera && !so) D.copia.revisa({ ahora:true, lista:{ id:x.despacho.id, pdf } });
       if (!$('#hojas')) return;
       $('#hojas').replaceChildren(...H.map((c, i) => { const im = new Image(); im.alt = `${x.doc.number}, página ${i + 1}`; im.src = c.toDataURL('image/png'); return im; }));
       const bPr = `<button class="sb ${enEspera ? '' : 'go2 '}big" id="pr">Imprimir</button>`, bWa = `<button class="sb ${enEspera ? 'go2 ' : ''}big" id="ws">Mandar por WhatsApp</button>`;
-      pinta(`<div class="card"><div class="t">${esc(x.doc.number)} · ${esc(x.doc.party)}${lugar(x.doc.number)}</div><div class="m">${pl(H.length, 'página', 'páginas')}. ${enEspera ? '✓ = listo. Línea gris = falta o cambió. Dice que la orden está en espera.' : '✓ = salió. Línea gris = no salió completo.'}</div>${enEspera ? bWa + bPr : bPr + bWa}<div id="wst"></div>${enEspera ? '' : copiaDe(x)}<button class="sb big" id="vf">Volver a la factura</button></div>`);
+      pinta(`<div class="card"><div class="t">${esc(x.doc.number)} · ${esc(x.doc.party)}${lugar(x.doc.number)}</div><div class="m">${pl(H.length, 'página', 'páginas')}. ${enEspera ? '✓ = listo. Línea gris = falta o cambió. Dice que la orden está en espera.' : '✓ = salió. Línea gris = no salió completo.'}</div>${enEspera ? bWa + bPr : bPr + bWa}<div id="wst"></div>${enEspera || so ? '' : copiaDe(x)}<button class="sb big" id="vf">${volver}</button></div>`);
       $('#pr').onclick = async () => { await Promise.all([...document.querySelectorAll('#hojas img')].map(i => i.decode().catch(() => {}))); print(); };
       // Abre la lista de compartir del teléfono: él elige WhatsApp, el contacto, y envía. Audit no manda nada solo.
       $('#ws').onclick = async () => {
@@ -365,11 +383,11 @@ export function crear(D) {
         const a = document.createElement('a'); a.href = URL.createObjectURL(pdf); a.download = pdf.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
         if ($('#wst')) $('#wst').innerHTML = `<p class="help">Lo guardé en Descargas: <b>${esc(pdf.name)}</b>. Adjúntalo en WhatsApp.</p>`;
       };
-      $('#vf').onclick = () => abrir(x.doc.number);
+      $('#vf').onclick = atras;
     } catch (e) {
       if (!$('#r')) return;
-      pinta(`<div class="card bad"><div class="t">No pude preparar el invoice</div><div class="m">${esc(/fetch|network/i.test(e.message) ? 'Sin internet. Tu marca ya está guardada. Prueba cuando vuelva la señal.' : e.message)}</div><button class="sb go2 big" id="ot">Probar otra vez</button><button class="sb big" id="vf">Volver a la factura</button></div>`);
-      $('#ot').onclick = () => imprimir(number); $('#vf').onclick = () => abrir(number);
+      pinta(`<div class="card bad"><div class="t">No pude preparar ${so ? 'la orden' : 'el invoice'}</div><div class="m">${esc(/fetch|network/i.test(e.message) ? 'Sin internet. Tu marca ya está guardada. Prueba cuando vuelva la señal.' : e.message)}</div><button class="sb go2 big" id="ot">Probar otra vez</button><button class="sb big" id="vf">${volver}</button></div>`);
+      $('#ot').onclick = () => imprimir(number); $('#vf').onclick = atras;
     }
   }
   return { hoy, ordenes, mas, hecho, marcar, tarjeta, imprimir, arma };
