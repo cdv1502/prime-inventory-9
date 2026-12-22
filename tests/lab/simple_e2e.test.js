@@ -28,7 +28,7 @@ const ult = d => uno('select public.ult($1)', [d]), marcas = d => uno('select co
   let SOL = [['1', 'ITEM 1', 1], ['2', 'ITEM 2', 2], ['3', 'ITEM 3 (OLD NAME THREE)', 1], ['4', 'ITEM 4', 1], ['2', 'ITEM 2', 3]];
   const pdfSO = async (num, L) => { const p = await br.newPage(), t = (x, y, s, z = 8) => `<i style="left:${x}pt;top:${y}pt;font-size:${z}pt">${s}</i>`, d = (x, y, s) => `<i style="right:${595.4 - x}pt;top:${y}pt">${s}</i>`;
     await p.setContent(`<style>@page{size:595.4pt 841.7pt;margin:0}body{margin:0;font:8pt Arial}.p{position:relative;width:595pt;height:840pt}i{position:absolute;font-style:normal;white-space:nowrap}</style><div class="p">${t(461, 90, 'ESTIMATE', 20)}${t(44, 122, 'Sales Order#')}${t(172, 122, ': ' + num)}${L.map((l, i) => { const y = 280.7 + i * 39.75; return t(51, y, i + 1) + t(115.7, y, l[1] + ' HOOKAH TOBACCO 250G 24/CASE') + d(435.7, y, l[2].toFixed(2)) + d(435.7, y + 10.5, 'CASE') + d(493.4, y, '216.99') + d(562.1, y, '1,216.99'); }).join('')}
-      ${t(45.6, 643.3, 'Items in Total 8.00')}${t(433, 641, 'Sub Total')}${t(45.6, 668.8, 'Terms & Conditions')}${t(45.6, 721.5, 'after your payment and shipments has been established.')}${t(557.9, 801, '1', 6)}</div>`);
+      ${t(45.6, 643.3, 'Items in Total 8.00')}${t(433, 641, 'Sub Total')}${t(45.6, 668.8, 'Terms & Conditions')}${t(45.6, 721.5, 'after your payment and shipments has been established.')}${t(557.9, 801, '1', 6)}<div style="position:absolute;left:40pt;top:80pt;width:526pt;height:711pt;border:.7pt solid #999;box-sizing:border-box"></div></div>`);
     const b = await p.pdf({ width:'8.27in', height:'11.69in', printBackground:true, preferCSSPageSize:true }); await p.close(); return b; };
   let red = true, lento = 0, zoho = 200;
   const tel = async dev => { const cx = await br.newContext({ ...devices[dev || 'Galaxy S9+'], ...(dev ? {} : {}) }); const pg = await cx.newPage();
@@ -204,7 +204,11 @@ const ult = d => uno('select public.ult($1)', [d]), marcas = d => uno('select co
     await so.click('#pr'); await so.waitForFunction(() => window.impreso === 1); ok('Orden sin factura: imprime y no crea marcas de factura', await uno("select count(*)::int from audit.dispatch") === antes);
     await so.click('#vf'); await so.waitForSelector(card); ok('Orden sin factura: vuelve a las órdenes', true);
     const v = SOL; SOL = [v[0], v[1], v[2], v[3], ['2', 'ITEM 2', 4]]; await so.click(`${card} summary`); await so.click('[data-pso]'); await so.waitForSelector('#ot'); ok('Orden sin factura: si el jefe la cambió, no pone marcas', /cambió esta orden después de tu marca/.test(await T(so))); 
-    SOL = v; await so.click('#ot'); await so.waitForSelector('#hojas img'); ok('Orden sin factura: probar otra vez funciona', true); }
+    SOL = v; await so.click('#ot'); await so.waitForSelector('#hojas img'); ok('Orden sin factura: probar otra vez funciona', true);
+    // Lo agregado a mano va en la misma hoja mientras quepa; si no, en otra.
+    for (const [n, hojas] of [[3, 1], [8, 1], [40, 2]]) { await db.query("delete from audit.extras where number='SO-09901'"); await db.query("insert into audit.extras(kind,number,item_id,name,qty) select 'so','SO-09901','E'||g,'PRODUCTO AGREGADO CON NOMBRE LARGO '||g,g from generate_series(1,$1::int) g", [n]);
+      await so.click('#vf'); await so.waitForSelector(card); await so.click(`${card} summary`); await so.click('[data-pso]'); await so.waitForSelector('#hojas img'); const k = await so.$$eval('#hojas img', x => x.length); ok(`Orden sin factura: ${n} agregados en ${hojas} hoja(s)`, k === hojas, k);
+      if (OUT) fs.writeFileSync(`${OUT}/so_mas${n}.png`, Buffer.from((await so.$$eval('#hojas img', x => x.at(-1).src)).split(',')[1], 'base64')); } }
   ok('Conteos de PI9 sin tocar', conteo0 === JSON.stringify(await q('select * from pi9.lines order by 1'))); ok('Existencias de Zoho sin tocar', zoho0 === JSON.stringify(await q('select zoho_id,stock_on_hand from public.pwc_items order by 1')));
   ok('Sin errores en la página', !errs.length, errs.join(' | ')); const raro = rpcMal.filter(x => !/cambió esta factura|otro teléfono/.test(x)); ok('Sin fallos de la base', !raro.length, [...new Set(raro)].join(' | '));
   console.log(mal ? `\n${mal} FALLARON` : '\nTODO PASÓ'); await br.close(); await db.end(); process.exit(mal ? 1 : 0);
