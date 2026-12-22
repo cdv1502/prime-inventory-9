@@ -30,6 +30,7 @@ const REV = { doc_id: '746342', number: 'INV-18844', party: 'BFG DISTRIBUTION', 
       if (b.op === 'ver') return j(S.revisada ? null : REV);
       if (b.op === 'aceptar') { S.aceptado = b.p; S.revisada = true; return j({ estado: 'falto' }); }
     }
+    if (p === '/rest/v1/rpc/audit_directo' && q.postDataJSON().p.ver) return j(S.directo?.si ? [{ item_id: 'CL', name: 'COCONARA LARGE CHARCOAL', qty: 80, po: 'PO-01387', bill: 'PD18759075' }] : []);
     if (p === '/rest/v1/rpc/audit_directo') { S.directo = q.postDataJSON().p; REV.diffs = REV.diffs.filter(v => !v.directo); return j({ guardados: 1 }); }
     if (p === '/rest/v1/rpc/audit_conteo') return j({ campana: null });
     if (/audit_(cuadre|credito)$/.test(p)) return j(null);
@@ -73,6 +74,8 @@ const REV = { doc_id: '746342', number: 'INV-18844', party: 'BFG DISTRIBUTION', 
   ok('Directo: aviso con la P.O. y Aceptar bloqueado', /PO-01387/.test(await txt('#rev')) && /proveedor directo/.test(await txt('#rev')) && await pg.$eval('#rvok', b => b.disabled));
   await pg.click('[data-dir="PO-01387"][data-si="1"]'); await pg.waitForTimeout(800);
   ok('Directo: Sí manda los productos de esa P.O.', S.directo?.si === true && S.directo.items.join() === 'CL', JSON.stringify(S.directo));
+  await pg.click('#b'); await pg.waitForSelector('#dirok .t');
+  ok('Directo confirmado: la factura lo muestra como envío directo', /Envío directo del proveedor · PO-01387/.test(await txt('#dirok')) && /no es un faltante/.test(await txt('#dirok')));
   ok('sin errores de página', !errs.length, errs.join(' | '));
   await br.close();
 })();

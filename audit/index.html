@@ -686,6 +686,16 @@ async function revisarCard(d) {
   };
   estado();
 }
+// Envío directo confirmado: se muestra en la factura (no es faltante ni error del jefe).
+async function directoCard(d) {
+  let L; try { L = await rpc('audit_directo', { p:{ ver:d.number } }); } catch { return; }
+  const el = $('#dirok'); if (!el || !L?.length) return;
+  const pos = [...new Set(L.map(x => x.po || x.bill))];
+  el.className = 'card';
+  el.innerHTML = `<div class="t">🚚 Envío directo del proveedor · ${pos.map(esc).join(' / ')}</div>
+    <div class="m">Lo mandó el proveedor directo al cliente. No salió del almacén y no es un faltante.</div>
+    <div class="m">${L.map(x => `• ${esc(x.name)} ${nn(x.qty)} <span class="tag">${esc(x.po || x.bill)}</span>`).join('<br>')}</div>`;
+}
 // Crédito de la IA: lo cargado en la cuenta de Anthropic menos lo que gastaron las lecturas. Amarillo < $1.50, rojo < $0.50.
 const RECARGA_URL = 'https://platform.claude.com/settings/billing';
 function creditoBox(c) {
@@ -1444,7 +1454,7 @@ function documento() {
         <div class="m">Fecha ${esc(d.doc_date)} · Estado ${esc(d.status)} · Creado ${when(d.zoho_created)} · Última modificación ${when(d.zoho_modified)}</div>
         ${d.refs ? `<div class="m">También se conoce como: <b>${esc(d.refs)}</b></div>` : ''}
         ${rc?.zoho_rec ? `<div class="m">Zoho: <b>${REC[rc.zoho_rec]}</b>${rc.prs ? ` · ${esc(rc.prs)}` : ''}${rc.zoho_rec !== 'completo' && rc.qty_yet ? ` · faltan ${rc.qty_yet} por recibir` : ''}</div>` : ''}</div>
-        ${d.kind === 'inv' ? '<div id="rev"></div>' : ''}
+        ${d.kind === 'inv' ? '<div id="rev"></div><div id="dirok"></div>' : ''}
         ${['inv','bill'].includes(d.kind) ? `<div class="card ${nc.length?'bad':''}"><div class="t">${bill ? '¿Qué llegó?' : '¿Cómo salió?'}</div>
           <div class="m">${x.despacho ? `Marcado: <b>${estTxt(d.kind, x.despacho.estado)}</b> · ${when(x.despacho.marked_at)}` : 'Todavía no está marcado.'}</div>
           ${nc.length ? `<p class="err" style="margin:8px 0 4px"><b>No cuadra con Zoho:</b></p>${nc.map(v => `<div class="m">• ${esc(v.name)}: Zoho dice <b>${v.zoho_qty}</b>, ${V} <b>${v.salio}</b>${v.cambio_por?` (cambiado por ${esc(v.cambio_por)})`:''}</div>`).join('')}${nc.some(v=>v.editada_despues)?'<div class="m err">Se cambió en Zoho después de marcarlo.</div>':''}
@@ -1486,7 +1496,7 @@ function documento() {
         el.innerHTML = `${falta ? `⚠️ <b>Falta${s.esperadas - s.videos > 1 ? 'n' : ''} ${s.esperadas - s.videos} video${s.esperadas - s.videos > 1 ? 's' : ''}:</b> hay ${s.videos} de ${s.esperadas} pallets.` : `✅ <b>${s.videos} video${s.videos > 1 ? 's' : ''}</b>${s.esperadas ? ` (${s.esperadas} pallet${s.esperadas > 1 ? 's' : ''})` : ''}.`}
           ${s.papeles ? ` · 📄 ${s.papeles} papel${s.papeles > 1 ? 'es' : ''} en Drive` : ''}<br>${carpeta}`;
       }).catch(e => { const el = $('#palm'); if (el) el.innerHTML = `<span class="err">No se pudo ver Drive: ${esc(e.message)}</span>`; });
-      if (d.kind === 'inv') revisarCard(d);
+      if (d.kind === 'inv') { revisarCard(d); directoCard(d); }
       if (autoIA === d.number && $('#ia') && !x.despacho) { autoIA = null; setTimeout(() => $('#ia')?.click(), 300); }
       document.querySelectorAll('[data-e]').forEach(bt => bt.onclick = async () => {
         const est = bt.dataset.e;
