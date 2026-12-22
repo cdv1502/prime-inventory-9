@@ -51,6 +51,7 @@ export async function upload(blob, meta, { st = null, onState = () => {}, onProg
   for (;;) {
     try {
       if (!s) await begin();
+      if (!Number.isFinite(s.next)) s = { ...s, next: 0, resync: true }; // dato guardado raro: preguntar a Drive cuánto llegó
       if (s.loc && directo && !s.resync) {
         const end = Math.min(total, s.next + DCHUNK);
         onProgress(s.next, total);
