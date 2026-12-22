@@ -38,7 +38,7 @@ const REGLAS_MANO = `HANDWRITTEN QUANTITIES (very important):
 - People correct themselves: a first number is often highlighted and then scribbled over / overwritten / blacked out (it looks like a messy blob of several digits on top of each other), and the NEW number is written cleanly further left. The messy overwritten number is CANCELLED. The real quantity is the CLEAN handwritten number, even if it is far from the quantity.
 - If a row has a messy/overwritten number AND a clean number, always use the clean number. If it only has a messy number, you are not sure.
 - Look at each handwritten digit closely. Common confusions: 5 vs 2 vs 3, 1 vs 7, 4 vs 9, 6 vs 0.
-- A handwritten "-1" means one less (qty 2 with "-1" shipped 1).`;
+- A handwritten number with a dash in front, like "-8", written next to or near the quantity, means that number SHIPPED (the dash is just a mark, NOT a minus). Printed qty 10 with "-8" = 8 shipped, never 10-8. Report it as cantidad_cambiada with that number.`;
 
 const SYSTEM = `You read scanned warehouse packing slips (printed invoices) for Prime Hookah.
 Each printed line has a line number on the left, a product description and a quantity (Qty) on the right.
