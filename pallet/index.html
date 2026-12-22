@@ -49,7 +49,7 @@
 <main id="app"></main>
 <script type="module">
 import { abrirFoto, renderScan, ajustarBordes, conectarBoton } from './scan.js';
-import { getCfg, setCfg, clearCfg, linkFor, readLinkHash, parseLink, validUrl, call, upload, status, toJpeg, readNumber } from './drive.js';
+import { getCfg, setCfg, clearCfg, linkFor, readLinkHash, parseLink, validUrl, call, upload, status, toJpeg, readNumber, ordenes } from './drive.js';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
 const TIPOS = { inv:['Invoice', ''], so:['SO', 'so '], est:['Estimate', 'est '] };
@@ -72,6 +72,10 @@ let cola = [], prog = {}, subiendo = false, wake = null;
 let orden = (() => { try { return JSON.parse(localStorage.getItem(ORD)); } catch { return null; } })();
 const saveOrden = () => orden ? localStorage.setItem(ORD, JSON.stringify(orden)) : localStorage.removeItem(ORD);
 const docOf = o => TIPOS[o.tipo][1] + o.num;          // "18846", "so 09014", "est 678"
+// Envíos que Anibal ya terminó aquí (para que su botón no vuelva a salir). Se borran solos a los 3 días.
+const CER = 'pallet.cerradas';
+const cerradas = () => { try { const c = JSON.parse(localStorage.getItem(CER)) || {}; for (const k in c) if (Date.now() - c[k] > 3 * 864e5) delete c[k]; return c; } catch { return {}; } };
+const cerrar = d => { const c = cerradas(); c[d] = Date.now(); localStorage.setItem(CER, JSON.stringify(c)); };
 const titulo = o => `${TIPOS[o.tipo][0]} ${o.num}`;
 
 // ---------- Conexión ----------
@@ -163,7 +167,7 @@ async function main(aviso = '') {
     $('#nofin').onclick = () => { $('#cambia').innerHTML = ''; };
   };
   if (quieto) vibrar([300, 150, 300]);
-  if ($('#fin')) $('#fin').onclick = () => { const t = titulo(orden); orden = null; avisoFijo = null; saveOrden(); main(`✅ Gracias ${NOMBRE}. Envío ${t} terminado con ${grabadas} pallet${grabadas > 1 ? 's' : ''}.`); };
+  if ($('#fin')) $('#fin').onclick = () => { const t = titulo(orden); cerrar(docOf(orden)); orden = null; avisoFijo = null; saveOrden(); main(`✅ Gracias ${NOMBRE}. Envío ${t} terminado con ${grabadas} pallet${grabadas > 1 ? 's' : ''}.`); };
   const pick = ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) agregar(f, sig); };
   $('#rec').onchange = pick;
   $('#fil').onchange = pick;
@@ -181,7 +185,8 @@ function pedirNombre(aviso = '') {
 function pedirOrden(aviso = '', err = '') {
   let tipo = 'inv';
   $('#app').innerHTML = `${aviso ? `<div class="warn" style="background:var(--accsoft);border-color:#9BCFB1;color:var(--acc)">${esc(aviso)}</div>` : ''}
-    <div class="card"><div class="t">¿Qué orden es?</div>
+    <div id="ords">${ordsHtml()}</div>
+    <div class="card"><div class="t" id="qt">${ultOrds.length ? 'O busca otra orden' : '¿Qué orden es?'}</div>
     <label class="ghost" id="fotol" style="margin:0 0 4px;font-weight:600">📄 Escanear el papel <span class="m">(lee el número solo)</span><input id="foto" type="file" accept="image/*" capture="environment"></label>
     <div id="scanv" hidden><img id="scimg" alt="Vista previa" style="width:100%;border:1px solid var(--line);border-radius:10px;background:#fff">
       <div class="chips"><button class="chip" id="scok" style="background:var(--grn);color:#fff;border-color:var(--grn)">✅ Guardar</button><button class="chip" id="scrot">↻ Girar</button><button class="chip" id="scmode">🎨 Original</button></div>
@@ -265,8 +270,33 @@ function pedirOrden(aviso = '', err = '') {
     main();
   };
   $('#seguir').onclick = go; $('#num').onkeydown = e => { if (e.key === 'Enter') go(); };
+  // Botón grande con la orden: igual que escribir el número y tocar Seguir.
+  elegirOrden = n => { if ($('#seguir').disabled) return; setTipo('inv'); alt = []; $('#num').value = n; go(); };
+  enlazaOrds(); pintaOrdenes();
   pintaCola();
 }
+
+// ---- Órdenes que Christian está preparando: le salen a Anibal como botones (sin escribir nada) ----
+let ultOrds = [], cargandoOrds = false, elegirOrden = () => {};
+const ordsHtml = () => ultOrds.length ? `<div class="card"><div class="t">🎥 Toca la orden</div>${ultOrds.map(o =>
+  `<button class="go" data-o="${esc(o.n)}" style="font-size:24px;margin-top:8px">🎥 ${esc(o.n)}${o.prueba ? ' (prueba)' : ''}</button>`).join('')}</div>` : '';
+function enlazaOrds() { document.querySelectorAll('[data-o]').forEach(b => b.onclick = () => elegirOrden(b.dataset.o)); }
+async function pintaOrdenes() {
+  if (cargandoOrds || !getCfg() || orden || !$('#ords')) return;
+  cargandoOrds = true;
+  try {
+    const c = cerradas();
+    let xs = (await ordenes()).filter(o => !(c[o.n] && o.fin)); // se va cuando Christian la terminó Y Anibal tocó Terminar envío
+    // Terminadas sin ✓ verdes: solo si todavía no tienen video
+    const sin = xs.filter(o => !o.ini);
+    if (sin.length) { const st = await status(sin.map(o => ({ id: o.n, alt: [] }))).catch(() => ({})); xs = xs.filter(o => o.ini || !(st[o.n]?.videos > 0)); }
+    ultOrds = xs;
+    if (!orden && $('#ords')) { $('#ords').innerHTML = ordsHtml(); enlazaOrds(); $('#qt').textContent = xs.length ? 'O busca otra orden' : '¿Qué orden es?'; }
+  } catch { /* sin internet: se puede escribir el número */ }
+  finally { cargandoOrds = false; }
+}
+setInterval(() => { if (document.visibilityState === 'visible') pintaOrdenes(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pintaOrdenes(); });
 
 function pintaCola() {
   const el = $('#qs'); if (!el) return;

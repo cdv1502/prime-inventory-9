@@ -129,6 +129,17 @@ export async function readNumber(blob, auth) {
   return j; // { factura, so, estimate, cliente, legible }
 }
 
+// ---- Órdenes que Christian está preparando en Audit (solo números) → botones en Pallet ----
+export async function ordenes(cfg = getCfg()) {
+  if (!cfg) return [];
+  const { CONFIG } = await import('../config.js');
+  const r = await fetch(`${CONFIG.url}/functions/v1/read-number`, { method: 'POST', headers: { apikey: CONFIG.key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ op: 'ordenes', pallet: { u: cfg.u, k: cfg.k } }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+  return Array.isArray(j.ordenes) ? j.ordenes : [];
+}
+
 // ---- Papeles escaneados con la app de Drive (carpetas "invoice") → Prime Audit ----
 export const nuevos = (cfg = getCfg()) => call({ a: 'nuevos' }, cfg, 90000).then(j => j.files || []);
 export async function bajar(id, cfg = getCfg()) {

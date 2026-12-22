@@ -12,6 +12,9 @@ export const errTxt = e => /failed to fetch|networkerror|load failed|network/i.t
 
 export function crear(D) {
   const { $, esc, nn, pl, when, read, rpc, tok, config, abrir, ir, hayIA, lugares, lugar } = D;
+  // Primer ✓ verde de una orden → a Anibal le sale en Pallet como botón. Solo guarda número y hora; no cambia marcas ni conteos.
+  const avisadas = new Set();
+  const avisaPallet = n => { if (!n || avisadas.has(n)) return; avisadas.add(n); Promise.resolve().then(() => rpc('audit_pallet', { op:'empezar', p:{ number:n } })).catch(() => avisadas.delete(n)); };
   const pinta = h => { $('#r').innerHTML = h; };
   const ico = n => `<i class="ic i-${n}"></i>`;
   const fila = (t, m, o = {}) => `<${o.a ? `button data-ir="${esc(o.a)}"` : 'div'} class="ro">${o.i ? ico(o.i) : ''}<span class="g"><span class="t">${t}</span>${m ? `<span class="m">${m}</span>` : ''}${o.tag || ''}</span>${o.r ?? (o.a ? '<span class="x">›</span>' : '')}</${o.a ? 'button' : 'div'}>`;
@@ -161,7 +164,7 @@ export function crear(D) {
     const KL = LISTO + d.doc_id; let P = {}; try { P = JSON.parse(localStorage.getItem(KL)) || {}; } catch { /* sin guardar */ }
     const guardaP = () => { try { localStorage.setItem(KL, JSON.stringify(P)); } catch { /* sin espacio */ } };
     const listo = l => P[l.item_id] === Number(l.qty), usaP = () => L.some(listo);
-    const marcaP = (l, si) => { if (si) P[l.item_id] = Number(l.qty); else delete P[l.item_id]; guardaP(); };
+    const marcaP = (l, si) => { if (si) P[l.item_id] = Number(l.qty); else delete P[l.item_id]; guardaP(); if (si) avisaPallet(d.number); };
     const cuenta = () => { const n = L.filter(l => S.c[l.item_id] ? S.c[l.item_id].t !== 'falta' : listo(l)).length; return n === L.length ? `✅ Los ${n} productos están listos.` : `Listos: <b>${n} de ${L.length}</b>`; };
     const cajas = L.reduce((a, l) => a + Number(l.qty), 0);
     const cab = `<div class="card"><div class="t" style="font-size:20px">${esc(d.party)}${lugar(d.number)}</div><div class="m">${esc(d.number)}${d.refs ? ` · ${esc(d.refs)}` : ''} · ${pl(L.length, 'producto', 'productos')} · ${nn(cajas)} cajas</div>${d.status === 'draft' ? '<span class="tg z">Draft en Zoho</span>' : ''}</div>`;
