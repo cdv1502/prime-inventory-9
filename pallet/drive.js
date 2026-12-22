@@ -43,7 +43,7 @@ export async function call(body, cfg = getCfg(), timeout = 120000) {
   } finally { clearTimeout(t); vivos.delete(vivo); }
 }
 
-const DIRECTO = 'pallet.directo.no', DCHUNK = 8 * 1024 * 1024; // pedazos de 8 MB (múltiplo de 256 KB)
+const DIRECTO = 'pallet.directo.no', SIRVE = 'pallet.directo.si', DCHUNK = 8 * 1024 * 1024; // pedazos de 8 MB (múltiplo de 256 KB)
 const b64 = blob => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => bad(r.error); r.readAsDataURL(blob); });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -52,7 +52,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // cancelar(): si devuelve true, se para entre pedazos (lo usa "Mandar con la app Drive"). Una subida que no terminó no deja archivo.
 export async function upload(blob, meta, { st = null, onState = () => {}, onProgress = () => {}, cfg = getCfg(), cancelar = () => false } = {}) {
   const total = blob.size, mime = meta.mime || blob.type || 'application/octet-stream';
-  let s = st?.id ? { ...st } : null, fails = 0, rechazos = 0, reinicios = 0;
+  let s = st?.id ? { ...st } : null, fails = 0, rechazos = 0, reinicios = 0, cortes = 0;
+  const sirvio = () => { cortes = 0; try { localStorage.setItem(SIRVE, '1'); } catch {} };
   // Subida directa teléfono → Drive (sin pasar por el script): más rápida. Si este teléfono no puede, se usa el camino de siempre.
   let directo = Number(localStorage.getItem(DIRECTO) || 0) < Date.now(), fallo = false;
   const begin = async () => { const j = await call({ a: 'start', doc: meta.doc, alt: meta.alt || [], desc: meta.desc ? 1 : 0, sub: meta.sub, name: meta.name, mime, size: total, origin: location.origin }, cfg); s = { id: j.id, next: 0, chunk: j.chunk, url: j.url, folder: j.folder, loc: j.loc || '' }; onState(s); };
@@ -71,10 +72,13 @@ export async function upload(blob, meta, { st = null, onState = () => {}, onProg
         catch (e) {
           s = { ...s, resync: true };
           if (ctl.signal.aborted || navigator.onLine === false) { await sleep(1500); continue; } // pantalla apagada, sin wifi o muy lento: seguir directo, desde donde llegó
-          directo = false; fallo = true; continue; // este teléfono no puede directo: sigue por el script, desde donde llegó
+          // En este teléfono ya funcionó: es un corte del wifi, no un teléfono que no puede. Se prueba directo otra vez.
+          const puede = localStorage.getItem(SIRVE);
+          if (puede && ++cortes <= 4) { await sleep(1500 * cortes); continue; }
+          directo = false; fallo = !puede; continue; // este teléfono no puede directo: sigue por el script, desde donde llegó
         } finally { clearTimeout(t); vivos.delete(vivo); }
-        if (r.status === 200 || r.status === 201) { let id = null; try { id = (await r.json()).id; } catch {} onProgress(total, total); return { ...s, fileId: id }; }
-        if (r.status === 308) { const m = String(r.headers.get('Range') || '').match(/-(\d+)$/); s = { ...s, next: m ? Number(m[1]) + 1 : end }; onState(s); fails = 0; rechazos = 0; continue; }
+        if (r.status === 200 || r.status === 201) { sirvio(); let id = null; try { id = (await r.json()).id; } catch {} onProgress(total, total); return { ...s, fileId: id }; }
+        if (r.status === 308) { sirvio(); const m = String(r.headers.get('Range') || '').match(/-(\d+)$/); s = { ...s, next: m ? Number(m[1]) + 1 : end }; onState(s); fails = 0; rechazos = 0; continue; }
         if (r.status === 404 || r.status === 410) throw new Error('SESION');
         throw new Error('DRIVE ' + r.status);
       }
