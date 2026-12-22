@@ -43,6 +43,20 @@ export function empareja(filas, lineas) {
   }
   return R;
 }
+// Busca dónde cabe la nota: debajo de todo el texto, o a la derecha, debajo del total. Mira los puntos de la imagen: nunca escribe sobre texto, líneas ni dibujos.
+function huecoPara({ cx, it, H, W }, pie, letra) {
+  const S = 200 / 72;
+  for (const [x, px, alto] of [[50, 9.5, 13], [50, 8.5, 11], [310, 9.5, 13], [310, 8.5, 11], [310, 7.5, 9.5]]) {
+    letra(cx, px); const an = Math.max(...pie.map(t => cx.measureText(t).width)) / S, al = alto * pie.length; if (x + an > W - 40) continue;
+    const y0 = Math.max(...it.filter(t => t.y < H - 60 && t.x < x + an && t.x + t.w > x).map(t => t.y + t.h), 60) + 10;
+    for (let y = y0; y + al < H - 40; y += 3) {
+      const d = cx.getImageData((x - 4) * S, (y - 4) * S, (an + 8) * S, (al + 6) * S).data; let a = 255, b = 0;
+      for (let i = 0; i < d.length; i += 4) { const l = d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11; if (l < a) a = l; if (l > b) b = l; }
+      if (b - a < 24) return { x, y, px, alto };
+    }
+  }
+  return null;
+}
 export async function hojasMarcadas(data, { lineas, marca, extras = [], directo = {}, pendiente = {}, bayonne = {}, number = '', enEspera = false, orden = false }) {
   const lib = await import(PDFJS + 'pdf.min.mjs'); lib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
   const pdf = await lib.getDocument({ data }).promise, S = 200 / 72, P = [], M = Object.fromEntries((marca || []).map(m => [m.item_id, m]));
@@ -97,15 +111,15 @@ export async function hojasMarcadas(data, { lineas, marca, extras = [], directo 
       cx.fillText(s, x * S, y * S);
     }
   }
-  // Lo que salió y no está en el invoice, en el espacio libre del final.
+  // Lo que salió y no está en la hoja, en un espacio en blanco de la última página. Solo si no cabe va en una hoja aparte.
   const pie = [...(enEspera ? ['ORDER ON HOLD. NOTHING HAS SHIPPED YET.', 'Check = ready. Gray = waiting or changed.'] : []),
-    ...(extras.length ? [`${enEspera ? 'ALSO SENDING' : 'ALSO SHIPPED'}, NOT ON THIS ${orden ? 'ORDER' : 'INVOICE'}${number ? ` (${number})` : ''}:`, ...extras.map(e => `   ${e.name} — ${f2(e.qty)}`)] : [])];
+    ...(extras.length ? [`${enEspera ? 'ALSO SENDING' : 'ALSO SHIPPED'} (ADDED BY HAND):`, ...extras.map(e => `   ${e.name} — ${f2(e.qty)}`)] : [])];
   if (pie.length) {
-    const u = P[P.length - 1], bajo = Math.max(...u.it.filter(t => t.y < u.H - 60).map(t => t.y + t.h)), alto = 3 + 13 * pie.length;
-    let p = u, y = bajo + 16;
-    if (y + alto > u.H - 60) { const c = document.createElement('canvas'); c.width = u.c.width; c.height = u.c.height; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); p = { c, cx }; P.push(p); y = 60; }
+    const letra = (cx, px) => { cx.font = `bold ${px * S}px "DejaVu Sans", Verdana, Arial, sans-serif`; };
+    let p = P[P.length - 1], h = huecoPara(p, pie, letra);
+    if (!h) { const c = document.createElement('canvas'); c.width = p.c.width; c.height = p.c.height; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); p = { c, cx }; P.push(p); h = { x:50, y:60, px:9.5, alto:13 }; if (number) pie.unshift(number); }
     const { cx } = p; cx.fillStyle = '#000'; cx.textBaseline = 'top'; cx.textAlign = 'left';
-    cx.font = `bold ${9.5 * S}px "DejaVu Sans", Verdana, Arial, sans-serif`; pie.forEach((t, i) => cx.fillText(t, 50 * S, (y + 13 * i) * S));
+    letra(cx, h.px); pie.forEach((t, i) => cx.fillText(t, h.x * S, (h.y + h.alto * i) * S));
   }
   return P.map(p => p.c);
 }
