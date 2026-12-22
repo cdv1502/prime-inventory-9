@@ -263,7 +263,7 @@ function pedirOrden(aviso = '', err = '') {
     if (num.length < 2) { $('#e').textContent = 'Escribe el número.'; return; }
     $('#seguir').disabled = true; $('#seguir').textContent = 'Buscando en Drive…';
     const o = { tipo, num, enDrive:0, alt };
-    try { const s = (await status([{ id: docOf(o), alt }]))[docOf(o)]; if (s?.found) o.enDrive = s.videos || 0; }
+    try { const s = (await status([{ id: docOf(o), alt }]))[docOf(o)]; if (s?.found) o.enDrive = Math.max(s.videos || 0, s.ultima || 0); } // el número más alto, no cuántos hay
     catch (e) { if (/clave/i.test(e.message)) return setup(e.message); /* sin internet: seguimos igual, se sube después */ }
     orden = o; saveOrden();
     paginas.forEach((b, i) => agregarPapel(b, i + 1));

@@ -143,10 +143,12 @@ function findOrCreate_(num, alt) {
 }
 
 function count_(folder) {
-  let n = 0, de = 0; if (!folder) return { n: 0, de: 0 };
+  let n = 0, de = 0, ult = 0; if (!folder) return { n: 0, de: 0, ult: 0 };
   const it = folder.getFiles();
-  while (it.hasNext()) { const x = it.next(); n++; const mm = x.getName().match(/pallet\s*\d+\s*de\s*(\d+)/i); if (mm) de = Math.max(de, +mm[1]); }
-  return { n: n, de: de };
+  while (it.hasNext()) { const x = it.next(), nom = x.getName(); n++;
+    const mm = nom.match(/pallet\s*\d+\s*de\s*(\d+)/i); if (mm) de = Math.max(de, +mm[1]);
+    const u = nom.match(/^pallet\s*(\d{1,3})\b/i); if (u) ult = Math.max(ult, +u[1]); } // número más alto ya grabado (no se repite)
+  return { n: n, de: de, ult: ult };
 }
 
 // docs = [{ id:'INV-18846', alt:['SO-08927'], files?:true }]  →  { 'INV-18846': { found, url, videos, esperadas, papeles, files? } }
@@ -157,7 +159,7 @@ function status_(docs) {
     let f = null; for (let i = 0; i < cands.length && !f; i++) f = m[key_(cands[i])] || null;
     if (!f) { res[d.id] = { found: false }; return; }
     const inv = sub_(f, 'invoice', false), v = count_(sub_(f, 'videos', false)), p = count_(inv);
-    res[d.id] = { found: true, name: f.getName(), url: f.getUrl(), videos: v.n, esperadas: v.de, papeles: p.n };
+    res[d.id] = { found: true, name: f.getName(), url: f.getUrl(), videos: v.n, ultima: v.ult, esperadas: v.de, papeles: p.n };
     if (d.files) res[d.id].files = papeles_(inv); // "Buscar el error" de Prime Audit: trae los papeles de esta factura
   });
   return res;
