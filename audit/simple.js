@@ -1,0 +1,315 @@
+// Prime Audit · pantallas simples: Hoy, Órdenes, Marcar solo lo que cambió, órdenes en espera, y lo que Audit hizo solo.
+// Lo que no se toca salió como dice la factura. Todo se guarda de una sola vez (audit_simple) y con un número único:
+// tocar dos veces, o repetir después de quedarse sin internet, guarda una sola marca.
+import { hojasMarcadas } from './papel.js';
+
+const BORR = 'audit.borrador.';
+const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
+export const corto = n => String(n || '').replace(/^INV-/, '');
+const RED = 'Sin internet. Lo que marcaste está guardado en este teléfono: cuando vuelva la señal, toca otra vez.';
+export const errTxt = e => /failed to fetch|networkerror|load failed|network/i.test(e?.message || '') ? RED : (e?.message || String(e));
+
+export function crear(D) {
+  const { $, esc, nn, pl, when, read, rpc, tok, config, abrir, ir, hayIA } = D;
+  const pinta = h => { $('#r').innerHTML = h; };
+  const ico = n => `<i class="ic i-${n}"></i>`;
+  const fila = (t, m, o = {}) => `<${o.a ? `button data-ir="${esc(o.a)}"` : 'div'} class="ro">${o.i ? ico(o.i) : ''}<span class="g"><span class="t">${t}</span>${m ? `<span class="m">${m}</span>` : ''}${o.tag || ''}</span>${o.r ?? (o.a ? '<span class="x">›</span>' : '')}</${o.a ? 'button' : 'div'}>`;
+  const lista = h => `<div class="lst">${h}</div>`;
+  const grupo = (c, t, n, h) => `<h2 class="gt"><span class="pt p${c}"></span>${t}<em>${n}</em></h2>${h}`;
+  const falla = t => `<div class="card bad"><div class="t">⚠️ No pude leer: ${esc(t)}</div><div class="m">No significa que no haya nada. Toca Hoy otra vez en un momento.</div></div>`;
+  // data-ir="doc:INV-1" abre la factura; "tab:mas" cambia de pantalla.
+  const enlaza = (raiz = document) => raiz.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => {
+    const [k, ...v] = b.dataset.ir.split(':'), x = v.join(':'); if (k === 'doc') abrir(x); else ir(x);
+  });
+  const difTxt = v => `${esc(v.name)}: Zoho dice <b>${nn(v.zoho)}</b>, salió <b>${v.salio == null ? '?' : nn(v.salio)}</b>${v.dudoso ? ' ❓' : ''}`;
+
+  async function datos() {
+    const [rev, prep, sin, hecho] = await Promise.all([
+      rpc('audit_revisar', { op:'lista', p:{} }), rpc('audit_prep', { op:'lista', p:{} }),
+      read('despachos', { filtro:'sin_marcar', kind:'inv', q:'' }), rpc('audit_simple', { op:'hecho', p:{ dias:7 } }),
+    ].map(p => p.then(r => r ?? { error:new Error('sin respuesta') }).catch(e => ({ error:e }))));
+    for (const [o, ks] of [[prep, ['por_preparar', 'esperando', 'sin_papel']], [hecho, ['hechas', 'deshechas']]]) if (!o.error) for (const k of ks) o[k] ??= [];
+    const hoyEs = t => new Date(t).toLocaleDateString('sv-SE', { timeZone:'America/New_York' }) === new Date().toLocaleDateString('sv-SE', { timeZone:'America/New_York' });
+    const nums = new Set((rev.error ? [] : rev).map(x => x.number));
+    const conPapel = sin.error ? [] : sin.filter(x => x.fotos && !nums.has(x.number));
+    const solas = hecho.error ? [] : hecho.hechas.filter(x => x.sola && x.ultima);
+    return { rev, prep, sin, hecho, conPapel, solas, solasHoy:solas.filter(x => hoyEs(x.marked_at)) };
+  }
+  const filaPrep = x => fila(`${esc(x.party)}`, `${esc(corto(x.number))} · ${pl(x.lineas, 'producto', 'productos')}${x.cajas != null ? ` · ${nn(x.cajas)} cajas` : ''}`, { a:'doc:' + x.number, tag:x.status === 'draft' ? '<span class="tg z">Draft en Zoho</span>' : '' });
+  const filaEspera = x => fila(esc(x.party), `${esc(corto(x.number))} · desde ${when(x.desde)}${x.pendientes?.length ? ` · ${x.parcial ? 'se manda después' : 'falta'}: ${x.pendientes.map(f => esc(f.name)).join(', ')}` : ' · anota qué producto esperas'}`, { a:'doc:' + x.number });
+  const filaPapel = x => fila(esc(x.party), esc(corto(x.number)), { a:'doc:' + x.number });
+  const revCard = x => { const facil = x.diffs.length <= 2; return facil
+    ? `<div class="card"><div class="t">${esc(x.party)} · ${esc(corto(x.number))}</div><div class="m">${x.reemplaza?.length ? 'El jefe la borró y la hizo de nuevo. ' : ''}${x.diffs.map(difTxt).join('<br>')}</div>
+        <button class="sb go2" data-ir="doc:${esc(x.number)}" style="width:100%;margin-top:10px">Ver y decidir</button></div>`
+    : lista(fila(`${esc(x.party)} · ${esc(corto(x.number))}`, `${x.reemplaza?.length ? 'El jefe la hizo de nuevo · ' : ''}${x.diffs.length} productos no cuadran${x.diffs.some(v => v.dudoso) ? ' · hay dudas ❓' : ''}`, { a:'doc:' + x.number })); };
+
+  async function hoy(extra) {
+    const d = await datos(), g = [];
+    if (!$('#r')) return;
+    const n = d.rev.error ? '?' : d.rev.length;
+    g.push(d.rev.error ? falla('facturas para revisar') : grupo(1, 'Para revisar', n, n ? d.rev.map(revCard).join('') : '<p class="help">✅ Nada para revisar.</p>'));
+    if (d.prep.error) g.push(falla('órdenes por preparar y en espera'));
+    else {
+      if (d.prep.por_preparar.length) g.push(grupo(2, 'Por preparar', d.prep.por_preparar.length, lista(d.prep.por_preparar.map(filaPrep).join(''))));
+      const r = [];
+      if (d.prep.esperando.length) r.push(fila('<span class="pt p3"></span>Esperando mercancía', '', { a:'tab:lista', r:`<b class="q">${d.prep.esperando.length}</b><span class="x">›</span>` }));
+      if (d.conPapel.length) r.push(fila('<span class="pt p4"></span>Con papel, sin marcar', '', { a:'tab:lista', r:`<b class="q">${d.conPapel.length}</b><span class="x">›</span>` }));
+      if (d.prep.sin_papel.length) r.push(fila('<span class="pt p4"></span>Falta el papel', '', { a:'tab:lista', r:`<b class="q">${d.prep.sin_papel.length}</b><span class="x">›</span>` }));
+      if (!d.hecho.error) r.push(fila('<span class="pt p5"></span>Hecho solo hoy', '', { a:'tab:hecho', r:`<b class="q">${d.solasHoy.length}</b><span class="x">›</span>` }));
+      g.push(`<div style="height:12px"></div>${lista(r.join(''))}`);
+    }
+    if (d.hecho.error) g.push(falla('lo que Audit hizo solo'));
+    if (d.sin.error) g.push(falla('facturas sin marcar'));
+    pinta(`<div class="stop"><b>${n}</b><div><div class="a">${n === 1 ? 'factura te necesita' : 'facturas te necesitan'}</div><div class="s">${n === 0 ? 'Nada por decidir.' : n === '?' ? 'No pude leerlas.' : 'Lo demás se hace solo.'}</div></div></div>
+      <div id="avisos">${extra || ''}</div>${g.join('')}`);
+    enlaza($('#r'));
+  }
+
+  async function ordenes() {
+    $('#m').innerHTML = `<div class="chips"><button class="chip on">Ventas</button><button class="chip" data-ir="tab:llegadas">Compras (P.O.)</button></div><div id="r">Cargando…</div>`;
+    enlaza($('#m'));
+    const [d, so] = await Promise.all([datos(), rpc('audit_ordenes', { op:'estado', p:{} }).catch(() => null)]);
+    if (!$('#r') || document.body.dataset.t !== 'lista') return;
+    const g = [];
+    g.push(d.rev.error ? falla('facturas para revisar') : grupo(1, 'Para revisar', d.rev.length, d.rev.length ? lista(d.rev.map(x => fila(esc(x.party), `${esc(corto(x.number))} · ${pl(x.diffs.length, 'producto no cuadra', 'productos no cuadran')}`, { a:'doc:' + x.number })).join('')) : '<p class="help">✅ Nada.</p>'));
+    if (d.prep.error) g.push(falla('por preparar y en espera'));
+    else {
+      g.push(grupo(2, 'Por preparar', d.prep.por_preparar.length, d.prep.por_preparar.length ? lista(d.prep.por_preparar.map(filaPrep).join('')) : '<p class="help">Nada por preparar.</p>'));
+      g.push(grupo(3, 'Esperando mercancía', d.prep.esperando.length, d.prep.esperando.length ? lista(d.prep.esperando.map(filaEspera).join('')) : '<p class="help">Ninguna en espera.</p>'));
+      if (d.conPapel.length) g.push(grupo(4, 'Con papel, sin marcar', d.conPapel.length, lista(d.conPapel.map(filaPapel).join('')) + `<p class="help">${hayIA ? 'Audit lee los papeles nuevos solo, en unos minutos. Si no puede, márcala tú.' : ''}</p>`));
+      if (d.prep.sin_papel.length) g.push(grupo(4, 'Falta el papel', d.prep.sin_papel.length, lista(d.prep.sin_papel.map(filaPapel).join('') + fila('Marcar varias de una vez', 'Elige las que salieron completas', { a:'tab:despachos' }))));
+    }
+    if (so) g.push(grupo(3, 'Sin factura todavía', so.ordenes ?? '', lista(fila('Sales Orders y facturas en Draft', 'Zoho todavía no bajó ese stock', { a:'tab:ordenes' }))));
+    g.push(grupo(5, 'Completas', '', lista(fila('Ver todas las facturas', 'Últimos 14 días', { a:'tab:todas' }))));
+    pinta(g.join('')); enlaza($('#r'));
+  }
+
+  function mas() {
+    const L = [['clipboard-list', 'Reporte para el jefe', 'Casos y facturas para corregir', 'reporte'], ['book-open-text', 'Lo que Audit hizo solo', 'Con el porqué y Deshacer', 'hecho'],
+      ['package', 'Conteo oficial', 'Lo que se movió en Zoho mientras cuentas', 'conteo'], ['square-check', '¿Zoho quedó igual al conteo?', '', 'cuadre'],
+      ['file-pen-line', 'Órdenes sin factura', 'Sales Orders y facturas en Draft', 'ordenes'], ['circle-plus', 'Agregados a mano', 'Falta que el jefe los ponga en Zoho', 'agregados'],
+      ['folder-open', 'Casos', '', 'casos'], ['bell', 'Alertas de Zoho', 'Para investigar, no para cada día', 'alertas'], ['search', 'Buscar un producto', '', 'producto'],
+      ['book-open-text', 'Historia de un producto', 'Llegó vs vendido', 'historia'], ['eye-off', 'Productos ocultos', '', 'ocultos'], ['house', 'Inicio de antes', 'Números, crédito de la IA y avisos', 'clasico']];
+    $('#m').innerHTML = `<h2 class="gt">Más</h2>${lista(L.map(([i, t, m, a]) => fila(t, m, { i, a:'tab:' + a })).join(''))}`;
+    enlaza($('#m'));
+  }
+
+  // ---- Lo que Audit hizo solo (y tus marcas), con Deshacer ----
+  async function hecho() {
+    $('#m').innerHTML = '<div id="r">Cargando…</div>';
+    let vista = 'solas';
+    const go = async (msg = '') => {
+      let h; try { h = await rpc('audit_simple', { op:'hecho', p:{ dias:14 } }); } catch (e) { pinta(`<p class="err">${esc(errTxt(e))}</p>`); return; }
+      if (!$('#r')) return;
+      const X = h.hechas.filter(x => vista === 'solas' ? x.sola : !x.sola);
+      const card = x => `<div class="card"><button class="link t" data-ir="doc:${esc(x.number)}">${esc(x.party || '')} · ${esc(corto(x.number))}</button><br>
+        <span class="tg ${x.estado === 'completo' ? 'g' : 'y'}">${x.estado === 'completo' ? 'Completa' : x.estado === 'falto' ? 'Con diferencias' : 'Con cambio'}</span><span class="tg">${when(x.marked_at)}</span>
+        <div class="m" style="margin-top:6px"><b>Por qué:</b> ${x.sola ? `${pl(x.productos, 'producto igual', 'productos iguales')} en Zoho y en lo que ya sabíamos. ${esc(x.nota.replace(/ \(Audit lo revisó solo\)$/, ''))}.` : x.de_orden ? 'Pasó sola desde tu marca en la orden.' : 'La marcaste tú.'}
+        ${x.cambios.map(c => `<br>• ${esc(c.name)}: pide ${nn(c.facturado)}, salió <b>${nn(c.salio)}</b>${c.cambio_por ? ` · en su lugar ${esc(c.cambio_por)} ${nn(c.cambio_qty)}` : ''}`).join('')}</div>
+        ${x.ultima ? `<div class="two"><button class="sb sm" data-ir="doc:${esc(x.number)}">Ver la factura</button><button class="sb sm" data-des="${x.id}" data-doc="${esc(x.doc_id)}">Deshacer</button></div>` : '<div class="m">Después hay otra marca más nueva.</div>'}</div>`;
+      pinta(`${msg}<div class="chips"><button class="chip ${vista === 'solas' ? 'on' : ''}" data-v="solas">Audit solo</button><button class="chip ${vista === 'mias' ? 'on' : ''}" data-v="mias">Las tuyas</button></div>
+        ${X.length ? X.map(card).join('') : '<p class="help">Nada en los últimos 14 días.</p>'}
+        ${h.deshechas.length ? `<h2 class="gt">Deshechas<em>${h.deshechas.length}</em></h2>${lista(h.deshechas.map(u => fila(esc(corto(u.number)), `Deshecha ${when(u.at)}`, { a:'doc:' + u.number })).join(''))}` : ''}`);
+      enlaza($('#r'));
+      document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { vista = b.dataset.v; go(); });
+      document.querySelectorAll('[data-des]').forEach(b => { const req = uuid(); b.onclick = () => confirma(b, async () => { await rpc('audit_simple', { op:'deshacer', p:{ req, doc_id:b.dataset.doc, id:Number(b.dataset.des) } });
+        await go('<p class="help pos">✓ Deshecha. La factura vuelve a quedar sin marcar, o con la marca anterior.</p>'); }); });
+    };
+    go();
+  }
+  // Deshacer (y lo que no se deshace fácil) pide un segundo toque en el mismo botón.
+  function confirma(b, fn) {
+    if (!b.dataset.seg) { b.dataset.seg = b.textContent; b.textContent = '¿Seguro? Toca otra vez'; b.classList.add('go2'); setTimeout(() => { if (b.isConnected && b.dataset.seg && !b.disabled) { b.textContent = b.dataset.seg; delete b.dataset.seg; b.classList.remove('go2'); } }, 5000); return; }
+    b.disabled = true; b.textContent = 'Un momento…';
+    fn().catch(e => { b.disabled = false; b.textContent = b.dataset.seg; delete b.dataset.seg; b.classList.remove('go2'); b.parentElement.querySelectorAll('.err').forEach(z => z.remove()); b.insertAdjacentHTML('afterend', `<p class="err">${esc(errTxt(e))}</p>`); });
+  }
+
+  // ---- Marcar solo lo que cambió ----
+  // previo: valores que vienen de «Modificar» { item_id: salio }.
+  async function marcar(number, { previo, fuera, paso } = {}) {
+    $('#m').innerHTML = '<div id="r">Cargando…</div>';
+    let x, v, p;
+    try {
+      x = await read('documento', { q:number, kind:'inv' }); if (!x?.doc) throw new Error('No encontré esa factura.');
+      [v, p] = await Promise.all([rpc('audit_simple', { op:'ver', p:{ doc_id:x.doc.doc_id } }), rpc('audit_prep', { op:'ver', p:{ doc_id:x.doc.doc_id } })]);
+    } catch (e) { pinta(`<p class="err">${esc(errTxt(e))}</p>`); return; }
+    const d = x.doc, L = x.lineas, K = BORR + d.doc_id, base = x.despacho?.id ?? null, por = Object.fromEntries(L.map(l => [l.item_id, l]));
+    const enEspera = p?.pendiente === 'esperando';
+    if (!L.length) { pinta('<p class="err">Audit todavía no leyó los productos de esta factura. Prueba en unos minutos.</p>'); return; }
+    // S.c[item] = { t:'no'|'cant'|'cambio'|'falta', salio, ci, cn, cq, espera }
+    let S = { c:{}, ex:[], dir:{}, req:uuid() };
+    const deLineas = lin => { for (const y of lin || []) { const l = por[y.item_id]; if (!l && !y.extra) continue; const s = Number(y.salio);
+      if (y.extra) S.ex.push({ item_id:y.item_id, name:y.name, qty:Number(y.qty) });
+      else if (y.cambio_item_id) S.c[l.item_id] = { t:'cambio', salio:s, ci:y.cambio_item_id, cn:y.cambio_por, cq:Number(y.cambio_qty) };
+      else if (s !== Number(l.qty)) S.c[l.item_id] = { t:s === 0 ? 'no' : 'cant', salio:s }; } };
+    let borr = null; try { borr = JSON.parse(localStorage.getItem(K)); } catch { /* sin borrador */ }
+    let nota = '';
+    if (previo) for (const [i, s] of Object.entries(previo)) { if (por[i] && Number(s) !== Number(por[i].qty)) S.c[i] = { t:Number(s) === 0 ? 'no' : 'cant', salio:Number(s) }; }
+    if (previo) S.ex = (fuera || []).filter(f => f.qty > 0);
+    else if (borr && borr.v === d.zoho_modified && borr.base === base) { S = borr.S; nota = 'Seguimos donde te quedaste.'; }
+    else { deLineas(enEspera && p.preparado?.length ? p.preparado : x.despacho?.lineas);
+      if (enEspera) for (const f of p.lineas || []) if (por[f.item_id]) { const q = Number(f.qty_pendiente); S.c[f.item_id] = { t:'falta', espera:q, salio:Number(por[f.item_id].qty) - q }; }
+      if (borr) { nota = 'La factura cambió desde que la empezaste: revisa tus marcas.'; localStorage.removeItem(K); } }
+    const guarda = () => { S.req = uuid(); try { localStorage.setItem(K, JSON.stringify({ v:d.zoho_modified, base, S })); } catch { /* sin espacio */ } };
+    const olvida = () => localStorage.removeItem(K);
+    const cajas = L.reduce((a, l) => a + Number(l.qty), 0);
+    const cab = `<div class="card"><div class="t" style="font-size:20px">${esc(d.party)}</div><div class="m">${esc(d.number)}${d.refs ? ` · ${esc(d.refs)}` : ''} · ${pl(L.length, 'producto', 'productos')} · ${nn(cajas)} cajas</div>${d.status === 'draft' ? '<span class="tg z">Draft en Zoho</span>' : ''}</div>`;
+    const txt = (l, c) => c.t === 'cambio' ? `Salió <b>${nn(c.salio)}</b> · se mandó <b>${esc(c.cn)} ${nn(c.cq)}</b>` : c.t === 'falta' ? `Falta por llegar <b>${nn(c.espera)}</b>` : `La factura pide ${nn(l.qty)} · Salió <b>${nn(c.salio)}</b>`;
+    const cambios = () => L.filter(l => S.c[l.item_id]);
+    const faltan = () => L.filter(l => S.c[l.item_id]?.t === 'falta');
+
+    function pasoLista() {
+      const n = cambios().length + S.ex.length;
+      pinta(`${cab}${nota ? `<p class="help pos">${nota}</p>` : ''}<p class="help" style="font-size:15px">Toca <b>solo</b> lo que no salió como dice la factura.</p>
+        ${L.length > 12 ? '<input id="mq" type="search" placeholder="Buscar producto o número" style="width:100%;margin-bottom:10px">' : ''}
+        ${lista(L.map((l, i) => { const c = S.c[l.item_id]; return `<button class="ro ${c ? 'cam2' : ''}" data-it="${esc(l.item_id)}" data-b="${esc(`${l.pos ?? i + 1} ${l.name} ${l.sku || ''}`.toLowerCase())}"><span class="g"><span class="t">${l.pos ?? i + 1} · ${esc(l.name)}</span>${c ? `<span class="m">${txt(l, c)}</span>` : ''}</span><b class="q">${nn(c ? c.salio : l.qty)}</b><span class="x">›</span></button>`; }).join(''))}
+        ${S.ex.length ? `<h2 class="gt">También salió<em>${S.ex.length}</em></h2>${lista(S.ex.map((e, i) => `<div class="ro"><span class="g"><span class="t">${esc(e.name)}</span><span class="m">No está en la factura</span></span><b class="q">${nn(e.qty)}</b><button class="link" data-xq="${i}">Quitar</button></div>`).join(''))}` : ''}
+        <p style="margin:14px 2px"><button class="link" id="mas1">➕ Salió un producto que no está en la factura</button></p>
+        <div style="height:80px"></div><button class="fijo" id="listo">${n ? `Seguir · ${pl(n, 'cambio', 'cambios')}` : 'Listo · todo salió como dice'}</button>`);
+      nota = '';
+      const busca = $('#mq'); if (busca) busca.oninput = () => { const w = busca.value.toLowerCase().split(/\s+/).filter(Boolean); document.querySelectorAll('[data-it]').forEach(b => { b.hidden = !w.every(z => b.dataset.b.includes(z)); }); };
+      document.querySelectorAll('[data-it]').forEach(b => b.onclick = () => hoja(por[b.dataset.it]));
+      document.querySelectorAll('[data-xq]').forEach(b => b.onclick = () => { S.ex.splice(+b.dataset.xq, 1); guarda(); pasoLista(); });
+      $('#mas1').onclick = () => agrega(); $('#listo').onclick = () => { pasoFinal(); scrollTo(0, 0); };
+    }
+    // Hoja de abajo: qué pasó con ese producto.
+    const cierra = () => { $('#velo')?.remove(); $('#hoja')?.remove(); };
+    const abreHoja = h => { cierra(); $('#m').insertAdjacentHTML('beforeend', `<div class="velo" id="velo"></div><div class="hoja" id="hoja" role="dialog" aria-modal="true">${h}<div class="m" id="hst"></div><button class="link" id="hno" style="display:block;margin:14px auto 0">Cancelar</button></div>`); $('#velo').onclick = $('#hno').onclick = cierra; };
+    const pon = (l, c) => { const y = document.scrollingElement.scrollTop; if (c) S.c[l.item_id] = c; else delete S.c[l.item_id]; delete S.dir[l.item_id]; guarda(); cierra(); pasoLista(); scrollTo(0, y); };
+    const numero = (id, val, max) => `<div class="qty"><button class="sb" data-q="-1">−</button><input id="${id}" type="number" inputmode="decimal" min="0" ${max != null ? `max="${max}"` : ''} step="any" value="${val}" aria-label="Cajas"><button class="sb" data-q="1">+</button></div>`;
+    const conNumero = () => document.querySelectorAll('#hoja .qty').forEach(q => { const i = q.querySelector('input'); q.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { i.value = Math.max(0, +(Number(i.value || 0) + Number(b.dataset.q)).toFixed(3)); i.dispatchEvent(new Event('input')); }); });
+    const lee = id => { const s = $('#' + id).value; const n = Number(s); return s === '' || !Number.isFinite(n) || n < 0 ? null : n; };
+    const mal = t => { $('#hst').innerHTML = `<span class="err">${t}</span>`; };
+    function hoja(l) {
+      const c = S.c[l.item_id], tit = `<div class="t" style="font-size:19px;font-weight:750">${esc(l.name)}</div><div class="m">La factura pide ${nn(l.qty)}</div>`;
+      abreHoja(`${tit}${c ? '<button class="sb ok" id="h0">Salió completo</button>' : ''}<button class="sb" id="h1">No salió</button><button class="sb" id="h2">Salió otra cantidad</button><button class="sb" id="h3">Se mandó otro producto</button>${p?.liberado_at ? '' : '<button class="sb" id="h4">Falta por llegar</button>'}`);
+      if (c) $('#h0').onclick = () => pon(l, null);
+      $('#h1').onclick = () => pon(l, { t:'no', salio:0 });
+      $('#h2').onclick = () => { abreHoja(`${tit}<p class="m" style="margin-top:12px">¿Cuántas cajas salieron?</p>${numero('hq', c?.t === 'cant' ? c.salio : nn(l.qty))}<button class="sb go2" id="hok">Guardar</button>`); conNumero(); $('#hq').select();
+        $('#hok').onclick = () => { const n = lee('hq'); if (n == null) return mal('Escribe un número.'); pon(l, n === Number(l.qty) ? null : { t:n === 0 ? 'no' : 'cant', salio:n }); }; };
+      if ($('#h4')) $('#h4').onclick = () => { abreHoja(`${tit}<p class="m" style="margin-top:12px">¿Cuántas cajas faltan por llegar?</p>${numero('hq', c?.t === 'falta' ? c.espera : nn(l.qty), l.qty)}<button class="sb go2" id="hok">Guardar</button>`); conNumero();
+        $('#hok').onclick = () => { const n = lee('hq'); if (!n || n > Number(l.qty)) return mal(`Escribe un número entre 1 y ${nn(l.qty)}.`); pon(l, { t:'falta', espera:n, salio:+(Number(l.qty) - n).toFixed(3) }); }; };
+      $('#h3').onclick = () => elige(`${tit}<p class="m" style="margin-top:12px">¿Qué se mandó en su lugar?</p>`, l.item_id, it => {
+        abreHoja(`${tit}<p class="m" style="margin-top:12px">Se mandó <b>${esc(it.name)}</b>. ¿Cuántas cajas?</p>${numero('hq', nn(l.qty))}<p class="m" style="margin-top:12px">¿Y cuántas salieron de ${esc(l.name)}?</p>${numero('hs', 0, l.qty)}<button class="sb go2" id="hok">Guardar</button>`); conNumero();
+        let tocado = false; $('#hs').oninput = () => { tocado = true; }; $('#hq').oninput = () => { if (!tocado) $('#hs').value = Math.max(0, +(Number(l.qty) - Number($('#hq').value || 0)).toFixed(3)); };
+        $('#hok').onclick = () => { const q = lee('hq'), s = lee('hs'); if (!q || s == null) return mal('Escribe cuántas cajas.'); pon(l, { t:'cambio', salio:s, ci:it.item_id, cn:it.name, cq:q }); }; });
+    }
+    function elige(tit, menos, fn) {
+      abreHoja(`${tit}<input id="hb" type="search" placeholder="Busca el producto" style="width:100%;margin-top:8px"><div class="res" id="hres"></div>`); $('#hb').focus();
+      let t, turno = 0; $('#hb').oninput = () => { clearTimeout(t); t = setTimeout(async () => { const q = $('#hb')?.value.trim() || '', k = ++turno; if (q.length < 2) return;
+        try { const xs = (await rpc('audit_items', { q })).filter(i => i.item_id !== menos); if (k !== turno || !$('#hres')) return;
+          $('#hres').innerHTML = xs.length ? xs.map((i, z) => `<button class="opt" data-o="${z}">${esc(i.name)}</button>`).join('') : '<div class="m">No encontrado</div>';
+          $('#hres').querySelectorAll('[data-o]').forEach(b => b.onclick = () => fn(xs[+b.dataset.o])); } catch (e) { if ($('#hst')) mal(esc(errTxt(e))); } }, 300); };
+    }
+    function agrega() {
+      elige('<div class="t" style="font-size:19px;font-weight:750">¿Qué más salió?</div>', null, it => {
+        if (por[it.item_id]) { abreHoja(`<div class="t">${esc(it.name)}</div><p class="m">Ese producto sí está en la factura (pide ${nn(por[it.item_id].qty)}). Escribe cuántas cajas salieron en total.</p>${numero('hq', nn(por[it.item_id].qty))}<button class="sb go2" id="hok">Guardar</button>`); conNumero();
+          $('#hok').onclick = () => { const l = por[it.item_id], n = lee('hq'); if (n == null) return mal('Escribe un número.'); pon(l, n === Number(l.qty) ? null : { t:n === 0 ? 'no' : 'cant', salio:n }); }; return; }
+        abreHoja(`<div class="t" style="font-size:19px;font-weight:750">${esc(it.name)}</div><p class="m">¿Cuántas cajas salieron?</p>${numero('hq', 1)}<button class="sb go2" id="hok">Guardar</button>`); conNumero();
+        $('#hok').onclick = () => { const n = lee('hq'); if (!n) return mal('Escribe cuántas cajas.'); const y = S.ex.find(e => e.item_id === it.item_id); if (y) y.qty = n; else S.ex.push({ item_id:it.item_id, name:it.name, qty:n }); guarda(); cierra(); pasoLista(); }; });
+    }
+
+    const lineas = f => L.map(l => { const c = S.c[l.item_id]; const r = { item_id:l.item_id, salio:c ? f(l, c) : Number(l.qty) };
+      if (c?.t === 'cambio') Object.assign(r, { cambio_item_id:c.ci, cambio_por:c.cn, cambio_qty:c.cq }); return r; });
+    // Revisar antes de terminar. Muestra también lo que NO tocó, para que un olvido se note.
+    function pasoFinal() {
+      const C = cambios(), F = faltan(), otros = L.filter(l => !S.c[l.item_id]);
+      // ¿Lo mandó el proveedor directo al cliente? Se pregunta solo si hay un P.O. igual sin recibir.
+      const dirs = C.filter(l => S.c[l.item_id].t === 'no' && v.directo?.[l.item_id] && !v.directo[l.item_id].estado);
+      const sal = C.filter(l => S.c[l.item_id].t !== 'falta');
+      const ya = v.extras.length ? `<div class="m" style="margin:8px 2px">Ya estaba agregado a mano: ${v.extras.map(e => `${esc(e.name)} ${nn(e.qty)}`).join(', ')}.</div>` : '';
+      pinta(`<button class="link" id="volver" style="margin:0 2px 10px">← Seguir marcando</button>${cab}
+        ${F.length ? `<h2 class="gt"><span class="pt p3"></span>Falta por llegar<em>${pl(F.length, 'producto', 'productos')}</em></h2>${enEspera && paso === 'asi' ? F.map(l => { const c = S.c[l.item_id]; return `<div class="card"><div class="t">${esc(l.name)}</div><div class="m">La factura pide ${nn(l.qty)} · Sale <b>${nn(c.salio)}</b></div><p style="margin:10px 0 0;font-weight:650">¿Qué pasa con ${Number(c.espera) === 1 ? 'la que falta' : `las ${nn(c.espera)} que faltan`}?</p>
+            <div class="two"><button class="sb ${c.modo === 'no_va' ? 'go2' : ''}" data-md="no_va" data-mi="${esc(l.item_id)}">Ya no se manda</button><button class="sb ${c.modo === 'despues' ? 'go2' : ''}" data-md="despues" data-mi="${esc(l.item_id)}">Se manda después</button></div></div>`; }).join('')
+          : lista(F.map(l => fila(esc(l.name), `La factura pide ${nn(l.qty)}`, { r:`<b class="q">${nn(S.c[l.item_id].espera)}</b>` })).join(''))}` : ''}
+        ${sal.length || S.ex.length ? `<h2 class="gt">Cambios<em>${sal.length + S.ex.length}</em></h2>${lista(sal.map(l => fila(esc(l.name), txt(l, S.c[l.item_id]))).join('') + S.ex.map(e => fila(esc(e.name), `Salió <b>${nn(e.qty)}</b> · no está en la factura`)).join(''))}` : ''}${ya}
+        ${dirs.map(l => `<div class="warnbox" style="margin-top:12px">🚚 <b>${esc(l.name)}</b>: hay un P.O. igual sin recibir (${esc(v.directo[l.item_id].po || v.directo[l.item_id].bill)}${v.directo[l.item_id].vendor ? `, ${esc(v.directo[l.item_id].vendor)}` : ''}). ¿Lo mandó el proveedor directo al cliente?
+            <div class="two"><button class="sb ${S.dir[l.item_id] === 'si' ? 'go2' : ''}" data-dr="si" data-di="${esc(l.item_id)}">Sí, fue directo</button><button class="sb ${S.dir[l.item_id] === 'no' ? 'go2' : ''}" data-dr="no" data-di="${esc(l.item_id)}">No, faltó</button></div></div>`).join('')}
+        <details class="lst otros"><summary class="ro"><span class="g"><span class="t">${F.length ? 'Ya preparado: ' : ''}${pl(otros.length, 'producto completo', 'productos completos')}</span><span class="m">No los tocaste. Toca para verlos.</span></span><span class="x">›</span></summary>${otros.map(l => fila(esc(l.name), '', { r:`<b class="q">${nn(l.qty)}</b>` })).join('')}</details>
+        <div id="fin">${F.length && !(enEspera && paso === 'asi') ? '<button class="sb go2 big" id="espera">Dejar en espera</button><p class="help">No se imprime nada y nada cuenta como salido.</p>'
+          : `<button class="sb ok big" id="fi">Terminar e imprimir invoice</button><button class="sb big" id="fs">Terminar sin imprimir</button><p class="help">Queda guardado en Audit. Puedes corregirlo después.</p>`}<div id="fst"></div></div>`);
+      $('#volver').onclick = pasoLista;
+      document.querySelectorAll('[data-md]').forEach(b => b.onclick = () => { S.c[b.dataset.mi].modo = b.dataset.md; guarda(); pasoFinal(); });
+      document.querySelectorAll('[data-dr]').forEach(b => b.onclick = () => { S.dir[b.dataset.di] = b.dataset.dr; guarda(); pasoFinal(); });
+      const falta = () => dirs.some(l => !S.dir[l.item_id]) ? 'Primero contesta si fue envío directo del proveedor.' : F.some(l => enEspera && paso === 'asi' && !S.c[l.item_id].modo) ? 'Primero elige qué pasa con lo que falta.' : '';
+      const manda = async (bt, fn, luego) => {
+        const f = falta(); if (f) { $('#fst').innerHTML = `<p class="err">${f}</p>`; return; }
+        const T = document.querySelectorAll('#fin button'); if (T[0].disabled) return; T.forEach(b => { b.disabled = true; }); $('#volver').hidden = true; const t0 = bt.textContent; bt.textContent = 'Guardando…';
+        try { const r = await fn(); olvida(); luego(r); }
+        catch (e) { if (!$('#fst')) return; T.forEach(b => { b.disabled = false; }); $('#volver').hidden = false; bt.textContent = t0; $('#fst').innerHTML = `<p class="err">${esc(errTxt(e))}</p>`; }
+      };
+      const guardar = () => { const dirSi = Object.keys(S.dir).filter(i => S.dir[i] === 'si' && S.c[i]?.t === 'no'), dirNo = Object.keys(S.dir).filter(i => S.dir[i] === 'no' && S.c[i]?.t === 'no');
+        const p0 = { req:S.req, doc_id:d.doc_id, base, en_espera:enEspera, zoho_modified:d.zoho_modified, productos:L.length, extras:S.ex, directo:dirSi, no_directo:dirNo,
+          lineas:lineas((l, c) => dirSi.includes(l.item_id) ? Number(l.qty) : c.salio) };
+        const resto = F.map(l => ({ item_id:l.item_id, qty:S.c[l.item_id].espera, modo:S.c[l.item_id].modo }));
+        return D.guardar(p0, enEspera && resto.length ? resto : null); };
+      if ($('#fi')) { $('#fi').onclick = () => manda($('#fi'), guardar, () => ir('imprimir', d.number)); $('#fs').onclick = () => manda($('#fs'), guardar, () => abrir(d.number)); }
+      if ($('#espera')) $('#espera').onclick = () => manda($('#espera'), () => D.esperar({ req:S.req, doc_id:d.doc_id, base, en_espera:enEspera, zoho_modified:d.zoho_modified, productos:L.length, extras:S.ex,
+        faltan:F.map(l => ({ item_id:l.item_id, qty_pendiente:S.c[l.item_id].espera })), lineas:lineas((l, c) => c.salio) }), () => abrir(d.number));
+    }
+    if (paso === 'llego') { for (const l of faltan()) delete S.c[l.item_id]; S.req = uuid(); pasoFinal(); }
+    else if (paso === 'asi') pasoFinal();
+    else pasoLista();
+  }
+
+  // Tarjeta dentro de la factura: qué hacer ahora con esta orden.
+  async function tarjeta(el, x) {
+    const d = x.doc; if (!el) return;
+    let p; try { p = await rpc('audit_prep', { op:'ver', p:{ doc_id:d.doc_id } }); } catch (e) { el.innerHTML = `<div class="card bad"><div class="m">${esc(errTxt(e))}</div></div>`; return; }
+    if (!el.isConnected) return;
+    const nom = Object.fromEntries(x.lineas.map(l => [l.item_id, l]));
+    const parcial = p?.pendiente !== 'esperando' && !!p?.liberado_at && p.lineas.some(f => f.modo === 'despues' && !f.salio_at);
+    const F = (p?.lineas || []).filter(f => nom[f.item_id] && (f.modo === 'espera' || (f.modo === 'despues' && !f.salio_at)));
+    if (['void', 'deleted'].includes(d.status)) { el.innerHTML = '<div class="card bad"><div class="t">Esta factura ya no vale en Zoho</div><div class="m">El jefe la borró o la anuló. Busca la nueva.</div></div>'; return; }
+    if (p?.pendiente === 'esperando') {
+      const cj = x.lineas.reduce((a, l) => a + Number(l.qty), 0) - F.reduce((a, f) => a + Number(f.qty_pendiente), 0);
+      el.innerHTML = `<div class="card"><span class="tg z">Esperando mercancía${p.espera_desde ? ` · desde ${when(p.espera_desde)}` : ''}</span>
+        ${F.length ? `<div class="m" style="margin-top:8px"><b>Falta por llegar:</b></div>${F.map(f => `<div class="ro" style="padding:8px 0"><span class="g t">${esc(nom[f.item_id].name)}</span><b class="q">${nn(f.qty_pendiente)}</b></div>`).join('')}`
+          : '<div class="m" style="margin-top:8px">Todavía no anotaste qué producto falta.</div>'}
+        <div class="m">${F.length ? `Ya preparado: <b>${nn(cj)} cajas</b>. ` : ''}Siguen en el warehouse: en el conteo oficial <b>sí se cuentan</b>.</div>
+        <button class="sb ok big" id="lleg">Ya llegó</button>${F.length ? '<button class="sb big" id="asi">Enviar así</button>' : ''}
+        <button class="link" id="cfa" style="display:block;margin:12px auto 0">${F.length ? 'Cambiar lo que falta' : 'Anotar lo que falta'}</button></div>`;
+      $('#lleg').onclick = () => ir('marcar', d.number, { paso:'llego' });
+      if ($('#asi')) $('#asi').onclick = () => ir('marcar', d.number, { paso:'asi' });
+      $('#cfa').onclick = () => ir('marcar', d.number);
+      return;
+    }
+    const m = x.despacho;
+    el.innerHTML = `<div class="card">${m ? `<span class="tg ${m.estado === 'completo' ? 'g' : 'y'}">${m.estado === 'completo' ? 'Salió completa' : 'Salió con cambios'}</span><span class="tg">${when(m.marked_at)}</span>
+        ${(m.lineas || []).filter(l => Number(l.salio) !== Number(l.facturado) || l.cambio_item_id).map(l => `<div class="m">• ${esc(l.name)}: pide ${nn(l.facturado)}, salió <b>${nn(l.salio)}</b>${l.cambio_por ? ` · en su lugar <b>${esc(l.cambio_por)} ${nn(l.cambio_qty)}</b>` : ''}</div>`).join('')}
+        <button class="sb go2 big" id="imp">Imprimir invoice con las marcas</button><div class="two"><button class="sb" id="mar">Corregir</button><button class="sb" id="des">Deshacer</button></div>`
+      : `<div class="t">${p?.pendiente === 'por_preparar' ? 'Por preparar' : 'Todavía sin marcar'}</div><button class="sb go2 big" id="mar">Marcar lo que salió</button>`}</div>`;
+    if (parcial) {
+      el.insertAdjacentHTML('afterbegin', `<div class="card"><span class="tg z">Se manda después</span>${F.map(f => `<div class="ro" style="padding:8px 0"><span class="g t">${esc(nom[f.item_id].name)}</span><b class="q">${nn(f.qty_pendiente)}</b></div>`).join('')}
+        <div class="m">Lo demás ya salió. Esto sigue en el warehouse o por llegar.</div><button class="sb ok big" id="rsal">Ya salió lo que faltaba</button><button class="sb big" id="rnova">Ya no se manda</button></div>`);
+      const req = uuid(), manda = (b, modo) => { b.onclick = () => confirma(b, async () => { await D.resto({ req, doc_id:d.doc_id, modo }); abrir(d.number); }); };
+      manda($('#rsal'), 'salio'); manda($('#rnova'), 'no_va');
+    }
+    $('#mar').onclick = () => ir('marcar', d.number);
+    if ($('#imp')) $('#imp').onclick = () => ir('imprimir', d.number);
+    if ($('#des')) { const req = uuid(); $('#des').onclick = () => confirma($('#des'), async () => { await rpc('audit_simple', { op:'deshacer', p:{ req, doc_id:d.doc_id, id:m.id } }); abrir(d.number); }); }
+  }
+
+  // ---- Invoice original de Zoho con las marcas, listo para imprimir ----
+  async function imprimir(number) {
+    $('#m').innerHTML = `<div class="noprint" id="r"><p class="help">Trayendo el invoice original de Zoho…</p></div><div id="hojas"></div>`;
+    try {
+      const x = await read('documento', { q:number, kind:'inv' }); if (!x?.doc) throw new Error('No encontré esa factura.');
+      if (!x.despacho) throw new Error('Primero marca lo que salió.');
+      const v = await rpc('audit_simple', { op:'ver', p:{ doc_id:x.doc.doc_id } });
+      const r = await fetch(`${config.url}/functions/v1/audit-zoho-pdf`, { method:'POST', headers:{ apikey:config.key, 'Content-Type':'application/json', Authorization:`Bearer ${await tok()}` }, body:JSON.stringify({ doc_id:x.doc.doc_id }) });
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'Zoho no dio el invoice. Prueba en un minuto.'); }
+      const H = await hojasMarcadas(new Uint8Array(await r.arrayBuffer()), { lineas:x.lineas, marca:x.despacho.lineas, extras:v.extras, directo:v.directo_si, pendiente:v.pend, number:x.doc.number });
+      if (!$('#hojas')) return;
+      $('#hojas').replaceChildren(...H.map((c, i) => { const im = new Image(); im.alt = `${x.doc.number}, página ${i + 1}`; im.src = c.toDataURL('image/png'); return im; }));
+      pinta(`<div class="card"><div class="t">${esc(x.doc.number)} · ${esc(x.doc.party)}</div><div class="m">${pl(H.length, 'página', 'páginas')}. ✓ = salió. Línea gris = no salió completo.</div><button class="sb go2 big" id="pr">Imprimir</button><button class="sb big" id="vf">Volver a la factura</button></div>`);
+      $('#pr').onclick = async () => { await Promise.all([...document.querySelectorAll('#hojas img')].map(i => i.decode().catch(() => {}))); print(); };
+      $('#vf').onclick = () => abrir(x.doc.number);
+    } catch (e) {
+      if (!$('#r')) return;
+      pinta(`<div class="card bad"><div class="t">No pude preparar el invoice</div><div class="m">${esc(/fetch|network/i.test(e.message) ? 'Sin internet. Tu marca ya está guardada. Prueba cuando vuelva la señal.' : e.message)}</div><button class="sb go2 big" id="ot">Probar otra vez</button><button class="sb big" id="vf">Volver a la factura</button></div>`);
+      $('#ot').onclick = () => imprimir(number); $('#vf').onclick = () => abrir(number);
+    }
+  }
+  return { hoy, ordenes, mas, hecho, marcar, tarjeta, imprimir };
+}

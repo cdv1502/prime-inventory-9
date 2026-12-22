@@ -20,7 +20,7 @@ const ESTADO = { ultima: { fin: new Date().toISOString() }, alertas: 1, document
     return j({ message: 'no mock ' + p }, 404);
   });
   await pg.goto('http://localhost:8099/audit/'); await pg.evaluate(() => localStorage.setItem('audit.session', JSON.stringify({ access: 'tok-o', exp: 9e9 })));
-  const ver = async () => { await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.credito', { timeout: 10000 }); return pg.$eval('.credito', e => ({ cls: e.className, t: e.textContent.replace(/\s+/g, ' ') })); };
+  const ver = async () => { await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop'); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('.credito', { timeout: 10000 }); return pg.$eval('.credito', e => ({ cls: e.className, t: e.textContent.replace(/\s+/g, ' ') })); };
   let c = await ver();
   ok('verde con $4.70', /\bok\b/.test(c.cls) && /\$4\.70 de \$5\.00/.test(c.t), c.t.slice(0, 90));
   ok('botón Recargar va a la página de saldo', await pg.$eval('.credito a.go', a => a.href === 'https://platform.claude.com/settings/billing' && a.target === '_blank'));

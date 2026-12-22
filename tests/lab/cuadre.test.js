@@ -16,7 +16,7 @@ const shot = async (pg, n) => { if (process.env.SHOTS) await pg.screenshot({ pat
   const pg = await ctx.newPage(); pg.on('pageerror', e => errs.push(e.message));
   await pg.route('https://atjrwishikmvbjnvwnrs.supabase.co/**', async r => {
     const q = r.request(), p = new URL(q.url()).pathname, j = (b, s = 200) => r.fulfill({ status: s, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(b) });
-    if (p === '/rest/v1/rpc/audit_read') return j({ ultima: { fin: new Date().toISOString() }, alertas: 1, documentos: 1 });
+    if (p === '/rest/v1/rpc/audit_read') return j(q.postDataJSON().op === 'despachos' ? [] : { ultima: { fin: new Date().toISOString() }, alertas: 1, documentos: 1 });
     if (p === '/rest/v1/rpc/audit_conteo') return j({ campana: null });
     if (p === '/rest/v1/rpc/audit_cuadre') { const b = q.postDataJSON(); if (b.op === 'responder') { A.resp.push(b.p);
       A.cu = b.p.cuando ? { ...FALTAN, decidir: 0, productos: FALTAN.productos.filter(x => x.estado !== 'decidir') } : FALTAN; return j({ ok: true }); } return j(A.cu); }
@@ -24,7 +24,7 @@ const shot = async (pg, n) => { if (process.env.SHOTS) await pg.screenshot({ pat
   });
   const t = async s => (await pg.textContent(s)).replace(/\s+/g, ' ');
   await pg.goto('http://localhost:8099/audit/'); await pg.evaluate(() => localStorage.setItem('audit.session', JSON.stringify({ access: 'tok-o', exp: 9e9 })));
-  const hoy = async () => { await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.cuadre'); return t('.cuadre'); };
+  const hoy = async () => { await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop'); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('.cuadre'); return t('.cuadre'); };
   let x = await hoy(); ok('Hoy: ajuste en Draft, 33 shortage y 30 surplus', /Draft/.test(x) && /33 con shortage/.test(x) && /30 con surplus/.test(x), x);
   A.cu = FALTAN; x = await hoy(); ok('Hoy: faltan 2 productos, en rojo', /faltan 2 productos/.test(x) && await pg.$('.cuadre.faltan') !== null, x); await shot(pg, 'audit_hoy_faltan');
   await pg.click('.cuadre'); await pg.waitForSelector('[data-g]'); x = await t('#r');
@@ -39,7 +39,7 @@ const shot = async (pg, n) => { if (process.env.SHOTS) await pg.screenshot({ pat
   await pg.click('#cudes'); await pg.waitForSelector('[data-ev]'); ok('deshacer la borra', A.resp[1].cuando === null);
   A.cu = CUADRA; x = await hoy(); ok('Hoy: todo cuadra, en verde', /Todo cuadra/.test(x) && /1400 productos revisados/.test(x) && /2 productos sin contar/.test(x), x); await shot(pg, 'audit_hoy_cuadra');
   await pg.goto('about:blank'); await pg.goto('http://localhost:8099/audit/#cuadre'); await pg.waitForSelector('.cuadre'); ok('enlace desde PI9 abre la pantalla directo', await pg.$('#atras') !== null && /Todo cuadra/.test(await t('#r')));
-  await pg.click('#atras'); await pg.waitForSelector('.tiles'); ok('← Atrás vuelve a Hoy', true);
+  await pg.click('#atras'); await pg.waitForSelector('.stop'); ok('← Atrás vuelve a Hoy', true);
 
   for (const [email, titular] of [['owner@lab', true], ['counter@lab', false]]) {
     const c2 = await br.newContext({ ...devices['Galaxy S9+'] }), p2 = await c2.newPage(); p2.on('pageerror', e => errs.push(e.message));

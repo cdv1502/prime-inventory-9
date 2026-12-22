@@ -32,7 +32,7 @@ const ESTADO = { ultima: { fin: new Date().toISOString() }, alertas: 1, document
     return j({ message: 'no mock ' + p }, 404);
   });
   await pg.goto('http://localhost:8099/audit/'); await pg.evaluate(() => localStorage.setItem('audit.session', JSON.stringify({ access: 'tok-o', exp: 9e9 })));
-  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('[data-a="historia:"]', { timeout: 10000 });
+  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop'); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('[data-a="historia:"]', { timeout: 10000 });
   ok('Hoy tiene el botón Historia de un producto', true);
   await pg.click('[data-a="historia:"]'); await pg.fill('#q', 'raqasa'); await pg.click('#b');
   await pg.waitForSelector('[data-i]'); await pg.click('[data-i]');

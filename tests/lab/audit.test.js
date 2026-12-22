@@ -49,7 +49,7 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
   await pg.fill('#em', 'counter@lab'); await pg.fill('#pw', 'pw'); await pg.click('#bt'); await pg.waitForTimeout(800);
   ok('contador no entra a Audit', /titular|no tiene acceso/.test(await pg.textContent('#app')), (await pg.textContent('#app')).slice(0, 80));
   await pg.click('#salir'); await pg.fill('#em', 'owner@lab'); await pg.fill('#pw', 'pw'); await pg.click('#bt');
-  await pg.waitForSelector('.tiles', { timeout: 10000 });
+  await pg.waitForSelector('.stop', { timeout: 10000 }); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('.tiles');
   ok('Hoy: cuadros con números', /53/.test(await pg.textContent('.tiles')));
   ok('registra el script de Pallet', S.reg === 1);
   await pg.waitForFunction(() => /Cámbiale el nombre/.test(document.querySelector('#drv')?.textContent || ''), null, { timeout: 60000 }).catch(() => {});
@@ -69,7 +69,7 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
   await pg.click('nav button[data-t="documento"]').catch(() => {}); await pg.fill('#q', 'INV-18846'); await pg.click('#b'); await pg.waitForTimeout(2000);
   ok('la factura INV-18846 muestra su papel firmado', !/Todavía no hay papel/.test(await pg.textContent('#m')), (await pg.textContent('#m')).slice(0, 300));
   // Despachos 🎥
-  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.tiles');
+  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop', { timeout: 10000 }); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('.tiles');
   await pg.click('[data-a="despachos:sin_marcar"]'); await pg.waitForTimeout(1500);
   const t = await pg.textContent('#r');
   ok('Despachos: 🎥 1 de 2 en INV-18846 y "sin video" en la otra', /🎥 1 de 2/.test(t) && /sin video/.test(t), t.replace(/\s+/g, ' ').slice(0, 200));
@@ -80,8 +80,8 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
   ok('Salieron completas guarda 2 como completo', S.desp.length === 2 && S.desp.every(d => d.estado === 'completo' && d.kind === 'inv' && d.lineas.length === 0), JSON.stringify(S.desp));
   await pg.screenshot({ path: require('os').tmpdir() + '/audit_multi.png' });
   // Purchase orders (P.O.): las que Zoho ya recibió salen marcadas solas
-  ok('pestañas Invoices y P.O.', /Invoices/.test(await pg.textContent('nav')) && /P\.O\./.test(await pg.textContent('nav')) && !/Despachos|Llegadas/.test(await pg.textContent('nav')));
-  await pg.click('nav button[data-t="llegadas"]'); await pg.waitForTimeout(1200);
+  ok('menú de 4: Hoy, Órdenes, Buscar, Más', (await pg.locator('nav button').allTextContents()).join() === 'Hoy,Órdenes,Buscar,Más');
+  await pg.click('nav button[data-t="lista"]'); await pg.click('[data-ir="tab:llegadas"]'); await pg.waitForTimeout(1200);
   const po = (await pg.textContent('#m')).replace(/\s+/g, ' ');
   ok('P.O.: PO-01384 recibida en Zoho, PO-01388 sin recibir', /PO-01384 · 171/.test(po) && /Recibida en Zoho/.test(po) && /PR-00927/.test(po) && /Sin recibir en Zoho/.test(po), po.slice(0, 300));
   ok('P.O.: chip "Sin recibir en Zoho (4)"', /Sin recibir en Zoho \(4\)/.test(await pg.textContent('#ch')));
