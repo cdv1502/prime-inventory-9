@@ -242,6 +242,25 @@
   #login { width:calc(100% - 32px); }
   @media (max-width:400px) { header h1 img { width:176px; } [data-row] td { padding:8px 5px; } input.qn { width:58px; padding:9px 6px; } .nob { min-width:36px; margin-left:0; } }
   @media print { .atras { display:none !important; } }
+  /* Pantallas simples */
+  [data-busca][hidden] { display:none; }  code { overflow-wrap:anywhere; }
+  .stop { background:#0E2A47; color:#fff; margin:-13px -16px 14px; padding:6px 18px 22px; border-radius:0 0 30px 30px; display:flex; align-items:center; gap:14px; }
+  .stop b { font-size:68px; line-height:1; font-weight:900; color:#FFC45C; } .stop .a { font-size:21px; font-weight:750; line-height:1.2; } .stop .s { color:#B9CBDD; font-size:14px; margin-top:4px; }
+  .gt { font-size:17px; font-weight:750; margin:18px 2px 8px; display:flex; align-items:center; gap:8px; } .gt em { font-style:normal; margin-left:auto; font-size:14px; font-weight:700; color:var(--mut); }
+  .pt { display:inline-block; width:11px; height:11px; border-radius:50%; flex:none; } .p1 { background:#C43A25; } .p2 { background:#FFAE1F; } .p3 { background:#5B8FD1; } .p4 { background:#8A97A8; } .p5 { background:#0B6B4F; } .ro .pt { margin-right:9px; }
+  .lst { background:var(--card); border:1px solid var(--line); border-radius:18px; overflow:hidden; margin-bottom:10px; }
+  .ro { display:flex; width:100%; align-items:center; gap:10px; padding:13px 16px; min-height:52px; border:0; border-bottom:1px solid var(--line); background:none; font:inherit; color:inherit; text-align:left; --is:22px; } button.ro, summary.ro { cursor:pointer; } .ro:last-child { border-bottom:0; } .ro[hidden] { display:none; }
+  .ro .g { flex:1; min-width:0; } .ro .t { display:block; font-weight:650; font-size:15.5px; line-height:1.25; overflow-wrap:anywhere; } .ro .m { display:block; font-size:13.5px; color:var(--mut); } .ro .x { font-size:24px; color:#66758A; line-height:1; } .ro > .ic { color:var(--link); flex:none; } .ro .q { font-size:18px; min-width:30px; text-align:right; } .ro.cam2 { background:var(--av-b); }
+  details.otros { margin-top:16px; } details.otros > summary { list-style:none; } details.otros[open] > summary { border-bottom:1px solid var(--line); }
+  .sb { font:inherit; font-weight:650; font-size:15px; min-height:46px; border-radius:14px; border:1.5px solid var(--line2); background:#fff; color:var(--ink); padding:8px 12px; text-align:center; cursor:pointer; } .sb.ok { background:var(--grn); border-color:var(--grn); color:#fff; } .sb.go2 { background:var(--acc); border-color:var(--acc); color:var(--accink); } .sb.sm { min-height:44px; font-size:14px; } .sb.big { width:100%; margin-top:10px; min-height:54px; font-size:17px; } .sb:disabled { opacity:.5; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  .tg { display:inline-block; font-size:12.5px; font-weight:700; border-radius:99px; padding:3px 10px; background:var(--soft); margin:4px 5px 0 0; } .tg.y { background:var(--av-b); color:#6b4100; } .tg.g { background:var(--ok-b); color:var(--grn); } .tg.z { background:#DFE9F7; color:#1D4A80; }
+  .velo { position:fixed; inset:0; background:rgba(14,34,56,.55); z-index:30; } .hoja { position:fixed; left:0; right:0; bottom:0; z-index:31; max-height:88vh; overflow:auto; background:var(--card); border-radius:26px 26px 0 0; padding:22px 18px calc(20px + env(safe-area-inset-bottom)); } .hoja > .sb { width:100%; margin-top:10px; min-height:54px; font-size:16.5px; } .hoja .m { color:var(--mut); }
+  .qty { display:flex; gap:8px; margin-top:8px; } .qty .sb { min-width:56px; font-size:22px; } .qty input { flex:1; text-align:center; font-size:22px; font-weight:800; }
+  .fijo { position:fixed; left:16px; right:16px; bottom:calc(var(--navh) + 12px); z-index:9; min-height:54px; border:0; border-radius:18px; background:var(--grn); color:#fff; font:inherit; font-size:17px; font-weight:750; box-shadow:0 6px 18px rgba(14,42,71,.25); cursor:pointer; }
+  #hojas img { display:block; width:100%; max-width:760px; margin:12px auto; border:1px solid var(--line); background:#fff; }
+  @media (min-width:900px) { .stop { margin:-19px -28px 18px; padding:12px 30px 26px; border-radius:0 0 0 30px; } .fijo { left:240px; right:28px; } .hoja { left:50%; right:auto; bottom:auto; top:50%; width:460px; transform:translate(-50%,-50%); border-radius:26px; } :is(body[data-t=hoy], body[data-t=lista], body[data-t=marcar], body[data-t=hecho], body[data-t=imprimir]) #r > :not(.stop), body[data-t=hoy] #m > .cam, #drv, body[data-t=mas] #m { max-width:900px; } }
+  @media print { @page { margin:0; } body[data-t=imprimir] main { padding:0; max-width:none; } body[data-t=imprimir] #app > p { display:none; } #hojas img { width:100vw; max-width:none; height:auto; max-height:100vh; object-fit:contain; margin:0; border:0; break-after:page; break-inside:avoid; } #hojas img:last-child { break-after:auto; } }
 </style>
 </head>
 <body>
@@ -251,6 +270,7 @@
 import { CONFIG } from '../config.js';
 import { abrirFoto, renderScan, ajustarBordes, conectarBoton } from '../pallet/scan.js';
 import { getCfg as palCfg, status as palStatus, upload as palUpload, toJpeg, readNumber, nuevos as palNuevos, bajar as palBajar, marcar as palMarcar } from '../pallet/drive.js';
+import { crear } from './simple.js';
 const SESSION = 'audit.session'; // separada de Prime Inventory: en un teléfono prestado, cada app tiene su propia cuenta
 const $ = s => document.querySelector(s);
 // Los emojis se ven como iconos de línea. El texto no cambia: el emoji queda dentro del <span>.
@@ -398,14 +418,14 @@ const TIPOS = {
   negativo: 'Saldo negativo',
 };
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
-let tab = 'hoy', docKind = null, added = new Set(), listFilter = 'sin_marcar', inputsChanged = () => {};
+let tab = 'hoy', arg = null, docKind = null, added = new Set(), listFilter = 'sin_marcar', inputsChanged = () => {};
 const EST = { completo:'✅ Salió completo', falto:'⚠️ Faltó algo', cambio:'🔄 Se cambió un producto' };
 const ESTB = { completo:'✅ Llegó completo', falto:'⚠️ Faltó algo', cambio:'🔄 Llegó otro producto' };
 const estTxt = (k, e) => (k === 'bill' ? ESTB : EST)[e];
 const REC = { completo:'✅ Recibida en Zoho', parcial:'⚠️ Recibida en parte (Zoho)', pendiente:'⏳ Sin recibir en Zoho', directo:'🚚 Envío directo del proveedor al cliente' };
 const CASO = { abierto:'Abierto', avisado:'Avisado al jefe', corregido:'Corregido en Zoho', cerrado:'Cerrado' };
 let autoIA = null; // al abrir un papel nuevo de Drive, la IA lo lee sola
-function openDoc(n, kind, ia) { autoIA = ia ? n : null; tab='documento'; shell(); docKind = kind || null; $('#q').value=n; $('#b').click(); }
+function openDoc(n, kind, ia) { autoIA = ia ? n : null; tab='documento'; shell(); docKind = kind || null; $('#q').value=n; document.querySelectorAll('[data-busca]').forEach(e => { e.hidden = true; }); $('#b').click(); }
 function goTab(t, f) { tab = t; if (f !== undefined) listFilter = f; shell(); }
 function salir() { localStorage.removeItem(SESSION); tab = 'hoy'; pila.length = 0; shown = null; $('#st').textContent = ''; login('Sesión cerrada.'); }
 function login(msg='') {
@@ -425,19 +445,46 @@ function atras(delNavegador) {
   if (!p) { if (tab !== 'hoy') { volviendo = true; tab = 'hoy'; shown = null; shell(); volviendo = false; } return; }
   volviendo = true; retorno = p.x || null; tab = p.tab; listFilter = p.f; docKind = p.k; shown = null; shell(); volviendo = false; retorno = null;
 }
-const NAVI = { hoy:'house', despachos:'receipt-text', llegadas:'package-check', casos:'folder-open', documento:'search' };
-const SECCION = { alertas:'hoy', depurar:'hoy', ocultos:'hoy', producto:'hoy', historia:'hoy', reporte:'hoy', conteo:'hoy', cuadre:'hoy', ordenes:'hoy', agregados:'hoy', revisar:'hoy' };
+const NAVI = { hoy:'house', lista:'receipt-text', documento:'search', mas:'clipboard-list' };
+const SECCION = { despachos:'lista', llegadas:'lista', todas:'lista', marcar:'lista', imprimir:'lista', revisar:'hoy', clasico:'mas', hecho:'mas', casos:'mas', alertas:'mas', depurar:'mas', ocultos:'mas', producto:'mas', historia:'mas', reporte:'mas', conteo:'mas', cuadre:'mas', ordenes:'mas', agregados:'mas' };
 function shell() {
   document.body.dataset.t = tab; document.body.dataset.s = SECCION[tab] || tab;
-  if (shown && !volviendo && (shown.tab !== tab || tab === 'documento')) { pila.push(shown); history.pushState({ n:pila.length }, ''); }
+  if (shown && !volviendo && !['marcar','imprimir'].includes(shown.tab) && (shown.tab !== tab || tab === 'documento')) { pila.push(shown); history.pushState({ n:pila.length }, ''); }
   shown = { tab, f:listFilter, k:docKind };
-  $('#app').innerHTML = `<nav>${[['hoy','Hoy'],['despachos','Invoices'],['llegadas','P.O.'],['casos','Casos'],['documento','Buscar']].map(([k,l]) =>
+  document.body.style.overflow = '';
+  $('#app').innerHTML = `<nav>${[['hoy','Hoy'],['lista','Órdenes'],['documento','Buscar'],['mas','Más']].map(([k,l]) =>
     `<button data-t="${k}" class="${k===(SECCION[tab]||tab)?'on':''}"><i class="ic i-${NAVI[k]}"></i>${l}</button>`).join('')}</nav>${tab !== 'hoy' || pila.length ? '<button class="atras" id="atras">← Atrás</button>' : ''}<main id="m"></main>
     <p class="help" style="text-align:center;margin:18px 0 28px">${esc(sess()?.email || '')} · <button class="link" id="salir">Cerrar sesión</button></p>`;
   $('#salir').onclick = salir;
   if ($('#atras')) $('#atras').onclick = () => atras(false);
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => goTab(b.dataset.t, 'sin_marcar'));
-  ({ hoy, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos, ordenes, historia, agregados, cuadre, revisar })[tab]();
+  ({ hoy, lista:() => simple.ordenes(), mas:() => simple.mas(), hecho:() => simple.hecho(), marcar:() => simple.marcar(arg.n, arg.o), imprimir:() => simple.imprimir(arg.n), todas:() => { listFilter = ''; lista('inv'); },
+    clasico, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos, ordenes, historia, agregados, cuadre, revisar })[tab]();
+}
+// ---- Pantallas simples (simple.js) ----
+const simple = crear({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true,
+  abrir:n => openDoc(n, 'inv'),
+  ir:(t, n, o) => { if (n) arg = { n, o }; goTab(t, 'sin_marcar'); },
+  // Guardar una marca. resto = lo que sigue faltando de una orden en espera («Enviar así»).
+  guardar:(p, resto) => rpc('audit_simple', { op:'guardar', p:{ ...p, ...(resto ? { resto } : {}) } }),
+  esperar:p => rpc('audit_simple', { op:'esperar', p }),
+  resto:p => rpc('audit_simple', { op:'resto', p }),
+});
+function hoy() {
+  $('#m').innerHTML = `<div id="r">Cargando…</div><div id="drv" style="margin-top:14px"></div>
+    <label class="cam" style="margin:16px 0 6px">📷 Escanear papel <small>(Audit busca la factura sola)</small><input id="nuevo" type="file" accept="image/*" capture="environment"></label><div id="nst" class="m"></div><input id="q" type="hidden">`;
+  conectarBoton($('#nuevo').parentElement, $('#nuevo'));
+  $('#nuevo').onchange = ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) papelNuevo(f); };
+  revisaDrive(); simple.hoy(); avisosHoy();
+}
+// Solo lo que no puede esperar: límite de Zoho, conteo por decidir, Zoho contra el conteo, y poco crédito de la IA.
+async function avisosHoy() {
+  const [zs, cc, cu, cr] = await Promise.all([rpc('audit_revisar', { op:'zoho', p:{} }), rpc('audit_conteo', { op:'estado', p:{} }), rpc('audit_cuadre', { op:'resumen', p:{} }), rpc('audit_credito', { op:'estado', p:{} })].map(p => p.catch(() => null)));
+  const poco = cr && (cr.error_saldo || Number(cr.queda) < 1.5);
+  const h = `${zohoBox(zs)}${cc?.campana && cc.campana.status !== 'closed' && cc.pendientes ? `<button class="card bad" data-a="conteo:" style="width:100%;text-align:left;font:inherit;cursor:pointer"><div class="t">📦 Conteo: ${pl(cc.pendientes, 'movimiento', 'movimientos')} por decidir</div><div class="m">Zoho movió productos que ya contaste. Toca para contestar.</div></button>` : ''}${cu && ['cuadra', 'faltan', 'leyendo'].includes(cu.estado) ? cuadreBox(cu) : ''}${poco ? creditoBox(cr) : ''}`;
+  for (let i = 0; i < 100 && !$('#avisos') && tab === 'hoy'; i++) await new Promise(r => setTimeout(r, 200)); // espera a que pinte Hoy
+  const el = $('#avisos'); if (!el || tab !== 'hoy') return;
+  el.innerHTML = h; el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => goTab(b.dataset.a.split(':')[0], '')); if (poco) conectarCredito();
 }
 async function alertas() {
   $('#m').innerHTML = `<p class="help">Lo que puede descuadrar el inventario. "Cambio sin documento" significa que Zoho cambió la cantidad y no encontramos ninguna factura, Bill o ajuste que lo explique (por ejemplo, un documento borrado).</p>
@@ -554,13 +601,16 @@ function pintaDrive() {
   // Los papeles traídos de Drive ya quedan pegados dentro de cada factura ("Papel firmado"): aquí no se listan.
   el.innerHTML = av;
 }
-function hoy() {
-  $('#m').innerHTML = `<div id="drv"></div><div id="r">Cargando…</div>`;
-  pintaDrive();
+function revisaDrive() {
   if (palCfg()) traerDeDrive(m => { const el = $('#drv'); if (el && !el.querySelector('.card')) el.innerHTML = `<p class="help">${esc(m)}</p>`; })
     .then(r => { if (!r) return; const el = $('#drv'); if (el) el.innerHTML = '';
       sessionStorage.setItem(DRV_AV, JSON.stringify({ sueltos:r.sueltos, sinFactura:r.sinFactura })); pintaDrive(); })
     .catch(e => { const el = $('#drv'); if (el) el.innerHTML = `<p class="help err">No pude revisar Drive: ${esc(e.message)}</p>`; });
+}
+function clasico() {
+  $('#m').innerHTML = `<div id="drv"></div><div id="r">Cargando…</div>`;
+  pintaDrive();
+  revisaDrive();
   (async () => {
     try {
       const s = await read('estado');
@@ -674,15 +724,10 @@ async function revisarCard(d) {
     catch (e) { $('#rvok').disabled = false; $('#rvst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
   };
   $('#rvmod').onclick = () => {
-    const bt = document.querySelector('[data-e="falto"]'); if (!bt) return; bt.click();
-    const fuera = [];
-    r.diffs.forEach((v, i) => {
-      const inp = document.querySelector(`[data-s="${CSS.escape(v.item_id)}"]`);
-      if (inp) { inp.value = valor(v, i); inp.dispatchEvent(new Event('input')); }
-      else if (valor(v, i) > 0) fuera.push(`${esc(v.name)} ${nn(valor(v, i))}`);
-    });
-    if (fuera.length) $('#dl').insertAdjacentHTML('afterbegin', `<div class="warnbox">➕ También salió y no está en la factura: <b>${fuera.join(', ')}</b>. Ponlo en «Agregado a mano» más abajo.</div>`);
-    $('#lsolo')?.click(); $('#dl').scrollIntoView({ behavior:'smooth', block:'start' });
+    const previo = {}, fuera = [];
+    r.diffs.forEach((v, i) => { if (Number(v.zoho) > 0) previo[v.item_id] = valor(v, i); else fuera.push({ item_id:v.item_id, name:v.name, qty:Number(valor(v, i)) }); });
+    const dudas = r.diffs.filter((v, i) => v.dudoso && !(i in pick)).map(v => v.name);
+    arg = { n:d.number, o:{ previo, fuera, dudas } }; goTab('marcar');
   };
   estado();
 }
@@ -723,7 +768,7 @@ function conectarCredito() {
       const m = Number($('#crm').value);
       if (!$('#crm').value || !(m >= 0)) { $('#crst').textContent = 'Escribe un número.'; return; }
       $('#crok').disabled = true;
-      try { await rpc('audit_credito', { op, p:{ monto:m } }); hoy(); }
+      try { await rpc('audit_credito', { op, p:{ monto:m } }); shell(); }
       catch (e) { $('#crok').disabled = false; $('#crst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
     };
   };
@@ -1433,8 +1478,8 @@ async function pistas(it, saldo) {
   };
 }
 function documento() {
-  $('#m').innerHTML = `<p class="help">Busca una factura, Bill, ajuste o recepción por su número y mira cada versión que vimos.</p>
-    <div class="bar"><input id="q" type="text" placeholder="Ej. INV-18809 o SO-08927"><button class="go" id="b">Buscar</button></div><div id="r"></div>`;
+  $('#m').innerHTML = `<p class="help" data-busca>Busca una factura, Bill, ajuste o recepción por su número y mira cada versión que vimos.</p>
+    <div class="bar" data-busca><input id="q" type="text" placeholder="Ej. INV-18809 o SO-08927"><button class="go" id="b">Buscar</button></div><div id="r"></div>`;
   const go = async () => {
     if (!$('#q').value.trim()) return;
     $('#r').textContent = 'Cargando…';
@@ -1454,15 +1499,15 @@ function documento() {
         <div class="m">Fecha ${esc(d.doc_date)} · Estado ${esc(d.status)} · Creado ${when(d.zoho_created)} · Última modificación ${when(d.zoho_modified)}</div>
         ${d.refs ? `<div class="m">También se conoce como: <b>${esc(d.refs)}</b></div>` : ''}
         ${rc?.zoho_rec ? `<div class="m">Zoho: <b>${REC[rc.zoho_rec]}</b>${rc.prs ? ` · ${esc(rc.prs)}` : ''}${rc.zoho_rec !== 'completo' && rc.qty_yet ? ` · faltan ${rc.qty_yet} por recibir` : ''}</div>` : ''}</div>
-        ${d.kind === 'inv' ? '<div id="rev"></div><div id="dirok"></div>' : ''}
-        ${['inv','bill'].includes(d.kind) ? `<div class="card ${nc.length?'bad':''}"><div class="t">${bill ? '¿Qué llegó?' : '¿Cómo salió?'}</div>
+        ${d.kind === 'inv' ? '<div id="rev"></div><div id="sim"></div><div id="dirok"></div>' : ''}
+        ${['inv','bill'].includes(d.kind) ? `${bill ? '' : `<details class="mas" id="antes" style="margin:0 0 10px"><summary>Marcar como antes${ev.length ? ', o leer el papel con IA' : ''}${nc.length ? ' · no cuadra con Zoho' : ''}</summary>`}<div class="card ${nc.length?'bad':''}"><div class="t">${bill ? '¿Qué llegó?' : '¿Cómo salió?'}</div>
           <div class="m">${x.despacho ? `Marcado: <b>${estTxt(d.kind, x.despacho.estado)}</b> · ${when(x.despacho.marked_at)}` : 'Todavía no está marcado.'}</div>
           ${nc.length ? `<p class="err" style="margin:8px 0 4px"><b>No cuadra con Zoho:</b></p>${nc.map(v => `<div class="m">• ${esc(v.name)}: Zoho dice <b>${v.zoho_qty}</b>, ${V} <b>${v.salio}</b>${v.cambio_por?` (cambiado por ${esc(v.cambio_por)})`:''}</div>`).join('')}${nc.some(v=>v.editada_despues)?'<div class="m err">Se cambió en Zoho después de marcarlo.</div>':''}
             ${caso ? `<div class="m" style="margin-top:6px">📁 Caso #${caso.id}: <b>${CASO[caso.estado]}</b> <button class="link" id="vc">ver casos</button></div>` : `<button class="go" id="oc" style="width:100%;margin-top:8px;background:var(--red)">📁 Abrir caso para el jefe</button>`}` : ''}
           ${edits.length ? `<div class="warnbox" style="margin-top:8px">⚠️ <b>Esta factura cambió en Zoho</b> después de crearla (${when(lastEdit)}): ${edits.length} producto${edits.length>1?'s':''} agregado${edits.length>1?'s':''} o cambiado${edits.length>1?'s':''}. Si tu papel se imprimió antes, es una <b>versión vieja</b> y esos productos no van a estar. Pide la factura nueva antes de marcar "Faltó".</div>` : ''}
           <div class="btns3"><button data-e="completo">✅ Completo</button><button data-e="falto">⚠️ Faltó</button><button data-e="cambio">🔄 ${bill ? 'Otro' : 'Cambio'}</button></div>
           ${ev.length ? `<button class="go" id="ia" style="width:100%;margin-top:8px;background:#6941c6">🤖 Leer el papel con IA</button>` : ''}
-          <div id="dl"></div><div id="dst" class="m"></div></div>` : ''}
+          <div id="dl"></div><div id="dst" class="m"></div></div>${bill ? '' : '</details>'}` : ''}
         ${d.kind === 'inv' ? '<div class="card" id="extras"></div>' : ''}
         ${d.kind === 'inv' ? (x.delivery
           ? `<div class="card" id="pal"><div class="t">🚚 Delivery</div><div class="m">Salió en delivery${x.delivery_auto ? ' (lo sé porque tiene <b>VAN-</b>)' : ''}: no lleva video de pallet. Solo escanea el papel.</div><button class="link" id="dvx" style="margin-top:6px">No es delivery, salió en pallet</button></div>`
@@ -1496,8 +1541,8 @@ function documento() {
         el.innerHTML = `${falta ? `⚠️ <b>Falta${s.esperadas - s.videos > 1 ? 'n' : ''} ${s.esperadas - s.videos} video${s.esperadas - s.videos > 1 ? 's' : ''}:</b> hay ${s.videos} de ${s.esperadas} pallets.` : `✅ <b>${s.videos} video${s.videos > 1 ? 's' : ''}</b>${s.esperadas ? ` (${s.esperadas} pallet${s.esperadas > 1 ? 's' : ''})` : ''}.`}
           ${s.papeles ? ` · 📄 ${s.papeles} papel${s.papeles > 1 ? 'es' : ''} en Drive` : ''}<br>${carpeta}`;
       }).catch(e => { const el = $('#palm'); if (el) el.innerHTML = `<span class="err">No se pudo ver Drive: ${esc(e.message)}</span>`; });
-      if (d.kind === 'inv') { revisarCard(d); directoCard(d); }
-      if (autoIA === d.number && $('#ia') && !x.despacho) { autoIA = null; setTimeout(() => $('#ia')?.click(), 300); }
+      if (d.kind === 'inv') { revisarCard(d); directoCard(d); simple.tarjeta($('#sim'), x); }
+      if (autoIA === d.number && $('#ia') && !x.despacho) { autoIA = null; $('#antes').open = true; setTimeout(() => $('#ia')?.click(), 300); }
       document.querySelectorAll('[data-e]').forEach(bt => bt.onclick = async () => {
         const est = bt.dataset.e;
         document.querySelectorAll('[data-e]').forEach(z => z.classList.toggle('sel', z === bt));

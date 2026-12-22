@@ -23,3 +23,10 @@ La copia (01_ddl.sql y 02_fn.sql, sin datos) está en los archivos del proyecto,
 createdb base && psql base -f 01_ddl.sql -f 02_fn.sql -f sql/2026-12-21_pruebas_estrictas.sql -f tests/lab/sql/estricta.sql
 ```
 `audit.test.js` necesita `pdfjs-dist@4.10.38` instalado (npm) y su ruta en `PDFJS`.
+
+## Audit simple (de punta a punta)
+La página real contra una copia local de la base (Postgres 16), con datos inventados. Nunca contra Supabase ni Zoho.
+1. Base `base`: `01_ddl.sql`, `02_fn.sql` y los SQL de `sql/` en orden; al final `2026-12-22_audit_enviar_asi.sql` y `2026-12-22_audit_simple.sql`.
+2. Reglas: `createdb -T base t` y correr `tests/lab/sql/simple.sql`, `enviar_asi.sql` y `estricta.sql` (una copia nueva para cada uno).
+3. Pantalla: `createdb -T base e2e`, cargar la primera parte de `simple.sql` (hasta «== A. Marcar») y correr `tests/lab/simple_e2e.test.js` (necesita `pg` y `pdfjs-dist@4.10.38` en `NODE_PATH`).
+4. PDF de Zoho: `node tests/lab/zoho_pdf.test.mjs` (Zoho simulado).

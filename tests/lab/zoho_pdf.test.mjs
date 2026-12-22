@@ -1,0 +1,18 @@
+// Función audit-zoho-pdf con Zoho simulado: solo lectura, solo el titular, y mensajes claros cuando Zoho falla.
+const ok = (n, c, i = '') => { console.log(c ? 'PASS' : 'FAIL', n, c ? '' : i); if (!c) process.exitCode = 1; };
+let fn; globalThis.Deno = { env:{ get:k => ({ SUPABASE_URL:'http://sb', SUPABASE_ANON_KEY:'anon' }[k] || 'x') }, serve:f => { fn = f; } };
+const S = { duenio:true, tokenMal:0, zoho:200, llamadas:[] }; const R = (b, s = 200) => new Response(typeof b === 'string' ? b : JSON.stringify(b), { status:s });
+globalThis.fetch = async (u, o = {}) => { S.llamadas.push(`${o.method || 'GET'} ${u}`);
+  if (u.startsWith('http://sb')) return S.duenio ? R({ version:1 }) : R({ message:'Solo el titular' }, 400);
+  if (u.includes('/oauth/')) return S.tokenMal-- > 0 ? R({ error:'Access Denied' }, 400) : R({ access_token:'t' });
+  return S.zoho === 200 ? R('%PDF-1.4 x') : R({ code:1 }, S.zoho); };
+const st = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => st(f, ms > 1000 && ms < 9000 ? 1 : ms, ...a);
+await import('../../supabase/functions/audit-zoho-pdf/index.ts');
+const pide = (b, m = 'POST') => fn(new Request('http://f/', { method:m, headers:{ authorization:'Bearer s' }, ...(m === 'POST' ? { body:JSON.stringify(b) } : {}) }));
+let r = await pide({ doc_id:'../x' }); ok('número inválido: no llama a nadie', r.status === 400 && !S.llamadas.length);
+S.duenio = false; r = await pide({ doc_id:'173635000001' }); ok('otra persona: no', r.status === 403 && !S.llamadas.some(x => /zoho/.test(x)));
+S.duenio = true; S.tokenMal = 2; r = await pide({ doc_id:'173635000001' }); ok('titular: PDF, aunque Zoho rechace el permiso 2 veces', r.status === 200 && r.headers.get('content-type') === 'application/pdf' && (await r.text()).startsWith('%PDF-'));
+ok('a los documentos de Zoho solo GET', S.llamadas.filter(x => /inventory/.test(x)).every(x => x.startsWith('GET ')), S.llamadas.join());
+S.zoho = 429; r = await pide({ doc_id:'173635000001' }); ok('límite de Zoho: lo dice', r.status === 429 && /límite/.test((await r.json()).error));
+S.zoho = 500; r = await pide({ doc_id:'173635000001' }); ok('Zoho falla: lo dice', r.status === 502 && /Prueba en un minuto/.test((await r.json()).error));
+r = await pide(null, 'OPTIONS'); ok('permiso del navegador', r.status === 200 && r.headers.get('access-control-allow-origin') === '*');

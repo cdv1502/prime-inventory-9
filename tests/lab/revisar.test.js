@@ -34,12 +34,14 @@ const REV = { doc_id: '746342', number: 'INV-18844', party: 'BFG DISTRIBUTION', 
     if (p === '/rest/v1/rpc/audit_directo') { S.directo = q.postDataJSON().p; REV.diffs = REV.diffs.filter(v => !v.directo); return j({ guardados: 1 }); }
     if (p === '/rest/v1/rpc/audit_conteo') return j({ campana: null });
     if (/audit_(cuadre|credito)$/.test(p)) return j(null);
+    if (/audit_simple$/.test(p)) return j(q.postDataJSON().op === 'ver' ? { directo: {}, directo_si: {}, extras: [], pend: {} } : { hechas: [], deshechas: [] });
+    if (/audit_prep$/.test(p)) return j(q.postDataJSON().op === 'ver' ? { pendiente: null, lineas: [] } : { por_preparar: [], esperando: [], sin_papel: [] });
     if (/audit_extras$/.test(p)) return j(q.postDataJSON().op === 'lista' ? [] : { n: 0 });
     if (/audit_ordenes$/.test(p)) return j({ conectado: true, ordenes: 0 });
     return j([]);
   });
   await pg.goto('http://localhost:8099/audit/'); await pg.evaluate(() => localStorage.setItem('audit.session', JSON.stringify({ access: 'tok-o', exp: 9e9 })));
-  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.tiles', { timeout: 10000 });
+  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop', { timeout: 10000 }); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('.tiles');
   const txt = async s => (await pg.textContent(s)).replace(/\s+/g, ' ');
   ok('Hoy: aviso de pausa por presupuesto', /usó su parte de consultas a Zoho hoy \(640\)/.test(await txt('#r')));
   ok('Hoy: tarjeta "Facturas para revisar: 1"', /Facturas para revisar: 1/.test(await txt('#r')));
@@ -50,11 +52,12 @@ const REV = { doc_id: '746342', number: 'INV-18844', party: 'BFG DISTRIBUTION', 
   const ct = await txt('#rev');
   ok('Factura: tarjeta solo con las 3 diferencias', (await pg.$$('#rev tr')).length === 4 && /RUBBES LARGE/.test(ct) && /no está en Zoho/.test(ct));
   ok('Aceptar bloqueado hasta elegir en ❓', await pg.$eval('#rvok', b => b.disabled) && /Elige cuánto salió/.test(await txt('#rvst')));
-  // Modificar: abre el editor de Faltó con los valores ya puestos.
-  await pg.click('#rvmod'); await pg.waitForSelector('#dsave');
-  const v = await pg.evaluate(() => ({ s: document.querySelector('[data-s="S40"]').value, r: document.querySelector('[data-s="RS"]').value, c: document.querySelector('[data-s="CO"]').value }));
-  ok('Modificar: prellena Faltó (Starbuzz 2, Rubbes small 0, el resto igual)', v.s === '2' && v.r === '0' && v.c === '5', JSON.stringify(v));
-  ok('Modificar: avisa lo que salió fuera de la factura', /RUBBES LARGE 1/.test(await txt('#dl')));
+  // Modificar: abre «Marcar» con los valores ya puestos; ← Atrás vuelve a la factura.
+  await pg.click('#rvmod'); await pg.waitForSelector('#listo'); const mt = await txt('#r');
+  ok('Modificar: ya trae Starbuzz 2 y Rubbes small 0', /STARBUZZ 40MM\s*La factura pide 8 · Salió 2/.test(mt) && /RUBBES SMALL\s*La factura pide 1 · Salió 0/.test(mt), mt.slice(0, 300));
+  ok('Modificar: trae lo que salió fuera de la factura', /También salió\s*1\s*RUBBES LARGE/.test(mt) && /Seguir · 3 cambios/.test(mt), mt.slice(-200));
+  ok('Modificar: avisa de lo que tiene ❓', /no está seguro de: STARBUZZ 40MM/.test(mt));
+  await pg.click('#atras'); await pg.waitForSelector('#rvok');
   // Aceptar: elegir 8 (Zoho) en Starbuzz y aceptar.
   await pg.click('[data-rp="0"][data-q="8"]');
   ok('Elegir en ❓ desbloquea Aceptar', !(await pg.$eval('#rvok', b => b.disabled)) && (await txt('[data-rv="0"]')) === '8');
@@ -63,7 +66,7 @@ const REV = { doc_id: '746342', number: 'INV-18844', party: 'BFG DISTRIBUTION', 
   ok('Después de aceptar: la tarjeta desaparece', !(await pg.$('#rvok')) && /Marcado/.test(await txt('#r')));
   // Límite de Zoho: aviso rojo.
   S.zoho = { llamadas: 2000, limite: true, pausa: 'limite' };
-  await pg.click('nav button[data-t="hoy"]'); await pg.waitForSelector('.tiles');
+  await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('.tiles');
   const h = await txt('#r');
   ok('Hoy: aviso rojo de límite de Zoho', /llegó a su límite de consultas de hoy/.test(h) && !/Facturas para revisar/.test(h));
   // Envío directo del proveedor (caso 18846: carbón con P.O. del mismo día).

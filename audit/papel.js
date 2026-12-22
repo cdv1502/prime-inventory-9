@@ -1,0 +1,98 @@
+// Pone las marcas sobre el invoice ORIGINAL de Zoho (PDF): ✓ en lo que salió; línea gris, número grande y texto en lo que no.
+// Pensado para impresora en blanco y negro. No cambia el PDF: dibuja cada página como imagen y pone las marcas encima.
+// Si no encuentra cada producto con seguridad, no imprime nada con marcas (mejor nada que una marca en la línea equivocada).
+const PDFJS = globalThis.PDFJS_LAB || 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
+const NUM = /^-?[\d,]+\.\d+$/, aNum = s => Number(String(s).replace(/,/g, ''));
+const igual = (a, b) => Math.abs(Number(a) - Number(b)) < 0.0051;
+const f2 = n => String(+Number(n || 0).toFixed(2));
+
+// Filas del invoice en una página: número de línea a la izquierda y al menos tres cantidades en la misma altura.
+export function filasDe(items) {
+  const F = [];
+  for (const w of items) {
+    if (!/^\d{1,3}$/.test(w.s) || w.x >= 60) continue;
+    const cant = items.filter(o => Math.abs(o.y - w.y) < 4 && o.x > w.x + w.w && NUM.test(o.s)).sort((a, b) => a.x - b.x);
+    if (cant.length < 3) continue;
+    const q = cant[cant.length - 3], fin = cant[cant.length - 1]; // siempre: Qty, Rate, Amount
+    F.push({ n:Number(w.s), y:w.y, h:w.h, qty:aNum(q.s), qx0:q.x, qx1:q.x + q.w, x0:w.x, x1:fin.x + fin.w });
+  }
+  F.sort((a, b) => a.y - b.y);
+  F.forEach((f, i) => {
+    f.y1 = F[i + 1] ? F[i + 1].y - 4 : f.y + 38;
+    const desc = items.filter(o => o.x > 140 && o.x + o.w < f.qx0 + 2 && o.y > f.y - 3 && o.y < f.y1 + (F[i + 1] ? 0 : 14)).sort((a, b) => a.y - b.y);
+    const mia = []; for (const o of desc) if (!mia.length || o.y - mia[mia.length - 1].y < 16) mia.push(o); // en la última fila no toma el texto de abajo
+    f.dx = mia.length ? Math.min(...mia.map(o => o.x)) : 145; f.db = mia.length ? Math.max(...mia.map(o => o.y + o.h)) : f.y + f.h;
+    f.dr = mia.length ? Math.max(...mia.filter(o => o.y + o.h > f.db - 3).map(o => o.x + o.w)) : f.dx; f.desc = mia.map(o => o.s).join(' ').trim();
+  });
+  return F;
+}
+// Une cada producto de Audit con su línea (o líneas, si Zoho repite el producto). Devuelve Map fila → { salio, pide, l }.
+export function empareja(filas, lineas) {
+  const N = new Map(); for (const f of filas) { if (N.has(f.n)) return null; N.set(f.n, f); }
+  for (let i = 1; i <= filas.length; i++) if (!N.has(i)) return null; // falta un número: el PDF no se leyó completo
+  const pos = new Set(lineas.map(l => l.pos)), R = new Map();
+  for (const l of lineas) {
+    const f = N.get(l.pos); if (!f || R.has(f)) return null;
+    const fs = [f];
+    if (!igual(f.qty, l.qty)) {
+      const mas = filas.filter(o => !pos.has(o.n) && o.desc === f.desc && !R.has(o));
+      fs.push(...mas); if (!igual(fs.reduce((a, o) => a + o.qty, 0), l.qty)) return null;
+    }
+    R.set(f, null); fs.forEach(o => R.set(o, { l }));
+  }
+  return R;
+}
+export async function hojasMarcadas(data, { lineas, marca, extras = [], directo = {}, pendiente = {}, number = '' }) {
+  const lib = await import(PDFJS + 'pdf.min.mjs'); lib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
+  const pdf = await lib.getDocument({ data }).promise, S = 200 / 72, P = [], M = Object.fromEntries((marca || []).map(m => [m.item_id, m]));
+  let texto = '';
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const pg = await pdf.getPage(i), v1 = pg.getViewport({ scale:1 }), vp = pg.getViewport({ scale:S }), c = document.createElement('canvas');
+    c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
+    const it = (await pg.getTextContent()).items.filter(t => t.str?.trim()).map(t => { const [x, y] = v1.convertToViewportPoint(t.transform[4], t.transform[5]), h = Math.hypot(t.transform[2], t.transform[3]);
+      return { s:t.str.trim(), x, y:y - h * .8, w:t.width, h }; });
+    texto += ' ' + it.map(t => t.s).join(' ');
+    await pg.render({ canvasContext:cx, viewport:vp }).promise;
+    P.push({ c, cx, it, H:v1.height, W:v1.width, F:filasDe(it) });
+  }
+  if (number && !texto.replace(/\s+/g, '').includes(number.replace(/\s+/g, ''))) throw new Error('Zoho mandó otro documento. No lo marqué.');
+  const R = empareja(P.flatMap(p => p.F), lineas);
+  if (!R) throw new Error('No pude ubicar cada producto con seguridad en este invoice, así que no puse marcas. Tu marca sí está guardada en Audit. Imprímelo desde Zoho y márcalo a mano.');
+  if (lineas.some(l => !M[l.item_id] || !igual(M[l.item_id].facturado, l.qty)) || (marca || []).some(m => !lineas.some(l => l.item_id === m.item_id)))
+    throw new Error('El jefe cambió esta factura después de tu marca. Revísala primero y luego imprime.');
+  // Si un producto está en dos líneas, lo que salió se reparte de arriba a abajo.
+  const queda = Object.fromEntries(lineas.map(l => [l.item_id, Number(M[l.item_id].salio)])), ult = {};
+  for (const p of P) for (const f of p.F) if (R.get(f)) ult[R.get(f).l.item_id] = f;
+  for (const p of P) for (const f of p.F) {
+    const e = R.get(f); if (!e) continue;
+    const id = e.l.item_id, m = M[id], sal = f === ult[id] ? queda[id] : Math.min(f.qty, queda[id]); queda[id] = +(queda[id] - sal).toFixed(3);
+    const { cx } = p, t = (px, b = true) => { cx.font = `${b ? 'bold ' : ''}${px * S}px "DejaVu Sans", Verdana, Arial, sans-serif`; };
+    const bien = igual(sal, f.qty) && !m.cambio_por;
+    const notas = [];
+    if (m.cambio_por && f === ult[id]) notas.push(`SENT INSTEAD: ${m.cambio_por} — ${f2(m.cambio_qty)}`);
+    else if (!bien) notas.push(sal > f.qty ? `SHIPPED ${f2(sal)} (ORDERED ${f2(f.qty)})` : sal === 0 ? 'NOT SHIPPED' : `SHIPPED ${f2(sal)} OF ${f2(f.qty)}`);
+    if (Number(pendiente[id]) > 0 && f === ult[id]) notas[0] = `${notas[0] ? notas[0] + ' · ' : ''}${f2(pendiente[id])} TO SHIP LATER`;
+    if (directo[id]) notas.push(`SHIPPED DIRECT BY SUPPLIER (${directo[id]})`);
+    if (!bien) { cx.save(); cx.globalCompositeOperation = 'multiply'; cx.fillStyle = '#d4d4d4'; cx.fillRect((f.x0 - 9) * S, (f.y - 4) * S, (f.x1 - f.x0 + 11) * S, (f.y1 - f.y + 4) * S); cx.restore(); }
+    cx.fillStyle = '#000'; cx.strokeStyle = '#000'; cx.textBaseline = 'top';
+    if (bien) { const x = (f.qx1 + 10) * S, y = (f.y + 12) * S; cx.lineWidth = 2.5 * S; cx.lineJoin = 'round'; cx.beginPath(); cx.moveTo(x, y + 6 * S); cx.lineTo(x + 5 * S, y + 11 * S); cx.lineTo(x + 15 * S, y); cx.stroke(); }
+    else { t(f2(sal).length > 3 ? 11 : 16); cx.textAlign = 'right'; cx.fillText(f2(sal), f.qx1 * S, (f.y + 13) * S); cx.textAlign = 'left'; }
+    if (notas.length) {
+      const s = notas.join(' · '); let px = 8.5, x = f.dx, y = f.db + 2.5, ancho = f.qx1 - 46 - x;
+      if (y + 8.5 > f.y1) { x = f.dr + 6; y = f.db - 9; ancho = f.qx1 - 46 - x; if (ancho < 110) { x = f.qx1 + 6; y = f.y + 13; ancho = f.x1 - x; } } // sin espacio debajo del nombre
+      t(px); while (px > 5 && cx.measureText(s).width > ancho * S) t(px -= .25);
+      cx.fillText(s, x * S, y * S);
+    }
+  }
+  // Lo que salió y no está en el invoice, en el espacio libre del final.
+  if (extras.length) {
+    const u = P[P.length - 1], bajo = Math.max(...u.it.filter(t => t.y < u.H - 60).map(t => t.y + t.h)), alto = 16 + 13 * extras.length;
+    let p = u, y = bajo + 16;
+    if (y + alto > u.H - 60) { const c = document.createElement('canvas'); c.width = u.c.width; c.height = u.c.height; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); p = { c, cx }; P.push(p); y = 60; }
+    const { cx } = p; cx.fillStyle = '#000'; cx.textBaseline = 'top'; cx.textAlign = 'left';
+    cx.font = `bold ${10 * S}px "DejaVu Sans", Verdana, Arial, sans-serif`; cx.fillText(`ALSO SHIPPED, NOT ON THIS INVOICE${number ? ` (${number})` : ''}:`, 50 * S, y * S);
+    cx.font = `bold ${9 * S}px "DejaVu Sans", Verdana, Arial, sans-serif`; extras.forEach((e, i) => cx.fillText(`${e.name} — ${f2(e.qty)}`, 58 * S, (y + 16 + 13 * i) * S));
+  }
+  return P.map(p => p.c);
+}

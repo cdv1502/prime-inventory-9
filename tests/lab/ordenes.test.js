@@ -43,7 +43,7 @@ const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordene
   });
   await pg.route(U, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(G.doPost(r.request().postData())) }));
   await pg.goto('http://localhost:8099/audit/'); await pg.evaluate(([u, k]) => { localStorage.setItem('audit.session', JSON.stringify({ access: 'tok-o', exp: 9e9 })); localStorage.setItem('pallet.cfg', JSON.stringify({ u, k })); }, [U, KEY]);
-  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('[data-a="ordenes:"]', { timeout: 10000 });
+  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop'); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('[data-a="ordenes:"]', { timeout: 10000 });
   ok('Hoy: cuadro pide el paso de Zoho', /Falta un paso/.test(await pg.textContent('[data-a="ordenes:"]')));
   await pg.click('[data-a="ordenes:"]'); await pg.waitForSelector('#code');
   ok('guía con Self Client y scope de solo lectura', /Self Client/.test(await pg.textContent('#r')) && /salesorders\.READ/.test(await pg.textContent('#scp')) && !/(CREATE|UPDATE|DELETE|ALL)/.test(await pg.textContent('#scp')));
@@ -83,7 +83,7 @@ const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordene
   await pg.click('[data-v="p"]'); await pg.waitForTimeout(400);
   const t2 = (await pg.textContent('#l')).replace(/\s+/g, ' ');
   ok('por producto: Zoho dice 0, sin factura 2, quedaría −2', /Zoho dice 0/.test(t2) && /sin factura 2/.test(t2) && /quedaría -2|quedaría −2/.test(t2), t2.slice(0, 160));
-  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('[data-a="ordenes:"]');
+  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop'); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('[data-a="ordenes:"]');
   ok('Hoy: cuadro de agregados sin poner en Zoho', /Agregados a mano sin poner en Zoho: 1/.test((await pg.textContent('[data-a="agregados:"]')).replace(/\s+/g, ' ')));
   await pg.click('[data-a="agregados:"]'); await pg.waitForSelector('text=KAR 250 SHEBA');
   ok('lista de agregados', /SO-09020/.test(await pg.textContent('#r')) && /Falta que el jefe/.test(await pg.textContent('#r')));

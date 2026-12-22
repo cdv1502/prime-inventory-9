@@ -56,7 +56,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwA
   });
   await pg.goto('http://localhost:8099/audit/');
   await pg.evaluate(u => { localStorage.setItem('audit.session', JSON.stringify({ access: 'tok-o', exp: 9e9 })); localStorage.setItem('pallet.cfg', JSON.stringify({ u, k: 'k' })); }, GAS);
-  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('[data-a="historia:"]', { timeout: 10000 });
+  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop'); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('[data-a="historia:"]', { timeout: 10000 });
   await pg.click('[data-a="historia:"]'); await pg.fill('#q', 'raqasa'); await pg.click('#b');
   await pg.waitForSelector('[data-i]'); await pg.click('[data-i]');
   await pg.waitForSelector('#be', { timeout: 10000 });
@@ -116,7 +116,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwA
   ok('← Atrás vuelve a la historia del mismo producto', /DUD RAQASA/.test(await pg.textContent('#r')) && await pg.inputValue('#q') === 'raqasa');
   await pg.goBack();
   await pg.waitForSelector('[data-a="historia:"]', { timeout: 10000 });
-  ok('atrás del teléfono vuelve a Hoy (no sale de la app)', pg.url().startsWith('http://localhost:8099/audit/') && !(await pg.$('#atras')));
+  ok('atrás del teléfono vuelve a la pantalla anterior (no sale de la app)', pg.url().startsWith('http://localhost:8099/audit/') && await pg.evaluate(() => document.body.dataset.t) === 'clasico');
   // La venta original (INV-18334) no tiene carpeta en Drive → la devolución se descarta sola.
   S.sin334 = true;
   await pg.click('[data-a="historia:"]'); await pg.fill('#q', 'raqasa'); await pg.click('#b'); await pg.waitForSelector('[data-i]'); await pg.click('[data-i]');
