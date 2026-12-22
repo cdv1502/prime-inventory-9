@@ -80,7 +80,7 @@ Deno.serve(async(req)=>{
   };
   // Ciudad y estado de entrega. Si falla, no detiene la lectura.
   const entrega=async(kind:string,list:any[])=>{
-    const docs=list.filter((d:any)=>d?.shipping_address).map((d:any)=>{const a=d.shipping_address; return {id:String(d.invoice_id??d.salesorder_id??""),number:d.invoice_number??d.salesorder_number??"",
+    const docs=list.filter((d:any)=>d&&(kind==="so"||d.shipping_address)).map((d:any)=>{const a=d.shipping_address??{}; return {id:String(d.invoice_id??d.salesorder_id??""),number:d.invoice_number??d.salesorder_number??"",
       city:a.city??"",state:a.state??"",drop:/drop\s*-?ship/i.test(String(a.address??""))};});
     try{ if(docs.length) await rpc("guardar",{kind,docs},"audit_entrega"); }catch(e){ skipped.push("entrega:"+String((e as Error).message).slice(0,60)); }
   };
@@ -140,8 +140,10 @@ Deno.serve(async(req)=>{
       // Página 2-3 solo la primera vez (tabla casi vacía), hasta cubrir 45 días.
       if(!x.page_context?.has_more_page||!last||Date.parse(last.date||"2000-01-01")<Date.now()-45*864e5||Number(r.antes)>=250) break;
     }
-    try{ for(const id of await rpc("faltan",{},"audit_entrega") as string[]) await entrega("so",[(await get("so","salesorders/"+id)).salesorder]); }
-    catch(e){ skipped.push("entrega:"+String((e as Error).message).slice(0,60)); }
+    try{ for(const id of await rpc("faltan",{},"audit_entrega") as string[]){
+      try{ await entrega("so",[(await get("so","salesorders/"+id)).salesorder]); }
+      catch(e){ if(!/_40[04]_/.test(String((e as Error).message))) throw e; await entrega("so",[{salesorder_id:id}]); } // ya no existe: no volver a preguntar
+    } }catch(e){ skipped.push("entrega:"+String((e as Error).message).slice(0,60)); }
   };
   // Facturas en Draft: 1 llamada. Se encolan para leer sus líneas (no bajan stock en Zoho).
   const syncDraft=async()=>{
