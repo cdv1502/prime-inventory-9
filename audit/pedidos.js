@@ -1,8 +1,9 @@
 // Prime Audit · pedidos que Christian toma en el warehouse. Él agrega cada producto; nada se lee solo de un papel.
 // Van aparte: no cambian facturas, marcas, conteos ni Zoho. Lo que no se ha guardado queda en este teléfono.
 import { errTxt } from './simple.js';
+import { pdfDe } from './papel.js';
 
-const K = 'audit.pedido.';
+const K = 'audit.pedido.', LARGO = 10; // con más productos que esto se manda en PDF
 const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
 const clave = l => l.item_id || 'txt:' + l.name.trim().toLowerCase();
 const huella = x => JSON.stringify([x.cliente, x.lineas.map(l => [clave(l), l.name, Number(l.pidio), Number(l.salio)])]);
@@ -26,6 +27,31 @@ export function mensaje(x) {
   return [`*UPDATE TO ORDER: ${nom(x.cliente)}*`, `Same order from ${fecha(x.creado)}. Not a new order.`, ...(a.cliente !== x.cliente ? [`Customer name before: ${nom(a.cliente)}`] : []),
     ...parte('ADDED', mas), ...parte('CHANGED', otra), ...parte('REMOVED', menos), ...todo].join('\n');
 }
+
+// El mismo mensaje en hojas tamaño carta (blanco y negro), para los pedidos grandes. Las cantidades van en su columna.
+export function hojasPedido(x) {
+  const S = 200 / 72, W = 612, A = 792, IZ = 54, DE = 558, F = 'Arial, Helvetica, sans-serif', P = []; let cx, y;
+  const letra = (n, b) => { cx.font = `${b ? 'bold ' : ''}${n * S}px ${F}`; };
+  const pon = (t, a, b) => cx.fillText(t, a * S, b * S);
+  const hoja = () => { const c = document.createElement('canvas'); c.width = Math.round(W * S); c.height = Math.round(A * S); cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); cx.fillStyle = '#000'; cx.textBaseline = 'alphabetic'; P.push({ c, cx }); y = P.length > 1 ? 84 : 66; };
+  const parte = (t, ancho) => { const L = []; let l = ''; for (let w of t.split(' ')) { while (cx.measureText(w).width > ancho * S) { let k = w.length - 1; while (k > 1 && cx.measureText(w.slice(0, k)).width > ancho * S) k--; if (l) { L.push(l); l = ''; } L.push(w.slice(0, k)); w = w.slice(k); }
+    const m = l ? l + ' ' + w : w; if (cx.measureText(m).width > ancho * S) { L.push(l); l = w; } else l = m; } if (l) L.push(l); return L; };
+  const cabe = h => { if (y + h > A - 60) hoja(); };
+  hoja();
+  mensaje(x).split('\n').forEach((t, i) => {
+    if (!t) { y += 8; return; }
+    const tit = t.match(/^\*(.+)\*$/), it = t.match(/^(\d+(?:\.\d+)?) - (.+)$/);
+    if (i === 0) { letra(20, true); for (const l of parte(tit ? tit[1] : t, DE - IZ)) { pon(l, IZ, y); y += 25; } return; }
+    if (tit) { cabe(56); cx.fillStyle = '#dcdcdc'; cx.fillRect(IZ * S, y * S, (DE - IZ) * S, 20 * S); cx.fillStyle = '#000'; letra(12, true); pon(tit[1], IZ + 8, y + 14.5); y += 22; return; }
+    letra(12, false); const L = parte(it ? it[2] : t, DE - IZ - (it ? 62 : 8)), h = 15 * L.length + 7; cabe(h);
+    if (it) { letra(13, true); cx.textAlign = 'right'; pon(it[1], IZ + 44, y + 15); cx.textAlign = 'left'; letra(12, false); }
+    L.forEach((l, j) => pon(l, IZ + (it ? 60 : i > 1 ? 8 : 0), y + 15 + 15 * j)); y += h;
+    if (it) { cx.fillStyle = '#bbb'; cx.fillRect(IZ * S, y * S, (DE - IZ) * S, 1); cx.fillStyle = '#000'; }
+  });
+  P.forEach((p, i) => { cx = p.cx; letra(10, false); if (P.length > 1) { cx.textAlign = 'right'; pon(`Page ${i + 1} of ${P.length}`, DE, A - 34); cx.textAlign = 'left'; } if (i) { letra(12, true); pon(`${parte(x.cliente, 330)[0]} · ${fecha(x.creado)} (continued)`, IZ, 58); } });
+  return P.map(p => p.c);
+}
+const archivo = x => new File([pdfDe(hojasPedido(x))], `${x.cliente} order ${fecha(x.creado).split(',')[0]}${anterior(x) ? ' UPDATE' : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim(), { type:'application/pdf' });
 
 export function crearPedidos(D) {
   const { $, esc, nn, pl, when, rpc, ir } = D;
@@ -129,27 +155,38 @@ export function crearPedidos(D) {
       lineas(); if (!b.lineas.length) q.focus();
     }
 
-    function ver(x, aviso = '') {
+    function ver(x, aviso = '', pdf = x.lineas.length > LARGO) {
       const m = mensaje(x), e = mandado(x), act = !!anterior(x), fact = x.estado === 'facturado';
       const est = fact ? '<span class="tg g">Ya tiene factura</span>' : e ? `<span class="tg g">✓ Mandado ${esc(when(e.at))}</span>` : `<span class="tg y">${x.envios.length ? 'Cambió: falta mandar la actualización' : 'Falta mandarlo'}</span>`;
       pinta(`${cab(x, est)}${aviso ? `<p class="help">${esc(aviso)}</p>` : ''}
-        <h2 class="gt">${act ? 'Actualización para tu jefe' : 'Mensaje para tu jefe'}</h2><div class="card" id="msg" style="white-space:pre-wrap;overflow-wrap:anywhere;background:var(--ok-b);border-color:transparent">${esc(m).replace(/\*([^*\n]+)\*/g, '<b>$1</b>')}</div>
+        <h2 class="gt">${act ? 'Actualización para tu jefe' : 'Mensaje para tu jefe'}</h2><div class="card" id="msg" style="white-space:pre-wrap;overflow-wrap:anywhere;background:var(--ok-b);border-color:transparent${pdf ? ';max-height:42vh;overflow:auto' : ''}">${esc(m).replace(/\*([^*\n]+)\*/g, '<b>$1</b>')}</div>
         <button class="sb ${e ? '' : 'go2 '}big" id="wa">${e ? 'Mandar otra vez por WhatsApp' : act ? 'Mandar la actualización por WhatsApp' : 'Mandar por WhatsApp'}</button>
+        <p class="help">Va ${pdf ? 'en <b>PDF</b>' : 'como <b>texto</b>'}. <button class="link" id="otro">${pdf ? 'Mandarlo como texto' : 'Mandarlo en PDF'}</button></p>
         <div id="est">${e ? '<p class="help">¿No lo mandaste? <button class="link" id="nom">Toca aquí</button></p>' : ''}</div>
         <button class="sb big" id="mas">Agregar más o corregir</button><button class="sb big" id="fac">${fact ? 'Todavía no tiene factura' : 'Ya tiene factura'}</button>
         <p style="margin:18px 2px;text-align:center"><button class="link" id="bor">Borrar este pedido</button></p>`);
       const pide = async (op, p, luego) => { try { const r = await llama(op, { id:x.id, ...p }); if (vivo()) luego(r); } catch (er) { if (vivo()) mal('#est', er); } };
+      $('#otro').onclick = () => { const y = scrollY; ver(x, aviso, !pdf); scrollTo(0, y); };
       $('#mas').onclick = () => { editar({ id:x.id, rev:x.rev, cliente:x.cliente, creado:x.creado, lineas:structuredClone(x.lineas) }); scrollTo(0, 0); };
       $('#fac').onclick = () => pide('estado', { estado:fact ? 'abierto' : 'facturado' }, ver);
       seguro($('#bor'), () => pide('estado', { estado:'borrado' }, () => ir('lista')));
       if ($('#nom')) $('#nom').onclick = () => pide('no_enviado', { req:e.req }, ver);
       // Él elige WhatsApp, el contacto, y envía. Audit no manda nada solo.
       const req = uuid(); let abierto = false;
-      const anota = async () => { try { const r = await llama('enviado', { id:x.id, rev:x.rev, req }); if (vivo()) ver(r); }
+      const anota = async () => { try { const r = await llama('enviado', { id:x.id, rev:x.rev, req }); if (vivo()) ver(r, '', pdf); }
         catch (er) { if (!vivo()) return; mal('#est', er); $('#est').insertAdjacentHTML('beforeend', '<button class="sb big" id="ano">Anotar que ya lo mandé</button>'); $('#ano').onclick = anota; } };
       $('#wa').onclick = async () => {
         if (abierto) return; abierto = true;
         try {
+          if (pdf) {
+            const f = archivo(x); let va = false;
+            if (navigator.canShare?.({ files:[f] })) try { await navigator.share({ files:[f] }); va = true; } catch (er) { if (er.name === 'AbortError') return; }
+            if (va) return await anota();
+            // Sin lista de compartir (laptop): se descarga, y él dice cuándo lo mandó.
+            const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+            if ($('#est')) { $('#est').innerHTML = `<p class="help">Lo guardé en Descargas: <b>${esc(f.name)}</b>. Adjúntalo en WhatsApp.</p><button class="sb big" id="ano">Ya lo mandé</button>`; $('#ano').onclick = anota; }
+            return;
+          }
           if (navigator.share) { try { await navigator.share({ text:m }); } catch (er) { if (er.name === 'AbortError') return; window.open('https://wa.me/?text=' + encodeURIComponent(m), '_blank', 'noopener'); } }
           else window.open('https://wa.me/?text=' + encodeURIComponent(m), '_blank', 'noopener');
           await anota();
