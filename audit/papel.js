@@ -42,7 +42,7 @@ export function empareja(filas, lineas) {
   }
   return R;
 }
-export async function hojasMarcadas(data, { lineas, marca, extras = [], directo = {}, pendiente = {}, number = '', enEspera = false }) {
+export async function hojasMarcadas(data, { lineas, marca, extras = [], directo = {}, pendiente = {}, bayonne = {}, number = '', enEspera = false }) {
   const lib = await import(PDFJS + 'pdf.min.mjs'); lib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
   const pdf = await lib.getDocument({ data }).promise, S = 200 / 72, P = [], M = Object.fromEntries((marca || []).map(m => [m.item_id, m]));
   let texto = '';
@@ -78,6 +78,7 @@ export async function hojasMarcadas(data, { lineas, marca, extras = [], directo 
     } else if (m.cambio_por && f === ult[id]) notas.push(`SENT INSTEAD: ${m.cambio_por} — ${f2(m.cambio_qty)}`);
     else if (!bien) notas.push(sal > f.qty ? `SHIPPED ${f2(sal)} (ORDERED ${f2(f.qty)})` : sal === 0 ? 'NOT SHIPPED' : `SHIPPED ${f2(sal)} OF ${f2(f.qty)}`);
     if (Number(pendiente[id]) > 0 && f === ult[id]) notas[0] = `${notas[0] ? notas[0] + ' · ' : ''}${f2(pendiente[id])} TO SHIP LATER`;
+    if (Number(bayonne[id]) > 0 && f === ult[id]) notas.push(`${f2(bayonne[id])} FROM BAYONNE`);
     if (directo[id]) notas.push(`SHIPPED DIRECT BY SUPPLIER (${directo[id]})`);
     if (!bien) { cx.save(); cx.globalCompositeOperation = 'multiply'; cx.fillStyle = '#d4d4d4'; cx.fillRect((f.x0 - 9) * S, (f.y - 4) * S, (f.x1 - f.x0 + 11) * S, (f.y1 - f.y + 4) * S); cx.restore(); }
     cx.fillStyle = '#000'; cx.strokeStyle = '#000'; cx.textBaseline = 'top';
