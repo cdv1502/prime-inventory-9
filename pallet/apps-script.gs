@@ -16,6 +16,7 @@
 const PALLETS_ID = '1U06U8-75wBHujm_T_yq-qgTYRGk7hRrb'; // carpeta "pallets"
 const TZ = 'America/New_York';
 const CHUNK = 4 * 1024 * 1024;                          // 4 MB por pedazo (múltiplo de 256 KB)
+const ORIGENES = ['https://cdv1502.github.io']; // páginas que pueden subir directo a Drive
 const MESES_ATRAS = 3;                                   // busca carpetas existentes en los últimos 3 meses
 const MARCA = 'Prime Audit ✓';                           // papeles que Prime Audit ya tiene (no se vuelven a traer)
 
@@ -31,6 +32,33 @@ function instalar() {
 // Si alguna vez crees que alguien vio la clave: ejecuta esto, y vuelve a configurar la página Pallet.
 function cambiarClave() { PropertiesService.getScriptProperties().deleteProperty('PALLET_KEY'); instalar(); }
 
+// ---------- Videos mandados con la app de Google Drive ----------
+// El teléfono manda cada video a la carpeta "Pallet · Entrada (no tocar)" con nombre "Pallet 2 · 18849 · 2026-12-22 12.03.mp4".
+// Cada 5 minutos esto lo mueve a pallets → mes → número → videos (las mismas carpetas de siempre).
+const ENTRADA = 'Pallet · Entrada (no tocar)';
+function entrada_() {
+  const root = DriveApp.getRootFolder(), it = root.getFoldersByName(ENTRADA);
+  return it.hasNext() ? it.next() : root.createFolder(ENTRADA);
+}
+function moverEntrada() {
+  const lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return;
+  try {
+    const it = entrada_().getFiles(); let n = 0;
+    while (it.hasNext() && n < 40) {
+      const f = it.next(), m = f.getName().match(/^Pallet \d+ · (.+?) · \d{4}-\d\d-\d\d/);
+      if (!m || !/^video\//.test(f.getMimeType())) continue; // lo que no es de Pallet se queda ahí
+      f.moveTo(sub_(findOrCreate_(m[1], []), 'videos', true)); n++;
+    }
+  } finally { lock.releaseLock(); }
+}
+// Ejecutar UNA vez (Christian): crea la carpeta de entrada y el reloj de 5 minutos.
+function activarEntrada() {
+  entrada_();
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'moverEntrada').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('moverEntrada').timeBased().everyMinutes(5).create();
+  Logger.log('Listo: carpeta "' + ENTRADA + '" creada y revisión cada 5 minutos.');
+}
+
 function doGet() { return out({ ok: true, app: 'prime-pallets' }); }
 
 function doPost(e) {
@@ -39,7 +67,7 @@ function doPost(e) {
     const k = PropertiesService.getScriptProperties().getProperty('PALLET_KEY');
     if (!k || b.key !== k) return out({ ok: false, error: 'CLAVE' });
     if (b.a === 'ping') return out({ ok: true });
-    if (b.a === 'status') return out({ ok: true, docs: status_(b.docs || []) });
+    if (b.a === 'status') { try { moverEntrada(); } catch (e) {} return out({ ok: true, docs: status_(b.docs || []) }); }
     if (b.a === 'start') return out(start_(b));
     if (b.a === 'chunk') return out(chunk_(b));
     if (b.a === 'offset') return out(offset_(b));
@@ -148,14 +176,16 @@ function start_(b) {
   try { f = findOrCreate_(b.doc, b.alt); dest = sub_(f, sub, true); } finally { lock.releaseLock(); }
   const r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
     method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
-    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size) },
+    headers: Object.assign({ Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size) },
+      ORIGENES.indexOf(b.origin) >= 0 ? { Origin: b.origin } : {}), // así el teléfono puede subir directo a Drive (más rápido)
     payload: JSON.stringify({ name: name, parents: [dest.getId()], description: b.desc ? MARCA : '' })
   });
   const h = r.getAllHeaders(), loc = h.Location || h.location;
   if (r.getResponseCode() !== 200 || !loc) throw new Error('DRIVE ' + r.getResponseCode());
   const id = Utilities.getUuid();
   CacheService.getScriptCache().put('up_' + id, JSON.stringify({ loc: loc, mime: mime, size: size }), 21600);
-  return { ok: true, id: id, chunk: CHUNK, folder: f.getName(), url: f.getUrl() };
+  // loc = dirección de subida de ESTE archivo solamente (sirve 1 semana, no da acceso a nada más)
+  return { ok: true, id: id, chunk: CHUNK, folder: f.getName(), url: f.getUrl(), loc: ORIGENES.indexOf(b.origin) >= 0 ? loc : '' };
 }
 
 function sess_(id) {

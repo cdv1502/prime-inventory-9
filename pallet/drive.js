@@ -36,6 +36,7 @@ export async function call(body, cfg = getCfg(), timeout = 120000) {
   } finally { clearTimeout(t); }
 }
 
+const DIRECTO = 'pallet.directo.no', DCHUNK = 8 * 1024 * 1024; // pedazos de 8 MB (múltiplo de 256 KB)
 const b64 = blob => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => bad(r.error); r.readAsDataURL(blob); });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -44,15 +45,30 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 export async function upload(blob, meta, { st = null, onState = () => {}, onProgress = () => {}, cfg = getCfg() } = {}) {
   const total = blob.size, mime = meta.mime || blob.type || 'application/octet-stream';
   let s = st?.id ? { ...st } : null, fails = 0, rechazos = 0, reinicios = 0;
-  const begin = async () => { const j = await call({ a: 'start', doc: meta.doc, alt: meta.alt || [], desc: meta.desc ? 1 : 0, sub: meta.sub, name: meta.name, mime, size: total }, cfg); s = { id: j.id, next: 0, chunk: j.chunk, url: j.url, folder: j.folder }; onState(s); };
+  // Subida directa teléfono → Drive (sin pasar por el script): más rápida. Si este teléfono no puede, se usa el camino de siempre.
+  let directo = Number(localStorage.getItem(DIRECTO) || 0) < Date.now(), fallo = false;
+  const begin = async () => { const j = await call({ a: 'start', doc: meta.doc, alt: meta.alt || [], desc: meta.desc ? 1 : 0, sub: meta.sub, name: meta.name, mime, size: total, origin: location.origin }, cfg); s = { id: j.id, next: 0, chunk: j.chunk, url: j.url, folder: j.folder, loc: j.loc || '' }; onState(s); };
   for (;;) {
     try {
       if (!s) await begin();
+      if (!Number.isFinite(s.next)) s = { ...s, next: 0, resync: true }; // dato guardado raro: preguntar a Drive cuánto llegó
+      if (s.loc && directo && !s.resync) {
+        const end = Math.min(total, s.next + DCHUNK);
+        onProgress(s.next, total);
+        let r;
+        try { r = await fetch(s.loc, { method: 'PUT', headers: { 'Content-Range': `bytes ${s.next}-${end - 1}/${total}` }, body: blob.slice(s.next, end) }); }
+        catch (e) { directo = false; fallo = navigator.onLine !== false; s = { ...s, resync: true }; continue; } // no se pudo directo: sigue por el script, desde donde llegó
+        if (r.status === 200 || r.status === 201) { let id = null; try { id = (await r.json()).id; } catch {} onProgress(total, total); return { ...s, fileId: id }; }
+        if (r.status === 308) { const m = String(r.headers.get('Range') || '').match(/-(\d+)$/); s = { ...s, next: m ? Number(m[1]) + 1 : end }; onState(s); fails = 0; rechazos = 0; continue; }
+        if (r.status === 404 || r.status === 410) throw new Error('SESION');
+        throw new Error('DRIVE ' + r.status);
+      }
       if (s.resync) { const j = await call({ a: 'offset', id: s.id }, cfg); if (j.done) return { ...s, fileId: j.fileId }; s = { ...s, next: j.next, resync: false }; onState(s); }
       const size = s.chunk || 4 * 1024 * 1024, end = Math.min(total, s.next + size);
       onProgress(s.next, total);
       const j = await call({ a: 'chunk', id: s.id, start: s.next, data: await b64(blob.slice(s.next, end)) }, cfg, 180000);
       fails = 0;
+      if (fallo) { localStorage.setItem(DIRECTO, String(Date.now() + 864e5)); fallo = false; } // el script sí funciona: este teléfono no prueba directo por 1 día
       if (j.done) { onProgress(total, total); return { ...s, fileId: j.fileId }; }
       s = { ...s, next: j.next }; onState(s);
     } catch (e) {
