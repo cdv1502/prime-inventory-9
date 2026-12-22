@@ -36,6 +36,7 @@ function cambiarClave() { PropertiesService.getScriptProperties().deleteProperty
 // El teléfono manda cada video a la carpeta "Pallet · Entrada (no tocar)" con nombre "Pallet 2 · 18849 · 2026-12-22 12.03.mp4".
 // Cada 5 minutos esto lo mueve a pallets → mes → número → videos (las mismas carpetas de siempre).
 const ENTRADA = 'Pallet · Entrada (no tocar)';
+const PALLET_EXACTO = /^Pallet \d{1,3} · (\d{2,7}|so \d{3,7}|est \d{1,7}) · \d{4}-\d\d-\d\d \d\d\.\d\d\.[A-Za-z0-9]{2,4}$/;
 function entrada_() {
   const root = DriveApp.getRootFolder(), it = root.getFoldersByName(ENTRADA);
   return it.hasNext() ? it.next() : root.createFolder(ENTRADA);
@@ -43,12 +44,17 @@ function entrada_() {
 function moverEntrada() {
   const lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return;
   try {
-    const it = entrada_().getFiles(); let n = 0;
-    while (it.hasNext() && n < 40) {
-      const f = it.next(), m = f.getName().match(/^Pallet \d+ · (.+?) · \d{4}-\d\d-\d\d/);
-      if (!m || !/^video\//.test(f.getMimeType())) continue; // lo que no es de Pallet se queda ahí
-      f.moveTo(sub_(findOrCreate_(m[1], []), 'videos', true)); n++;
-    }
+    let n = 0;
+    const mover = (it, exacto) => {
+      while (it.hasNext() && n < 40) {
+        const f = it.next(), m = f.getName().match(exacto ? PALLET_EXACTO : /^Pallet \d+ · (.+?) · \d{4}-\d\d-\d\d/);
+        if (!m || !/^video\//.test(f.getMimeType())) continue; // lo que no es de Pallet se queda donde está
+        f.moveTo(sub_(findOrCreate_(m[1], []), 'videos', true)); n++;
+      }
+    };
+    mover(entrada_().getFiles(), false);
+    // Si en el teléfono no se eligió la carpeta de entrada, el video queda suelto en "Mi unidad": se recoge solo si el nombre es EXACTO el de Pallet.
+    mover(DriveApp.searchFiles("'root' in parents and title contains 'Pallet ' and mimeType contains 'video/' and trashed = false"), true);
   } finally { lock.releaseLock(); }
 }
 // Ejecutar UNA vez (Christian): crea la carpeta de entrada y el reloj de 5 minutos.
