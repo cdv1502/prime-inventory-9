@@ -1,5 +1,6 @@
 // audit-read-slip: lee las fotos/escaneos de una factura con Claude y sugiere qué salió.
 // POST {kind, doc_id} con el JWT del dueño. Solo sugiere: la persona revisa y guarda.
+// v13: POST {kind, doc_id, auto:true} con x-pwc-key = lectura sola de un papel ya subido (cron audit-leer-papeles). Guarda en ai_runs.
 // Paso 1 (Haiku, barato): lee todas las líneas (check / sin check / cantidad a mano).
 // Paso 2 (Opus, solo si hay cantidades escritas a mano o líneas dudosas): vuelve a leer SOLO las
 // páginas con esas líneas, con más cuidado. Si los dos no están de acuerdo, la línea queda con ❓.
@@ -97,11 +98,12 @@ Deno.serve(async (req) => {
     const db = createClient(url, svc);
     const { data: inp, error: ie } = await db.rpc("audit_slip", { op: "input", p: { kind, doc_id } });
     if (ie) return out({ error: ie.message }, 400);
-    if (test) {
+    // body.auto (con x-pwc-key): lectura sola de un papel subido (cron de Audit). Usa las páginas reales, sin fotos de prueba.
+    if (test && !body.auto) {
       const { data: t } = await db.rpc("audit_slip", { op: "test_imgs", p: {} });
       if (!body.use_paths) inp.paths = []; inp.test_imgs = t ?? [];
     }
-    if (!test && !inp.paths.length) return out({ error: "Primero escanea el papel." }, 400);
+    if ((!test || body.auto) && !inp.paths.length) return out({ error: "Primero escanea el papel." }, 400);
     if (Number(inp.gasto_mes) >= LIMITE_MES) return out({ error: `Se llegó al límite de $${LIMITE_MES} este mes.` }, 400);
 
     // Si el papel se subió más de una vez, usar solo la última subida (fotos tomadas hasta 15 min antes de la más nueva).
