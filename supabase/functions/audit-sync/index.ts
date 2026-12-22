@@ -1,3 +1,5 @@
+// Prime Audit | audit-sync v20: saves city/state of each invoice's shipping address (audit_entrega). The invoice list already brings it: no extra calls.
+// Sales Orders: taken from the detail; pending ones without it are opened once (max 3 per run).
 // Prime Audit | audit-sync v19: Zoho 429/code 45 = daily limit -> run stops and logs "zoho_limite"; before each run
 // audit_gone("presupuesto") says if Audit must pause (limit hit today, or Audit used 450 calls while PI9 syncs, Mon-Fri 9:00-17:30 ET: then max 1 run/hour).
 // Prime Audit | audit-sync v18: each run checks a few invoices still exist in Zoho (GET invoices/{id}); 404 = deleted
@@ -76,6 +78,12 @@ Deno.serve(async(req)=>{
     if(!r.ok||x?.code!==0) throw Error("zoho_"+path.split("/")[0]+"_"+r.status+"_"+(x?.code??"")+"_"+String(x?.message??"").slice(0,80));
     return x;
   };
+  // Ciudad y estado de entrega. Si falla, no detiene la lectura.
+  const entrega=async(kind:string,list:any[])=>{
+    const docs=list.filter((d:any)=>d&&(kind==="so"||d.shipping_address)).map((d:any)=>{const a=d.shipping_address??{}; return {id:String(d.invoice_id??d.salesorder_id??""),number:d.invoice_number??d.salesorder_number??"",
+      city:a.city??"",state:a.state??"",drop:/drop\s*-?ship/i.test(String(a.address??""))};});
+    try{ if(docs.length) await rpc("guardar",{kind,docs},"audit_entrega"); }catch(e){ skipped.push("entrega:"+String((e as Error).message).slice(0,60)); }
+  };
   // --- Sales Orders (solo lectura) ---
   const CLIENTS:Record<string,[string,string]>={docs:[env("ZOHO_CLIENT_ID"),env("ZOHO_CLIENT_SECRET")],bills:[env("PWC_BILLS_CLIENT_ID"),env("PWC_BILLS_CLIENT_SECRET")]};
   const oauth=async(params:Record<string,string>)=>{
@@ -123,6 +131,7 @@ Deno.serve(async(req)=>{
           if(!d||String(d.salesorder_id)!==id) throw Error("detail_mismatch");
           const lines=arr(d.line_items).map((l:any)=>({item_id:l.item_id?String(l.item_id):"",name:l.name??l.item_name??"",sku:l.sku??"",
             qty:Number(l.quantity)||0,qty_inv:Number(l.quantity_invoiced)||0}));
+          await entrega("so",[d]);
           await rpc("lines",{id,lines,modified:d.last_modified_time??"",status:d.order_status??d.status??"",invoiced:d.invoiced_status??"",created:d.created_time??""},"audit_so");
           soFetched++;
         }catch(e){skipped.push("so:"+String((e as Error).message).slice(0,60));}
@@ -131,10 +140,15 @@ Deno.serve(async(req)=>{
       // Página 2-3 solo la primera vez (tabla casi vacía), hasta cubrir 45 días.
       if(!x.page_context?.has_more_page||!last||Date.parse(last.date||"2000-01-01")<Date.now()-45*864e5||Number(r.antes)>=250) break;
     }
+    try{ for(const id of await rpc("faltan",{},"audit_entrega") as string[]){
+      try{ await entrega("so",[(await get("so","salesorders/"+id)).salesorder]); }
+      catch(e){ if(!/_40[04]_/.test(String((e as Error).message))) throw e; await entrega("so",[{salesorder_id:id}]); } // ya no existe: no volver a preguntar
+    } }catch(e){ skipped.push("entrega:"+String((e as Error).message).slice(0,60)); }
   };
   // Facturas en Draft: 1 llamada. Se encolan para leer sus líneas (no bajan stock en Zoho).
   const syncDraft=async()=>{
     const x=await get("docs","invoices","&per_page=200&page=1&filter_by=Status.Draft&sort_column=last_modified_time&sort_order=D");
+    await entrega("inv",arr(x.invoices));
     const docs=arr(x.invoices).map((d:any)=>({id:String(d.invoice_id??""),modified:d.last_modified_time})).filter((d:any)=>d.id&&d.modified);
     listed+=docs.length;
     if(docs.length) await rpc("need",{kind:"inv",docs});
@@ -243,6 +257,7 @@ Deno.serve(async(req)=>{
         const list=(Object.values(x).find(v=>Array.isArray(v))||[]) as any[];
         const docs=list.map(d=>({id:String(pick(d,c.id)??""),modified:d.last_modified_time})).filter(d=>d.id&&d.modified&&Date.parse(d.modified)>=since);
         listed+=docs.length;
+        if(k==="inv") await entrega(k,list);
         const r=docs.length?await rpc("need",{kind:k,docs}):{known:0};
         if(docs.length<list.length||r.known>0||!x.page_context?.has_more_page) break;
       }

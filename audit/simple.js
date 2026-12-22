@@ -10,7 +10,7 @@ const RED = 'Sin internet. Lo que marcaste está guardado en este teléfono: cua
 export const errTxt = e => /failed to fetch|networkerror|load failed|network/i.test(e?.message || '') ? RED : (e?.message || String(e));
 
 export function crear(D) {
-  const { $, esc, nn, pl, when, read, rpc, tok, config, abrir, ir, hayIA } = D;
+  const { $, esc, nn, pl, when, read, rpc, tok, config, abrir, ir, hayIA, lugares, lugar } = D;
   const pinta = h => { $('#r').innerHTML = h; };
   const ico = n => `<i class="ic i-${n}"></i>`;
   const fila = (t, m, o = {}) => `<${o.a ? `button data-ir="${esc(o.a)}"` : 'div'} class="ro">${o.i ? ico(o.i) : ''}<span class="g"><span class="t">${t}</span>${m ? `<span class="m">${m}</span>` : ''}${o.tag || ''}</span>${o.r ?? (o.a ? '<span class="x">›</span>' : '')}</${o.a ? 'button' : 'div'}>`;
@@ -26,7 +26,7 @@ export function crear(D) {
   async function datos() {
     const [rev, prep, sin, hecho] = await Promise.all([
       rpc('audit_revisar', { op:'lista', p:{} }), rpc('audit_prep', { op:'lista', p:{} }),
-      read('despachos', { filtro:'sin_marcar', kind:'inv', q:'' }), rpc('audit_simple', { op:'hecho', p:{ dias:7 } }),
+      read('despachos', { filtro:'sin_marcar', kind:'inv', q:'' }), rpc('audit_simple', { op:'hecho', p:{ dias:7 } }), lugares(),
     ].map(p => p.then(r => r ?? { error:new Error('sin respuesta') }).catch(e => ({ error:e }))));
     for (const [o, ks] of [[prep, ['por_preparar', 'esperando', 'sin_papel']], [hecho, ['hechas', 'deshechas']]]) if (!o.error) for (const k of ks) o[k] ??= [];
     const hoyEs = t => new Date(t).toLocaleDateString('sv-SE', { timeZone:'America/New_York' }) === new Date().toLocaleDateString('sv-SE', { timeZone:'America/New_York' });
@@ -35,13 +35,13 @@ export function crear(D) {
     const solas = hecho.error ? [] : hecho.hechas.filter(x => x.sola && x.ultima);
     return { rev, prep, sin, hecho, conPapel, solas, solasHoy:solas.filter(x => hoyEs(x.marked_at)) };
   }
-  const filaPrep = x => fila(`${esc(x.party)}`, `${esc(corto(x.number))} · ${pl(x.lineas, 'producto', 'productos')}${x.cajas != null ? ` · ${nn(x.cajas)} cajas` : ''}`, { a:'doc:' + x.number, tag:x.status === 'draft' ? '<span class="tg z">Draft en Zoho</span>' : '' });
-  const filaEspera = x => fila(esc(x.party), `${esc(corto(x.number))} · desde ${when(x.desde)}${x.pendientes?.length ? ` · ${x.parcial ? 'se manda después' : 'falta'}: ${x.pendientes.map(f => esc(f.name)).join(', ')}` : ' · anota qué producto esperas'}`, { a:'doc:' + x.number });
-  const filaPapel = x => fila(esc(x.party), esc(corto(x.number)), { a:'doc:' + x.number });
+  const filaPrep = x => fila(`${esc(x.party)}${lugar(x.number)}`, `${esc(corto(x.number))} · ${pl(x.lineas, 'producto', 'productos')}${x.cajas != null ? ` · ${nn(x.cajas)} cajas` : ''}`, { a:'doc:' + x.number, tag:x.status === 'draft' ? '<span class="tg z">Draft en Zoho</span>' : '' });
+  const filaEspera = x => fila(esc(x.party) + lugar(x.number), `${esc(corto(x.number))} · desde ${when(x.desde)}${x.pendientes?.length ? ` · ${x.parcial ? 'se manda después' : 'falta'}: ${x.pendientes.map(f => esc(f.name)).join(', ')}` : ' · anota qué producto esperas'}`, { a:'doc:' + x.number });
+  const filaPapel = x => fila(esc(x.party) + lugar(x.number), esc(corto(x.number)), { a:'doc:' + x.number });
   const revCard = x => { const facil = x.diffs.length <= 2; return facil
-    ? `<div class="card"><div class="t">${esc(x.party)} · ${esc(corto(x.number))}</div><div class="m">${x.reemplaza?.length ? 'El jefe la borró y la hizo de nuevo. ' : ''}${x.diffs.map(difTxt).join('<br>')}</div>
+    ? `<div class="card"><div class="t">${esc(x.party)} · ${esc(corto(x.number))}${lugar(x.number)}</div><div class="m">${x.reemplaza?.length ? 'El jefe la borró y la hizo de nuevo. ' : ''}${x.diffs.map(difTxt).join('<br>')}</div>
         <button class="sb go2" data-ir="doc:${esc(x.number)}" style="width:100%;margin-top:10px">Ver y decidir</button></div>`
-    : lista(fila(`${esc(x.party)} · ${esc(corto(x.number))}`, `${x.reemplaza?.length ? 'El jefe la hizo de nuevo · ' : ''}${x.diffs.length} productos no cuadran${x.diffs.some(v => v.dudoso) ? ' · hay dudas ❓' : ''}`, { a:'doc:' + x.number })); };
+    : lista(fila(`${esc(x.party)} · ${esc(corto(x.number))}${lugar(x.number)}`, `${x.reemplaza?.length ? 'El jefe la hizo de nuevo · ' : ''}${x.diffs.length} productos no cuadran${x.diffs.some(v => v.dudoso) ? ' · hay dudas ❓' : ''}`, { a:'doc:' + x.number })); };
 
   async function hoy(extra) {
     const d = await datos(), g = [];
@@ -71,7 +71,7 @@ export function crear(D) {
     const [d, so] = await Promise.all([datos(), rpc('audit_ordenes', { op:'estado', p:{} }).catch(() => null)]);
     if (!$('#r') || document.body.dataset.t !== 'lista') return;
     const g = [];
-    g.push(d.rev.error ? falla('facturas para revisar') : grupo(1, 'Para revisar', d.rev.length, d.rev.length ? lista(d.rev.map(x => fila(esc(x.party), `${esc(corto(x.number))} · ${pl(x.diffs.length, 'producto no cuadra', 'productos no cuadran')}`, { a:'doc:' + x.number })).join('')) : '<p class="help">✅ Nada.</p>'));
+    g.push(d.rev.error ? falla('facturas para revisar') : grupo(1, 'Para revisar', d.rev.length, d.rev.length ? lista(d.rev.map(x => fila(esc(x.party) + lugar(x.number), `${esc(corto(x.number))} · ${pl(x.diffs.length, 'producto no cuadra', 'productos no cuadran')}`, { a:'doc:' + x.number })).join('')) : '<p class="help">✅ Nada.</p>'));
     if (d.prep.error) g.push(falla('por preparar y en espera'));
     else {
       g.push(grupo(2, 'Por preparar', d.prep.por_preparar.length, d.prep.por_preparar.length ? lista(d.prep.por_preparar.map(filaPrep).join('')) : '<p class="help">Nada por preparar.</p>'));
@@ -99,10 +99,10 @@ export function crear(D) {
     $('#m').innerHTML = '<div id="r">Cargando…</div>';
     let vista = 'solas';
     const go = async (msg = '') => {
-      let h; try { h = await rpc('audit_simple', { op:'hecho', p:{ dias:14 } }); } catch (e) { pinta(`<p class="err">${esc(errTxt(e))}</p>`); return; }
+      let h; try { [h] = await Promise.all([rpc('audit_simple', { op:'hecho', p:{ dias:14 } }), lugares()]); } catch (e) { pinta(`<p class="err">${esc(errTxt(e))}</p>`); return; }
       if (!$('#r')) return;
       const X = h.hechas.filter(x => vista === 'solas' ? x.sola : !x.sola);
-      const card = x => `<div class="card"><button class="link t" data-ir="doc:${esc(x.number)}">${esc(x.party || '')} · ${esc(corto(x.number))}</button><br>
+      const card = x => `<div class="card"><button class="link t" data-ir="doc:${esc(x.number)}">${esc(x.party || '')} · ${esc(corto(x.number))}${lugar(x.number)}</button><br>
         <span class="tg ${x.estado === 'completo' ? 'g' : 'y'}">${x.estado === 'completo' ? 'Completa' : x.estado === 'falto' ? 'Con diferencias' : 'Con cambio'}</span><span class="tg">${when(x.marked_at)}</span>
         <div class="m" style="margin-top:6px"><b>Por qué:</b> ${x.sola ? `${pl(x.productos, 'producto igual', 'productos iguales')} en Zoho y en lo que ya sabíamos. ${esc(x.nota.replace(/ \(Audit lo revisó solo\)$/, ''))}.` : x.de_orden ? 'Pasó sola desde tu marca en la orden.' : 'La marcaste tú.'}
         ${x.cambios.map(c => `<br>• ${esc(c.name)}: pide ${nn(c.facturado)}, salió <b>${nn(c.salio)}</b>${c.cambio_por ? ` · en su lugar ${esc(c.cambio_por)} ${nn(c.cambio_qty)}` : ''}`).join('')}${(x.bayonne || []).map(b => `<br>• ${esc(b.name)}: <b>${nn(b.qty)}</b> de Bayonne`).join('')}</div>
@@ -131,7 +131,7 @@ export function crear(D) {
     let x, v, p;
     try {
       x = await read('documento', { q:number, kind:'inv' }); if (!x?.doc) throw new Error('No encontré esa factura.');
-      [v, p] = await Promise.all([rpc('audit_simple', { op:'ver', p:{ doc_id:x.doc.doc_id } }), rpc('audit_prep', { op:'ver', p:{ doc_id:x.doc.doc_id } })]);
+      [v, p] = await Promise.all([rpc('audit_simple', { op:'ver', p:{ doc_id:x.doc.doc_id } }), rpc('audit_prep', { op:'ver', p:{ doc_id:x.doc.doc_id } }), lugares()]);
     } catch (e) { pinta(`<p class="err">${esc(errTxt(e))}</p>`); return; }
     const d = x.doc, L = x.lineas, K = BORR + d.doc_id, base = x.despacho?.id ?? null, por = Object.fromEntries(L.map(l => [l.item_id, l]));
     const enEspera = p?.pendiente === 'esperando';
@@ -163,7 +163,7 @@ export function crear(D) {
     const marcaP = (l, si) => { if (si) P[l.item_id] = Number(l.qty); else delete P[l.item_id]; guardaP(); };
     const cuenta = () => { const n = L.filter(l => S.c[l.item_id] ? S.c[l.item_id].t !== 'falta' : listo(l)).length; return n === L.length ? `✅ Los ${n} productos están listos.` : `Listos: <b>${n} de ${L.length}</b>`; };
     const cajas = L.reduce((a, l) => a + Number(l.qty), 0);
-    const cab = `<div class="card"><div class="t" style="font-size:20px">${esc(d.party)}</div><div class="m">${esc(d.number)}${d.refs ? ` · ${esc(d.refs)}` : ''} · ${pl(L.length, 'producto', 'productos')} · ${nn(cajas)} cajas</div>${d.status === 'draft' ? '<span class="tg z">Draft en Zoho</span>' : ''}</div>`;
+    const cab = `<div class="card"><div class="t" style="font-size:20px">${esc(d.party)}${lugar(d.number)}</div><div class="m">${esc(d.number)}${d.refs ? ` · ${esc(d.refs)}` : ''} · ${pl(L.length, 'producto', 'productos')} · ${nn(cajas)} cajas</div>${d.status === 'draft' ? '<span class="tg z">Draft en Zoho</span>' : ''}</div>`;
     const duda = dudas?.length ? `<div class="warnbox" style="margin-bottom:12px">❓ Audit no está seguro de: <b>${dudas.map(esc).join(', ')}</b>. Mira el papel y corrige la cantidad si hace falta.</div>` : '';
     const txt = (l, c) => c.t === 'cambio' ? `Salió <b>${nn(c.salio)}</b> · se mandó <b>${esc(c.cn)} ${nn(c.cq)}</b>` : c.t === 'falta' ? `Falta por llegar <b>${nn(c.espera)}</b>` : c.t === 'bay' ? `${c.salio === Number(l.qty) ? '' : `La factura pide ${nn(l.qty)} · `}Salió <b>${nn(c.salio)}</b> · <b>${nn(c.bay)}</b> de Bayonne` : `La factura pide ${nn(l.qty)} · Salió <b>${nn(c.salio)}</b>`;
     const cambios = () => L.filter(l => S.c[l.item_id]);
@@ -335,7 +335,7 @@ export function crear(D) {
       const falta = enEspera || extras.length || marca.some(m => Number(m.salio) !== Number(m.facturado) || m.cambio_item_id);
       const pdf = new File([pdfDe(H)], `${x.doc.party || ''} ${corto(x.doc.number)}${falta ? ' missing items' : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim(), { type:'application/pdf' });
       const bPr = `<button class="sb ${enEspera ? '' : 'go2 '}big" id="pr">Imprimir</button>`, bWa = `<button class="sb ${enEspera ? 'go2 ' : ''}big" id="ws">Mandar por WhatsApp</button>`;
-      pinta(`<div class="card"><div class="t">${esc(x.doc.number)} · ${esc(x.doc.party)}</div><div class="m">${pl(H.length, 'página', 'páginas')}. ${enEspera ? '✓ = listo. Línea gris = falta o cambió. Dice que la orden está en espera.' : '✓ = salió. Línea gris = no salió completo.'}</div>${enEspera ? bWa + bPr : bPr + bWa}<div id="wst"></div><button class="sb big" id="vf">Volver a la factura</button></div>`);
+      pinta(`<div class="card"><div class="t">${esc(x.doc.number)} · ${esc(x.doc.party)}${lugar(x.doc.number)}</div><div class="m">${pl(H.length, 'página', 'páginas')}. ${enEspera ? '✓ = listo. Línea gris = falta o cambió. Dice que la orden está en espera.' : '✓ = salió. Línea gris = no salió completo.'}</div>${enEspera ? bWa + bPr : bPr + bWa}<div id="wst"></div><button class="sb big" id="vf">Volver a la factura</button></div>`);
       $('#pr').onclick = async () => { await Promise.all([...document.querySelectorAll('#hojas img')].map(i => i.decode().catch(() => {}))); print(); };
       // Abre la lista de compartir del teléfono: él elige WhatsApp, el contacto, y envía. Audit no manda nada solo.
       $('#ws').onclick = async () => {

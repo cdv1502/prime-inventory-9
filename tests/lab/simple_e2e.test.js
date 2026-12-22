@@ -52,10 +52,13 @@ const ult = d => uno('select public.ult($1)', [d]), marcas = d => uno('select co
   await db.query("select audit_sync('ingest',jsonb_build_object('kind','bill','doc',jsonb_build_object('id','b9','number','B-9','status','open','party','PROVEEDOR','date',current_date,'refs','PO-09','created',now(),'modified',now()),'lines',li('{\"9\":3}')))");
   const conteo0 = JSON.stringify(await q('select * from pi9.lines order by 1')), zoho0 = JSON.stringify(await q('select zoho_id,stock_on_hand from public.pwc_items order by 1'));
 
+  await db.query("insert into audit.entrega(kind,doc_id,number,city,state) values ('inv','8001','INV-101','BRONX','New York'),('inv','8002','INV-102','',''),('inv','8003','INV-103','Memphis','Tennessee')");
   const pg = await tel(); pg.setDefaultTimeout(8000); globalThis.PG = pg; let t = await T(pg);
   ok('Hoy: menú de 4 y por preparar', (await pg.$$('nav [data-t]')).length === 4 && /Por preparar/.test(t) && /TIENDA UNO/.test(t), t.slice(0, 300)); await foto(pg, '1_hoy');
   ok('Hoy: no se sale de la pantalla a los lados', await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
+  ok('Entrega: ciudad y estado en Hoy', /TIENDA UNO\s*📍\s*Bronx, NY/.test(t) && /TIENDA DOS\s*Sin ciudad en Zoho/.test(t) && !/TIENDA RED\s*(📍|Sin)/.test(t), t.slice(0, 400));
+  await pg.click('nav [data-t="lista"]'); await pg.waitForSelector('#r .gt'); ok('Entrega: también en Órdenes', /Bronx, NY/.test(await T(pg))); await foto(pg, 'lug_1'); await orden(pg, 'INV-101'); ok('Entrega: también dentro de la orden', /Bronx, NY/.test(await T(pg, '#r')));  await foto(pg, 'lug_2');
   // 1. Completa
   await orden(pg, 'INV-101'); await foto(pg, '2_factura'); await pg.click('#mar'); await fin(pg); ok('Completa: antes de terminar enseña lo que no tocó', /2 productos completos/.test(await T(pg))); await pg.click('#fs'); await hecho(pg);
   ok('Completa guardada', await ult('8001') === 'completo 1=5,2=3', await ult('8001'));

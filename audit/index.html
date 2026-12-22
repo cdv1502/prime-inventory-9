@@ -164,6 +164,7 @@
   .i-trending-down { --i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' %3E%3Cpath d='M16 17h6v-6' /%3E%3Cpath d='m22 17-8.5-8.5-5 5L2 7' /%3E%3C/svg%3E"); }
   .i-trending-up { --i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' %3E%3Cpath d='M16 7h6v6' /%3E%3Cpath d='m22 7-8.5 8.5-5-5L2 17' /%3E%3C/svg%3E"); }
   .i-triangle-alert { --i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' %3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3' /%3E%3Cpath d='M12 9v4' /%3E%3Cpath d='M12 17h.01' /%3E%3C/svg%3E"); }
+  .i-map-pin { --i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' %3E%3Cpath d='M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z' /%3E%3Ccircle cx='12' cy='10' r='3' /%3E%3C/svg%3E"); }
   .i-truck { --i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' %3E%3Cpath d='M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2' /%3E%3Cpath d='M15 18H9' /%3E%3Cpath d='M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14' /%3E%3Ccircle cx='17' cy='18' r='2' /%3E%3Ccircle cx='7' cy='18' r='2' /%3E%3C/svg%3E"); }
   .i-undo-2 { --i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' %3E%3Cpath d='M9 14 4 9l5-5' /%3E%3Cpath d='M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11' /%3E%3C/svg%3E"); }
   .i-upload { --i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' %3E%3Cpath d='M12 3v12' /%3E%3Cpath d='m17 8-5-5-5 5' /%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' /%3E%3C/svg%3E"); }
@@ -251,6 +252,7 @@
   .lst { background:var(--card); border:1px solid var(--line); border-radius:18px; overflow:hidden; margin-bottom:10px; }
   .ro { display:flex; width:100%; align-items:center; gap:10px; padding:13px 16px; min-height:52px; border:0; border-bottom:1px solid var(--line); background:none; font:inherit; color:inherit; text-align:left; --is:22px; } button.ro, summary.ro { cursor:pointer; } .ro:last-child { border-bottom:0; } .ro[hidden] { display:none; }
   .ro .g { flex:1; min-width:0; } .ro .t { display:block; font-weight:650; font-size:15.5px; line-height:1.25; overflow-wrap:anywhere; } .ro .m { display:block; font-size:13.5px; color:var(--mut); } .ro .x { font-size:24px; color:#66758A; line-height:1; } .ro > .ic { color:var(--link); flex:none; } .ro .q { font-size:18px; min-width:30px; text-align:right; } .ro.cam2 { background:var(--av-b); }
+  .lug { display:block; font-size:14.5px; font-weight:650; color:var(--link); margin-top:2px; }
   .ro.puesto { background:var(--ok-b); } .ro.ck { padding:0; gap:0; align-items:stretch; } .ro .ab { flex:1; min-width:0; display:flex; align-items:center; gap:10px; padding:13px 16px 13px 4px; border:0; background:none; font:inherit; color:inherit; text-align:left; cursor:pointer; }
   .tick span { grid-area:1/1; z-index:1; } .tick { flex:none; width:60px; border:0; background:none; cursor:pointer; font-size:0; display:grid; place-items:center; } .tick::before { content:''; grid-area:1/1; width:30px; height:30px; border-radius:50%; border:2px solid #8A97A8; background:#fff; } .tick.si { font-size:18px; font-weight:800; color:#fff; } .tick.si::before { border-color:var(--grn); background:var(--grn); } .cam2 .tick.si::before { border-color:#8A5A00; background:#8A5A00; }
   details.otros { margin-top:16px; } details.otros > summary { list-style:none; } details.otros[open] > summary { border-bottom:1px solid var(--line); }
@@ -276,7 +278,7 @@ import { crear } from './simple.js';
 const SESSION = 'audit.session'; // separada de Prime Inventory: en un teléfono prestado, cada app tiene su propia cuenta
 const $ = s => document.querySelector(s);
 // Los emojis se ven como iconos de línea. El texto no cambia: el emoji queda dentro del <span>.
-const ICONOS = { '✅':'circle-check ok', '⚠️':'triangle-alert av', '❌':'circle-x no', '⛔':'octagon-alert no', '❓':'circle-question-mark av', '⏳':'hourglass', '🤖':'sparkles', '📄':'file-text', '📥':'download', '📤':'upload', '🔄':'refresh-cw', '🎥':'video', '➕':'circle-plus', '👍':'thumbs-up', '📦':'package', '📝':'file-pen-line', '💳':'credit-card', '🚚':'truck', '🚛':'truck', '🔍':'search', '🔎':'search', '🙈':'eye-off', '☑️':'square-check', '📋':'clipboard-list', '📷':'camera', '✍️':'pen-line', '📎':'paperclip', '↩️':'undo-2', '📁':'folder', '🎨':'palette', '✂️':'crop', '🧹':'brush-cleaning', '🔔':'bell', '📒':'book-open-text', '📣':'megaphone', '✔️':'check', '🔒':'lock', '🖨️':'printer', '🔧':'wrench', '📉':'trending-down', '📈':'trending-up', '👈':'arrow-left' };
+const ICONOS = { '✅':'circle-check ok', '⚠️':'triangle-alert av', '❌':'circle-x no', '⛔':'octagon-alert no', '❓':'circle-question-mark av', '⏳':'hourglass', '🤖':'sparkles', '📄':'file-text', '📥':'download', '📤':'upload', '🔄':'refresh-cw', '🎥':'video', '➕':'circle-plus', '👍':'thumbs-up', '📦':'package', '📝':'file-pen-line', '💳':'credit-card', '🚚':'truck', '📍':'map-pin', '🚛':'truck', '🔍':'search', '🔎':'search', '🙈':'eye-off', '☑️':'square-check', '📋':'clipboard-list', '📷':'camera', '✍️':'pen-line', '📎':'paperclip', '↩️':'undo-2', '📁':'folder', '🎨':'palette', '✂️':'crop', '🧹':'brush-cleaning', '🔔':'bell', '📒':'book-open-text', '📣':'megaphone', '✔️':'check', '🔒':'lock', '🖨️':'printer', '🔧':'wrench', '📉':'trending-down', '📈':'trending-up', '👈':'arrow-left' };
 const ICO_RE = new RegExp(Object.keys(ICONOS).sort((a, b) => b.length - a.length).join('|'), 'g');
 function ponIconos(raiz) {
   const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT), T = [];
@@ -463,8 +465,13 @@ function shell() {
   ({ hoy, lista:() => simple.ordenes(), mas:() => simple.mas(), hecho:() => simple.hecho(), marcar:() => simple.marcar(arg.n, arg.o), imprimir:() => simple.imprimir(arg.n), todas:() => { listFilter = ''; lista('inv'); },
     clasico, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos, ordenes, historia, agregados, cuadre, revisar })[tab]();
 }
+// ---- A dónde va cada orden: ciudad y estado de entrega (Delivery To) de Zoho ----
+let LUG = {}, lugAt = 0;
+// Nunca detiene la pantalla: si no se puede leer, simplemente no sale la ciudad.
+async function lugares() { if (Date.now() - lugAt > 60000) try { LUG = await rpc('audit_entrega', { op:'lista', p:{} }) || {}; lugAt = Date.now(); } catch { /* sin ciudad */ } return true; }
+const lugar = n => { const t = LUG[n]; return t == null ? '' : `<span class="lug">${t ? '📍 ' + esc(t) : 'Sin ciudad en Zoho'}</span>`; };
 // ---- Pantallas simples (simple.js) ----
-const simple = crear({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true,
+const simple = crear({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
   abrir:n => openDoc(n, 'inv'),
   ir:(t, n, o) => { if (n) arg = { n, o }; goTab(t, 'sin_marcar'); },
   // Guardar una marca. resto = lo que sigue faltando de una orden en espera («Enviar así»).
@@ -913,10 +920,10 @@ function lista(kind) {
     $('#r').textContent = 'Cargando…';
     try {
       chips();
-      const xs = await read('despachos', { q:$('#q').value, filtro, kind });
+      const [xs] = await Promise.all([read('despachos', { q:$('#q').value, filtro, kind }), lugares()]);
       const pick = filtro === 'sin_marcar';
       $('#r').innerHTML = xs.length ? xs.map(x => `<div class="card row" data-n="${esc(x.number)}"${x.delivery ? ' data-dv="1"' : ''}>
-          ${pick ? `<input type="checkbox" class="pk" data-pick="${esc(x.doc_id)}" ${sel.has(x.doc_id) ? 'checked' : ''} aria-label="Elegir ${esc(x.number)}">` : ''}<div style="flex:1"><div class="t">${bill && x.po ? `${esc(x.po)} · ` : ''}${esc(x.number)} · ${esc(x.party)}</div><div class="m">${esc(x.doc_date)}${!bill && x.refs ? ` · ${esc(x.refs)}` : ''}${bill && x.prs ? ` · ${esc(x.prs)}` : ''} · ${x.cajas ?? 0} cajas${x.fotos ? ` · 📷 ${x.fotos}` : ''}${x.delivery ? ' · <span class="pv">🚚 Delivery</span>' : !bill && esTruck(x.refs) ? ' · <span class="pv">🚛 Truck</span>' : ''}</div></div>
+          ${pick ? `<input type="checkbox" class="pk" data-pick="${esc(x.doc_id)}" ${sel.has(x.doc_id) ? 'checked' : ''} aria-label="Elegir ${esc(x.number)}">` : ''}<div style="flex:1"><div class="t">${bill && x.po ? `${esc(x.po)} · ` : ''}${esc(x.number)} · ${esc(x.party)}${bill ? '' : lugar(x.number)}</div><div class="m">${esc(x.doc_date)}${!bill && x.refs ? ` · ${esc(x.refs)}` : ''}${bill && x.prs ? ` · ${esc(x.prs)}` : ''} · ${x.cajas ?? 0} cajas${x.fotos ? ` · 📷 ${x.fotos}` : ''}${x.delivery ? ' · <span class="pv">🚚 Delivery</span>' : !bill && esTruck(x.refs) ? ' · <span class="pv">🚛 Truck</span>' : ''}</div></div>
           <div style="text-align:right">${x.estado ? `<span class="est ${esc(x.estado)}">${estTxt(kind, x.estado)}</span>` : bill && x.zoho_rec ? `<span class="est ${x.zoho_rec === 'completo' ? 'completo' : 'falto'}">${REC[x.zoho_rec]}</span>` : '<span class="est">Sin marcar</span>'}${x.no_cuadra ? '<div class="m err">No cuadra</div>' : ''}</div></div>`).join('')
         : `<p class="help">${filtro==='sin_marcar' ? 'Todo marcado. 👍' : filtro==='por_recibir' ? 'Zoho ya recibió todas. 👍' : filtro==='no_cuadra' ? 'Nada con diferencias. 👍' : 'No hay documentos.'}</p>`;
       document.querySelectorAll('[data-n]').forEach(c => c.onclick = () => openDoc(c.dataset.n, kind));
@@ -1062,8 +1069,8 @@ function ordenes() {
         $('#l').textContent = 'Cargando…';
         const q = $('#q').value;
         if (vista === 'p') { const P = await rpc('audit_ordenes', { op:'producto', p:{ q } }); $('#l').innerHTML = P.length ? soProductos(P) : '<p class="help">Nada pendiente.</p>'; return; }
-        const O = await rpc('audit_ordenes', { op:'lista', p:{ q } });
-        $('#l').innerHTML = O.length ? O.map(o => `<details class="card"><summary><span class="t">${esc(o.number)} · ${esc(o.customer || '')}</span>
+        const [O] = await Promise.all([rpc('audit_ordenes', { op:'lista', p:{ q } }), lugares()]);
+        $('#l').innerHTML = O.length ? O.map(o => `<details class="card"><summary><span class="t">${esc(o.number)} · ${esc(o.customer || '')}${lugar(o.number)}</span>
             <span class="m"> · ${esc(o.so_date || '')} · ${soEst(o.status)}${o.invoiced_status === 'partially_invoiced' ? ' · facturada en parte' : ''} · ${nn(o.cajas)} sin facturar</span></summary>
             ${o.reference ? `<div class="m">Ref: ${esc(o.reference)}</div>` : ''}
             ${String(o.so_id).startsWith('inv:') ? `<div style="margin:6px 0"><button class="ghost" data-fac="${esc(o.number)}">Abrir la factura para marcarla</button></div>`
@@ -1492,12 +1499,13 @@ function documento() {
       // Solo el número (ej. 18846): prueba como factura y como SO.
       if (!x && /^\d{3,}$/.test(q0)) x = await read('documento', { q:'INV-' + q0, kind:'inv' }) || await read('documento', { q:'SO-' + q0.padStart(5, '0'), kind:'inv' });
       if (!x) { $('#r').innerHTML = '<p class="help">No lo tenemos. Solo se leen documentos modificados desde el 1 de diciembre.</p>'; return; }
+      await lugares();
       const d = x.doc, K = { inv:'Invoice', bill:'P.O. · Bill', adj:'Ajuste', pr:'Recepción' }, rc = x.recibo;
       const ev = x.evidencias || []; docKind = d.kind;
       const edits = (x.eventos || []).filter(e => ['linea_agregada','linea_quitada','editado'].includes(e.change)), lastEdit = edits.map(e => e.zoho_modified).sort().pop();
       added = new Set(edits.filter(e => e.change === 'linea_agregada').map(e => e.item_id));
       const bill = d.kind === 'bill', V = bill ? 'llegó' : 'salió', nc = x.no_cuadra || [], caso = x.caso && x.caso.estado !== 'cerrado' ? x.caso : null;
-      $('#r').innerHTML = `<div class="card"><div class="t">${K[d.kind]} ${esc(d.number)} · ${esc(d.party)}</div>
+      $('#r').innerHTML = `<div class="card"><div class="t">${K[d.kind]} ${esc(d.number)} · ${esc(d.party)}${d.kind === 'inv' ? lugar(d.number) : ''}</div>
         <div class="m">Fecha ${esc(d.doc_date)} · Estado ${esc(d.status)} · Creado ${when(d.zoho_created)} · Última modificación ${when(d.zoho_modified)}</div>
         ${d.refs ? `<div class="m">También se conoce como: <b>${esc(d.refs)}</b></div>` : ''}
         ${rc?.zoho_rec ? `<div class="m">Zoho: <b>${REC[rc.zoho_rec]}</b>${rc.prs ? ` · ${esc(rc.prs)}` : ''}${rc.zoho_rec !== 'completo' && rc.qty_yet ? ` · faltan ${rc.qty_yet} por recibir` : ''}</div>` : ''}</div>

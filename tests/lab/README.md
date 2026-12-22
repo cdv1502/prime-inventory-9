@@ -26,7 +26,7 @@ createdb base && psql base -f 01_ddl.sql -f 02_fn.sql -f sql/2026-12-21_pruebas_
 
 ## Audit simple (de punta a punta)
 La página real contra una copia local de la base (Postgres 16), con datos inventados. Nunca contra Supabase ni Zoho.
-1. Base `base`: `01_ddl.sql`, `02_fn.sql` y los SQL de `sql/` en orden; al final `2026-12-22_audit_enviar_asi.sql` , `2026-12-22_audit_simple.sql`, `2026-12-22_audit_sin_papel_viejas.sql` y `2026-12-22_audit_bayonne.sql`.
-2. Reglas: `createdb -T base t` y correr `tests/lab/sql/simple.sql`, `bayonne.sql`, `enviar_asi.sql` y `estricta.sql` (una copia nueva para cada uno).
+1. Base `base`: `01_ddl.sql`, `02_fn.sql` y los SQL de `sql/` en orden; al final `2026-12-22_audit_enviar_asi.sql` , `2026-12-22_audit_simple.sql`, `2026-12-22_audit_sin_papel_viejas.sql` , `2026-12-22_audit_bayonne.sql` y `2026-12-22_audit_entrega.sql`.
+2. Reglas: `createdb -T base t` y correr `tests/lab/sql/simple.sql`, `bayonne.sql`, `entrega.sql`, `enviar_asi.sql` y `estricta.sql` (una copia nueva para cada uno).
 3. Pantalla: `createdb -T base e2e`, cargar la primera parte de `simple.sql` (hasta «== A. Marcar») y correr `tests/lab/simple_e2e.test.js` (necesita `pg` y `pdfjs-dist@4.10.38` en `NODE_PATH`).
 4. PDF de Zoho: `node tests/lab/zoho_pdf.test.mjs` (Zoho simulado).
