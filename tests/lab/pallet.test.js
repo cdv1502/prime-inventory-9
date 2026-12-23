@@ -65,7 +65,7 @@ const net = { caido: 0, perderRespuesta: 0, lento: 0, llamadas: [] };
   net.lento = 1500;
   const v3 = mk('p3.mp4', 13, 3); await pg.setInputFiles('#rec', v3.p);
   await pg.waitForFunction(() => /Subiendo… [1-9]\d?%/.test(document.querySelector('#qs')?.textContent || ''), null, { timeout: 30000 }).catch(() => {});
-  ok('pide no cerrar la página mientras sube', /no cierres esta página/.test(await pg.textContent('#app')));
+  ok('pide no apagar la pantalla mientras sube', /no apagues la pantalla/.test(await pg.textContent('#app')));
   await pg.close(); net.lento = 0;
   pg = await ctx.newPage(); watch(pg); await pg.goto('http://localhost:8099/pallet/');
   await pg.waitForFunction(() => /Grabar pallet 4/.test(document.body.textContent), null, { timeout: 10000 }).catch(() => {});

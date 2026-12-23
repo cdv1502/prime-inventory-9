@@ -8,6 +8,7 @@ node tests/lab/logic.test.mjs              # reglas: totales, registros rechazad
 node tests/lab/gas.test.js                 # script de Google (pallets en Drive), simulado; incluye papeles mal guardados
 node tests/lab/pi9.test.js                 # PI9: conteo libre, aviso, ➕ Nuevo con foto, informe, Zoho CSV, respaldo
 node tests/lab/pallet.test.js              # Pallet: envío abierto, cortes de internet, página cerrada, SO/estimate/iPhone, clave mala
+node tests/lab/pallet_directo.test.js      # Pallet: subida directa con cortes, dos órdenes a la vez, botones de órdenes, pantalla apagada
 node tests/lab/pi9_sinred.test.js          # PI9: contar sin internet, cerrar la app, volver → se manda una sola vez
 PDFJS=/ruta/a/node_modules/ node tests/lab/audit.test.js   # Audit: login, papel de Drive → factura, IA, 🎥
 node tests/lab/credito.test.js            # Audit: cuadro de crédito de la IA (verde/amarillo/rojo, Recargar)
@@ -39,3 +40,10 @@ Copia local (01_ddl.sql + 02_fn.sql) + `sql/2026-12-22_pallet_ordenes.sql`, lueg
 Van aparte: no tocan facturas, marcas, conteos ni Zoho. Primero `sql/2026-12-22_audit_pedidos.sql`, luego la página.
 1. Reglas: `createdb -T base t` y correr `tests/lab/sql/pedidos.sql`.
 2. Pantalla: `createdb -T base ped`, con el titular, los productos MAZ y un cliente RIMON inventados, y correr `tests/lab/pedidos_e2e.test.js` (necesita `pg` en `NODE_PATH`).
+
+## Órdenes al azar y ensayo del conteo
+Sobre la copia local con `sql/2026-12-22_pruebas_estrictas_2.sql`. Comparan lo que dice la app con el estante «de verdad» inventado. Necesitan `pg` en `NODE_PATH` y `BASE=<nombre de la copia>`; `PGHOST` y `PGPORT` dicen dónde está el Postgres local.
+1. `tests/lab/sql/jefe_cambia.sql`: el jefe cambia, borra o rehace facturas ya marcadas (después de la primera parte de `simple.sql`).
+2. `node tests/lab/sql/simulador.js <semilla> <n> <db>`: órdenes al azar, una por una (`DIF=4` agrega faltantes viejos). `silent` = la app se equivocó sin preguntar.
+3. `node tests/lab/sql/ensayo_conteo.js <semilla> <db>`: conteo completo, 24 órdenes cruzadas en 60 productos, y el jefe aplica el ajuste. `TARDE=1` = siguen llegando cambios después del ajuste. `VER=1` = detalle.
+Queda un caso que no se puede adivinar: que ya faltaran justo las mismas cajas que pide una orden sin preparar.
