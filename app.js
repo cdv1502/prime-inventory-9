@@ -387,21 +387,27 @@ function viewMine() {
     <button class="b danger" data-act="logout" ${p ? 'disabled' : ''}>Cerrar sesión${p ? ' (hay pendientes)' : ''}</button>`;
 }
 
+// Ceros por lote: solo lo que sigue sin contar, para no marcar por error algo ya contado.
+const zeroList = ents => S.items.filter(i => i.kind === 'eligible' && matches(i, S.q) && totalFor(ents, i.ref) === null);
+
 function viewAssign() {
   const ents = campaignEntries();
-  const list = S.items.filter(i => i.kind === 'eligible' && matches(i, S.q));
+  // Si otro equipo lo contó mientras estaba seleccionado, sale de la selección.
+  for (const r of [...S.sel]) if (totalFor(ents, r) !== null) S.sel.delete(r);
+  const list = zeroList(ents);
+  const hidden = S.items.filter(i => i.kind === 'eligible' && matches(i, S.q)).length - list.length;
   const shown = list.slice(0, 300);
   return `${notes()}<input id="q" placeholder="Buscar marca, sabor, SKU…" value="${h(S.q)}">
-    <div class="muted">Marca <b>cero verificado</b> en varios productos a la vez (por ejemplo, una familia que no hay). Los que ya tienen conteo no cambian.</div>
+    <div class="muted">Marca <b>cero verificado</b> en varios productos a la vez (por ejemplo, una familia que no hay). Aquí solo sale lo que está <b>sin contar</b>.</div>
     <div class="card"><b>${S.sel.size}</b> seleccionados (se conservan al cambiar de búsqueda).
       <div class="grid2" style="margin-top:8px"><button class="b alt" data-act="selall">Seleccionar los ${shown.length} visibles</button><button class="b alt" data-act="selnone">Quitar selección</button></div>
       <div style="margin-top:8px"><button class="b danger" data-act="zerobatch" ${S.sel.size ? '' : 'disabled'}>Cero por lote…</button></div>
-      ${S.confirm?.op === 'zerobatch' ? `<div class="confirm">Se registrará <b>cero verificado</b> en los seleccionados que estén <b>sin contar</b> (${[...S.sel].filter(r => totalFor(ents, r) === null).length}). Los que ya tienen conteo no cambian.
+      ${S.confirm?.op === 'zerobatch' ? `<div class="confirm">Se registrará <b>cero verificado</b> en <b>${S.sel.size}</b> productos sin contar.
         <label>Motivo</label><input id="creason" placeholder="Ej.: familia revisada completa, pasillo 3">
         <div class="grid2" style="margin-top:8px"><button class="b danger" data-act="okzero">Confirmar ceros</button><button class="b alt" data-act="cancel">Cancelar</button></div></div>` : ''}</div>
-    <div class="muted">${list.length} productos${list.length > 300 ? ' (se muestran 300)' : ''}</div>
+    <div class="muted">${list.length} sin contar${list.length > 300 ? ' (se muestran 300)' : ''}${hidden ? ` · ${hidden} ya contados no se muestran` : ''}</div>
     <div class="list">${shown.map(i => `<label class="item"><input type="checkbox" data-sel="${h(i.ref)}" ${S.sel.has(i.ref) ? 'checked' : ''} style="width:22px;height:22px">
-      <div class="n"><div>${h(i.name)}</div><div class="muted">${h(i.sku || '')} · ${h(i.unit)}${totalFor(ents, i.ref) !== null ? ' · ya contado' : ''}</div></div></label>`).join('')}</div>`;
+      <div class="n"><div>${h(i.name)}</div><div class="muted">${h(i.sku || '')} · ${h(i.unit)}</div></div></label>`).join('')}</div>`;
 }
 
 function viewProgress() {
@@ -816,8 +822,7 @@ async function onTap(t) {
       const qty = c.op === 'correct' ? Number($('#cqty').value) : null;
       if (await record({ ref: item.ref, op: c.op, qty, target: c.target, reason })) { S.confirm = null; render(); }
       return; }
-    case 'selall': { const list = S.items.filter(i => i.kind === 'eligible' && matches(i, S.q));
-      list.slice(0, 300).forEach(i => S.sel.add(i.ref)); render(); return; }
+    case 'selall': { zeroList(campaignEntries()).slice(0, 300).forEach(i => S.sel.add(i.ref)); render(); return; }
     case 'selnone': S.sel.clear(); render(); return;
     case 'assign': case 'unassign': {
       const user = d.act === 'assign' ? $('#to').value : null;
