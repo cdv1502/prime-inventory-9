@@ -328,11 +328,12 @@ export function crear(D) {
   const arma = number => { const r = turno.then(() => armar(number)); turno = r.catch(() => {}); return r; };
   async function armar(number) {
     const x = await read('documento', { q:number, kind:'inv' }); if (!x?.doc) throw new Error('No encontré esa factura.');
-    const [v, p] = await Promise.all([rpc('audit_simple', { op:'ver', p:{ doc_id:x.doc.doc_id } }), rpc('audit_prep', { op:'ver', p:{ doc_id:x.doc.doc_id } })]);
+    const [v, p, ag] = await Promise.all([rpc('audit_simple', { op:'ver', p:{ doc_id:x.doc.doc_id } }), rpc('audit_prep', { op:'ver', p:{ doc_id:x.doc.doc_id } }), rpc('audit_extras', { op:'lista', p:{ number:x.doc.number } })]);
     // En espera todavía no hay marca: se usa lo que quedó preparado y lo que falta por llegar.
     const enEspera = p?.pendiente === 'esperando';
     if (enEspera ? !p.lineas.length || !p.preparado?.length : !x.despacho) throw new Error(enEspera ? 'Primero anota qué producto falta por llegar.' : 'Primero marca lo que salió.');
-    let marca = x.despacho?.lineas, extras = v.extras;
+    // La hoja pide agregar esto a la factura: si el jefe ya lo agregó, no se le pide otra vez.
+    let marca = x.despacho?.lineas, extras = v.extras.filter(e => !ag.some(y => y.id === e.id && y.en_zoho));
     if (enEspera) {
       const pr = Object.fromEntries(p.preparado.filter(y => !y.extra).map(y => [y.item_id, y])), fa = Object.fromEntries(p.lineas.map(f => [f.item_id, Number(f.qty_pendiente)]));
       if (x.lineas.some(l => !pr[l.item_id]) || Object.keys(pr).some(i => !x.lineas.some(l => l.item_id === i)) || p.lineas.some(f => Number(f.qty_factura) !== Number(x.lineas.find(l => l.item_id === f.item_id)?.qty)))
