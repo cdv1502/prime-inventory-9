@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves, cuadreResumen, uploadPhoto, uploadPhotoAt, photoUrls, explainDiffs } from './api.js';
 import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
-import { linesFor, totalFor, category, CATEGORIES, NEWCAT, totalsByUnit, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual, readiness } from './logic.js';
+import { linesFor, totalFor, category, CATEGORIES, NEWCAT, totalsByUnit, zohoBase, r3, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual, readiness } from './logic.js';
 import { buildXlsx, STYLE, colName } from './xlsx.js';
 
 const $ = s => document.querySelector(s);
@@ -71,6 +71,7 @@ async function sync({ full = false } = {}) {
     // Titular: cada 5 min mira en Prime Audit si Zoho se movió desde el corte (órdenes o llegadas durante el conteo).
     if (S.me?.role === 'owner' && S.campaign && (full || Date.now() - (S.liveAt || 0) > 5 * 60000)) {
       S.liveAt = Date.now(); const m = await conteoMoves(S.campaign.id);
+      if (m) setMoves(m);
       if (m) S.live = { n: (m.productos || []).length, pend: m.pendientes ?? 0 };
     }
     // Titular: cada 5 min mira si el jefe ya corrigió Zoho y si quedó igual al conteo (también con la campaña cerrada).
@@ -156,7 +157,9 @@ const notes = () => (S.err ? `<div class="err">${h(S.err)}</div>` : '') + (S.msg
 
 function countable() { return S.items.filter(i => i.kind === 'eligible' && (S.me.role === 'owner' ? true : true)); }
 
-const isDiff = (i, t) => t !== null && t !== undefined && i.stock !== null && i.stock !== undefined && t !== Number(i.stock);
+// Zoho comparable: el corte más lo que se movió en Zoho antes de contarlo. Si no, una venta de estos días parece un faltante.
+const baseOf = i => zohoBase({ zoho: Number(i.stock), mov_ajuste: S.moves?.get(i.ref) });
+const isDiff = (i, t) => t !== null && t !== undefined && i.stock !== null && i.stock !== undefined && t !== baseOf(i);
 const RECOUNT = 'Reconteo';
 const recounted = (ents, ref) => linesFor(ents, ref).some(l => !l.voided && l.reason === RECOUNT);
 const wide = () => matchMedia('(min-width: 960px)').matches;
@@ -169,7 +172,7 @@ function visibleList() {
   if (S.me.role === 'owner' && S.filter === 'mio') list = list.filter(i => i.to === S.me.user);
   if (S.me.role === 'owner' && S.filter === 'fotos') list = list.filter(i => i.cand);
   if (S.me.role === 'owner' && S.filter === 'dif') list = list.filter(i => isDiff(i, tot.get(i.ref)))
-    .sort((a, b) => Math.abs(tot.get(b.ref) - b.stock) - Math.abs(tot.get(a.ref) - a.stock));
+    .sort((a, b) => Math.abs(tot.get(b.ref) - baseOf(b)) - Math.abs(tot.get(a.ref) - baseOf(a)));
   return { list, tot };
 }
 function nextUncounted() {
@@ -199,7 +202,7 @@ function listPane() {
       .map(([k, l]) => `<button data-filter="${k}" class="${S.filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="muted">${list.length} productos</div>
     <div class="list">${shown.length ? shown.map(i => { const t = tot.get(i.ref); return `<div class="item ${t === null ? '' : 'done'} ${S.open === i.ref ? 'sel' : ''}" data-open="${h(i.ref)}">
-      ${thumb(i)}<div class="n"><div>${i.new ? '<span class="newtag">NUEVO</span> ' : ''}${h(i.name)}</div><div class="muted">${h(i.sku || (i.new ? 'no está en Zoho' : ''))}${S.me.role === 'owner' && isDiff(i, t) ? ` · Zoho ${i.stock} · <b class="${t < i.stock ? 'neg' : 'pos'}">${t - i.stock > 0 ? '+' : ''}${t - i.stock}</b>` : ''}${t !== null && who.get(i.ref) ? ` · por ${h([...who.get(i.ref)].join(' y '))}` : ''}${recounted(ents, i.ref) ? ' · <b>↻ recontado</b>' : ''}</div></div>
+      ${thumb(i)}<div class="n"><div>${i.new ? '<span class="newtag">NUEVO</span> ' : ''}${h(i.name)}</div><div class="muted">${h(i.sku || (i.new ? 'no está en Zoho' : ''))}${S.me.role === 'owner' && isDiff(i, t) ? ` · Zoho ${baseOf(i)} · <b class="${t < baseOf(i) ? 'neg' : 'pos'}">${t > baseOf(i) ? '+' : ''}${r3(t - baseOf(i))}</b>` : ''}${t !== null && who.get(i.ref) ? ` · por ${h([...who.get(i.ref)].join(' y '))}` : ''}${recounted(ents, i.ref) ? ' · <b>↻ recontado</b>' : ''}</div></div>
       <div class="qty ${t === null ? 'none' : ''}">${t === null ? 'sin contar' : `✓ ${t}`}<small>${h(i.unit)}</small></div></div>`; }).join('')
       : `<div class="card muted">${S.filter === 'pend' && !S.q ? '🎉 No quedan productos sin contar.' : `No hay productos con esa búsqueda en esta lista.${S.q && !S.newItem ? ' Si no existe, toca <b>➕ Nuevo</b> arriba.' : ''}`}</div>`}
 
@@ -345,7 +348,7 @@ function viewItem() {
     ${i.new ? `<div class="photorow">${photoBtn('iphoto', i.photo ? 'Cambiar foto' : 'Agregar foto')}</div>` : ''}
     ${!i.new && i.zoho && S.me.role === 'owner' ? `<div class="photorow">${photoBtn('zphoto', i.pic ? '¿Foto equivocada? Cambiarla' : 'Tomar foto')}</div>` : ''}
     <div class="unit">${h(i.unit)}</div><div>Total: <b>${t === null ? 'sin contar' : `${t} ${h(i.unit)}`}</b></div>
-    ${S.me.role === 'owner' && i.stock !== undefined ? `<div class="muted">Zoho al corte: ${i.stock ?? '—'} ${h(i.zunit || '')}</div>` : ''}</div>
+    ${S.me.role === 'owner' && i.stock !== undefined ? `<div class="muted">Zoho al corte: ${i.stock ?? '—'} ${h(i.zunit || '')}${S.moves?.get(i.ref) ? ` · se movió ${S.moves.get(i.ref) > 0 ? '+' : ''}${S.moves.get(i.ref)} antes de contarlo` : ''}</div>` : ''}</div>
   ${S.me.role === 'owner' && i.cand ? `<div class="card cand"><b>🌐 Encontré esta foto en internet. ¿Es este producto?</b>
     <img class="bigph" src="${h(i.cand.url)}" alt="Foto sugerida" referrerpolicy="no-referrer">
     ${i.cand.page ? `<div class="hint"><a href="${h(i.cand.page)}" target="_blank" rel="noopener">Ver la página de donde sale</a></div>` : ''}
@@ -439,7 +442,7 @@ function viewReport() {
   const rows = S.report.rows.map(r => ({ ...r, cat: category(r) }));
   const by = c => rows.filter(r => r.cat === c);
   const cur = by(S.rcat);
-  const tc = totalsByUnit(cur, 'counted'), tz = totalsByUnit(cur, 'zoho'), td = totalsByUnit(cur, 'diff');
+  const tc = totalsByUnit(cur, 'counted'), tz = totalsByUnit(cur, 'base'), td = totalsByUnit(cur, 'diff');
   const u = o => Object.entries(o).map(([k, v]) => `${v} ${k}`).join(' · ') || '—';
   return `${notes()}<div class="card">${h(S.report.campaign.name)} · ${S.report.campaign.mode === 'official' ? 'OFFICIAL' : 'TRAINING'} · Zoho cut ${fmtTime(S.report.campaign.cut_synced_at)} · generated ${fmtTime(S.report.generated_at)}
     <div class="grid2" style="margin-top:8px"><button class="b" data-act="xlsx">⬇ Descargar Excel</button><button class="b alt" data-act="print">Imprimir / PDF</button></div>
@@ -453,7 +456,7 @@ function viewReport() {
       return `<div class="card explaincard"><b>🔎 ¿Por qué no cuadra?</b> <span class="muted">Revisa facturas, compras, despachos marcados y movimientos durante el conteo, y sugiere la causa con el número de documento. Solo sugiere: no cambia nada.</span>
       <div class="grid2" style="margin-top:8px">${left ? `<button class="b" data-act="explain" ${S.explaining ? 'disabled' : ''}>Explicar ${left} diferencia${left > 1 ? 's' : ''}</button>` : '<span class="muted">Todas tienen sugerencia.</span>'}<button class="b alt" data-act="reexplain" ${S.explaining ? 'disabled' : ''}>Volver a explicar todas</button></div></div>`; })() : ''}
     ${S.rcat === NEWCAT ? '<p class="muted">Products found in the warehouse that do not exist in Zoho. They must be created in Zoho before their stock can be adjusted.</p>' : ''}
-    ${cur.slice(0, 500).map(r => `<tr><td>${h(r.name)}${r.note ? `<div class="muted">${h(r.note)}</div>` : ''}${r.photo && S.report.photoUrl?.[r.photo] ? `<a href="${S.report.photoUrl[r.photo]}" target="_blank" rel="noopener"><img class="thumb" src="${S.report.photoUrl[r.photo]}" alt="Photo"></a>` : ''}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td class="num">${r.zoho ?? ''}</td><td class="num">${r.counted ?? ''}</td><td class="num">${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>${explainRow(r)}`).join('')}</table>`;
+    ${cur.slice(0, 500).map(r => `<tr><td>${h(r.name)}${r.note ? `<div class="muted">${h(r.note)}</div>` : ''}${r.photo && S.report.photoUrl?.[r.photo] ? `<a href="${S.report.photoUrl[r.photo]}" target="_blank" rel="noopener"><img class="thumb" src="${S.report.photoUrl[r.photo]}" alt="Photo"></a>` : ''}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td class="num">${r.base ?? ''}</td><td class="num">${r.counted ?? ''}</td><td class="num">${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>${explainRow(r)}`).join('')}</table>`;
 }
 
 function zohoCard() {
@@ -571,12 +574,17 @@ async function freshReport() {
     try { const l = await explainDiffs({ op: 'last' }); S.explain = l.items || {}; } catch { S.explain = S.explain || {}; } }
   return !!r;
 }
+const setMoves = m => { S.moves = new Map((m.productos || []).map(p => [p.item_ref, p.ajuste_antes ?? 0])); };
 // Une al informe lo que se movió en Zoho durante el conteo (Prime Audit). Solo lectura.
 async function withMoves(rep) {
   const m = await conteoMoves(rep.campaign.id);
   const by = new Map((m?.productos || []).map(p => [p.item_ref, p]));
   rep.moves = { ok: !!m, pendientes: m?.pendientes ?? 0, productos: by.size, porFacturar: m?.por_facturar || [] };
-  rep.rows = rep.rows.map(r => { const p = by.get(r.ref); return p ? { ...r, mov_ajuste: p.ajuste_antes ?? 0, mov_pend: p.sin_decidir ?? 0 } : r; });
+  if (m) setMoves(m);
+  rep.rows = rep.rows.map(r => { const p = by.get(r.ref); const x = p ? { ...r, mov_ajuste: p.ajuste_antes ?? 0, mov_pend: p.sin_decidir ?? 0 } : { ...r };
+    // Zoho y Diferencia del informe usan la misma base que el archivo de ajuste.
+    if (typeof x.zoho === 'number') { x.base = zohoBase(x); if (typeof x.counted === 'number') x.diff = r3(x.counted - x.base); }
+    return x; });
   return rep;
 }
 async function loadMembers() { if (S.me?.role === 'owner' && navigator.onLine) { try { S.members = await rpc('members'); } catch {} } }
@@ -619,20 +627,21 @@ function reportWorkbook(rep, explain = {}, thumbs = {}) {
   const summary = { name: 'Summary', widths: [26, 9, 24, 24, 24], showGridLines: false, headerRow: 4, merges: ['A1:E1', 'A2:E2', 'A3:E3'], rows: [
     { cells: ['Physical Inventory Report'], style: STYLE.title, height: 24 },
     { cells: [`Prime Hookah Inc. · Irvington, NJ · ${rep.campaign.name} · ${mode}`], style: STYLE.subtitle },
-    { cells: [`Zoho cut ${fmtTime(rep.campaign.cut_synced_at)} · Generated ${fmtTime(rep.generated_at)} · Totals per unit (units are never mixed)`], style: STYLE.subtitle },
+    { cells: [`Zoho cut ${fmtTime(rep.campaign.cut_synced_at)} · Generated ${fmtTime(rep.generated_at)} · Zoho = stock at the cut plus what moved before each item was counted · Totals per unit`], style: STYLE.subtitle },
     { cells: [] },
     { cells: ['Category', 'Items', 'Counted', 'Zoho', 'Net difference'], style: STYLE.heading },
     ...body(used.map(c => { const g = rows.filter(r => r.cat === c), [nm] = SHEETS[c] || [c];
-      return [nm, g.length, f(totalsByUnit(g, 'counted')), c === NEWCAT ? '' : f(totalsByUnit(g, 'zoho')), ['SHORTAGE', 'SURPLUS'].includes(c) ? f(totalsByUnit(g, 'diff')) : '']; }))],
+      return [nm, g.length, f(totalsByUnit(g, 'counted')), c === NEWCAT ? '' : f(totalsByUnit(g, 'base')), ['SHORTAGE', 'SURPLUS'].includes(c) ? f(totalsByUnit(g, 'diff')) : '']; }))],
     print: { orientation: 'portrait', fitToWidth: 1, fitToHeight: 0 } };
   const sheets = used.map(c => {
     const g = rows.filter(r => r.cat === c), [nm, desc] = SHEETS[c] || [c, ''];
     let head, w, data; const imgs = [], heights = {};
     if (c === 'SHORTAGE' || c === 'SURPLUS') {
       const later = g.some(r => typeof r.zoho_now === 'number' && r.zoho_now !== r.zoho), cause = g.some(r => causeFor(r, explain)[0]);
-      head = ['Product', 'SKU', 'Unit', 'Zoho', 'Counted', 'Difference', 'Counted by', ...(later ? ['Zoho now'] : []), ...(cause ? ['Possible cause (suggestion)', 'Documents'] : [])];
-      w = [44, 18, 12, 10, 10, 12, 16, ...(later ? [11] : []), ...(cause ? [56, 20] : [])];
-      data = g.map(r => [prod(r), r.sku, unit(r), r.zoho, r.counted, r.diff, r.by, ...(later ? [r.zoho_now] : []), ...(cause ? causeFor(r, explain) : [])]);
+      const mov = g.some(r => r.mov_ajuste); // ventas y llegadas registradas en Zoho entre el corte y el conteo
+      head = ['Product', 'SKU', 'Unit', ...(mov ? ['Zoho at cut', 'Moved before count'] : []), 'Zoho', 'Counted', 'Difference', 'Counted by', ...(later ? ['Zoho now'] : []), ...(cause ? ['Possible cause (suggestion)', 'Documents'] : [])];
+      w = [44, 18, 12, ...(mov ? [12, 19] : []), 10, 10, 12, 16, ...(later ? [11] : []), ...(cause ? [56, 20] : [])];
+      data = g.map(r => [prod(r), r.sku, unit(r), ...(mov ? [r.zoho, r.mov_ajuste || ''] : []), r.base, r.counted, r.diff, r.by, ...(later ? [r.zoho_now] : []), ...(cause ? causeFor(r, explain) : [])]);
     } else if (c === 'MATCH') {
       head = ['Product', 'SKU', 'Unit', 'Quantity', 'Counted by']; w = [44, 18, 12, 10, 16];
       data = g.map(r => [prod(r), r.sku, unit(r), r.counted, r.by]);
@@ -644,7 +653,7 @@ function reportWorkbook(rep, explain = {}, thumbs = {}) {
       if (ph) g.forEach((r, i) => { const t = thumbs[r.photo]; if (t) { imgs.push({ ...t, row: i + 2, col: head.length - 1, name: r.name }); heights[i] = Math.ceil(t.heightPx * 0.75) + 6; } });
     } else {
       head = ['Product', 'SKU', 'Unit', 'Zoho']; w = [44, 18, 12, 10];
-      data = g.map(r => [prod(r), r.sku, unit(r), r.zoho]);
+      data = g.map(r => [prod(r), r.sku, unit(r), r.base ?? r.zoho]);
     }
     return { name: nm, widths: w, headerRow: 1, showGridLines: false, merges: [`A1:${colName(head.length - 1)}1`],
       rows: [{ cells: [`${nm} · ${g.length} item${g.length > 1 ? 's' : ''} · ${desc}`], style: STYLE.label, height: 20 }, { cells: head, style: STYLE.heading }, ...body(data).map((r, i) => heights[i] ? { ...r, height: heights[i] } : r)], images: imgs,
@@ -657,10 +666,10 @@ function printReport(rep) {
   const rows = rep.rows.map(r => ({ ...r, cat: category(r) }));
   const w = window.open('', '_blank');
   const sec = CATEGORIES.map(c => { const g = rows.filter(r => r.cat === c); if (!g.length) return '';
-    return `<h2>${c} (${g.length})</h2>${c === NEWCAT ? '<p>Found in the warehouse but not in Zoho. Please create them in Zoho; their counted quantity is listed below.</p>' : ''}<table><tr><th>Product</th><th>SKU</th><th>Unit</th><th>Zoho</th><th>Counted</th><th>Diff</th><th>By</th></tr>${g.map(r => `<tr><td>${h(r.name)}${r.note ? ` (${h(r.note)})` : ''}${r.photo && rep.photoUrl?.[r.photo] ? `<br><img src="${rep.photoUrl[r.photo]}" style="max-width:220px;max-height:160px;margin-top:3px">` : ''}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td>${r.zoho ?? ''}</td><td>${r.counted ?? ''}</td><td>${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>`).join('')}</table>`; }).join('');
+    return `<h2>${c} (${g.length})</h2>${c === NEWCAT ? '<p>Found in the warehouse but not in Zoho. Please create them in Zoho; their counted quantity is listed below.</p>' : ''}<table><tr><th>Product</th><th>SKU</th><th>Unit</th><th>Zoho</th><th>Counted</th><th>Diff</th><th>By</th></tr>${g.map(r => `<tr><td>${h(r.name)}${r.note ? ` (${h(r.note)})` : ''}${r.photo && rep.photoUrl?.[r.photo] ? `<br><img src="${rep.photoUrl[r.photo]}" style="max-width:220px;max-height:160px;margin-top:3px">` : ''}</td><td>${h(r.sku)}</td><td>${h(r.unit || r.zunit)}</td><td>${r.base ?? ''}</td><td>${r.counted ?? ''}</td><td>${r.diff ?? ''}</td><td>${h(r.by || '')}</td></tr>`).join('')}</table>`; }).join('');
   const f = o => Object.entries(o).map(([k, v]) => `${v} ${k}`).join(', ') || '—';
   const sum = `<h2>SUMMARY</h2><table><tr><th>Category</th><th>Items</th><th>Counted</th><th>Zoho</th><th>Difference</th></tr>${CATEGORIES.map(c => { const g = rows.filter(r => r.cat === c);
-    return `<tr><td>${c}</td><td>${g.length}</td><td>${f(totalsByUnit(g, 'counted'))}</td><td>${f(totalsByUnit(g, 'zoho'))}</td><td>${f(totalsByUnit(g, 'diff'))}</td></tr>`; }).join('')}</table>`;
+    return `<tr><td>${c}</td><td>${g.length}</td><td>${f(totalsByUnit(g, 'counted'))}</td><td>${f(totalsByUnit(g, 'base'))}</td><td>${f(totalsByUnit(g, 'diff'))}</td></tr>`; }).join('')}</table>`;
   w.document.write(`<!doctype html><title>Inventory report</title><style>@page{size:letter landscape;margin:.4in}body{font:10px Arial}h1{font-size:15px}h2{font-size:12px;margin:12px 0 4px;page-break-after:avoid}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:2px 4px}th{background:#eee}</style>
     <h1>Prime Hookah Inc. · Irvington, NJ — Physical Inventory Report · ${h(rep.campaign.name)} (${rep.campaign.mode === 'official' ? 'OFFICIAL' : 'TRAINING'})</h1>
     <div>Zoho cut: ${h(rep.campaign.cut_synced_at)} · Generated: ${h(rep.generated_at)}</div>${sum}${sec}`);
@@ -875,6 +884,7 @@ async function onTap(t) {
       for (const e of batch) { const pr = checkEntry(e, item); if (pr) { S.err = pr; render(); return; } }
       for (const e of batch) await putEntry(e);
       S.entries = await allEntries(); S.confirm = null; S.err = null; S.saved = item.ref;
+      S.liveAt = 0; // el movimiento "antes de contar" depende de la hora del conteo: se vuelve a leer
       S.msg = `Reconteo guardado: el total ahora es ${q} ${item.unit}.`; render(); sync(); return; }
     case 'backup': { const r = await ownerCall(() => rpc('export'));
       if (r) { download(`PI9_respaldo_${stamp()}.json`, JSON.stringify(r), 'application/json'); S.lastBackup = new Date().toISOString(); await kvSet('lastBackup', S.lastBackup);
