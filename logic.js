@@ -29,15 +29,23 @@ export function totalFor(entries, ref) {
 }
 
 export const NEWCAT = 'NEW ITEMS FOUND IN COUNT';
+// Quita la basura de los decimales (87 - 141.6 = -54.599999999999994 → -54.6).
+export const r3 = n => Math.round(n * 1000) / 1000;
+// Zoho comparable con lo contado = Zoho al corte + lo que se movió en Zoho ANTES de contar el producto
+// (Prime Audit, "Movimientos durante el conteo"). El informe, la lista de diferencias y el archivo de Zoho usan la misma base.
+export const zohoBase = r => r3((r.zoho ?? 0) + (r.mov_ajuste ?? 0));
 export function category(row) {
   if (row.zstatus === 'new_in_count' || row.new) return NEWCAT;
+  // Contado, pero sin producto en Zoho: también hay que crearlo.
+  if (row.kind === 'eligible' && !row.zoho_id && typeof row.counted === 'number' && (row.zoho === null || row.zoho === undefined)) return NEWCAT;
   if (row.kind === 'excluded' || row.kind === 'service') return 'EXCLUDED ITEMS';
   if (row.kind === 'not_in_catalog') return 'NEW ITEMS PENDING REVIEW';
   if (row.kind === 'review' || row.kind === 'pending_arrival') return 'UNRESOLVED';
   if (row.counted === null || row.counted === undefined) return 'UNCOUNTED';
   if (row.zoho === null || row.zoho === undefined) return 'UNRESOLVED';
-  if (row.counted === row.zoho) return 'MATCH';
-  return row.counted < row.zoho ? 'SHORTAGE' : 'SURPLUS';
+  const base = zohoBase(row);
+  if (row.counted === base) return 'MATCH';
+  return row.counted < base ? 'SHORTAGE' : 'SURPLUS';
 }
 
 export const CATEGORIES = ['SHORTAGE', 'SURPLUS', 'MATCH', NEWCAT, 'UNCOUNTED', 'UNRESOLVED',
@@ -50,7 +58,7 @@ export function totalsByUnit(rows, field) {
     const v = r[field];
     if (typeof v !== 'number') continue;
     const u = r.unit || r.zunit || '—';
-    out[u] = (out[u] || 0) + v;
+    out[u] = r3((out[u] || 0) + v);
   }
   return out;
 }
@@ -82,15 +90,14 @@ export const ZOHO_HEADERS = ['Date', 'Status', 'Reference Number', 'Reason', 'De
   'Quantity Adjusted', 'Cost Price', 'Item Name', 'SKU', 'Item Description', 'Unit', 'Account', 'Branch Name', 'Warehouse Name'];
 
 // Solo diferencias de productos contables con ID de Zoho.
-// Base = Zoho al corte + lo que se movió en Zoho ANTES de contar el producto (Prime Audit, "Movimientos durante el conteo").
+// Base = zohoBase (arriba).
 // New Quantity on Hand = contado. Quantity Adjusted = contado − base (es la columna que se importa).
-export const zohoBase = r => (r.zoho ?? 0) + (r.mov_ajuste ?? 0);
 export function zohoAdjustmentRows(rep, { date, reference, account = 'Inventory Adjustment' }) {
   const official = rep.campaign.mode === 'official';
   return rep.rows.filter(r => r.zoho_id && r.kind === 'eligible' && ['SHORTAGE', 'SURPLUS', 'MATCH'].includes(category(r)) && r.counted - zohoBase(r) !== 0)
     .map(r => [date, 'Draft', reference, official ? 'Physical inventory count' : 'TRAINING - DO NOT IMPORT',
       `${rep.campaign.name} · counted ${r.counted} vs Zoho ${r.zoho} at cut${r.mov_ajuste ? ` ${r.mov_ajuste > 0 ? '+' : ''}${r.mov_ajuste} moved in Zoho before counting` : ''}`,
-      r.counted, r.counted - zohoBase(r), '',
+      r.counted, r3(r.counted - zohoBase(r)), '',
       r.name, r.sku || '', '', r.zunit || r.unit || '', account, '', '']);
 }
 const cell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s;
