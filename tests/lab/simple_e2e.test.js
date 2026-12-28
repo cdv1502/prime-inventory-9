@@ -231,15 +231,18 @@ const ult = d => uno('select public.ult($1)', [d]), marcas = d => uno('select co
     const negro = p => p.$eval('#hojas img', async i => { await i.decode(); const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d'); x.drawImage(i, 0, 0); let n = 0;
       for (let y = 0; y < c.height * .12; y++) { const d = x.getImageData(0, y, c.width, 1).data; let k = 0; for (let j = 0; j < d.length; j += 4) if (d[j] < 40) k++; if (k > c.width * .6) n++; } return n; });
     ok('Aviso de agregados: cuadro negro arriba de la hoja', await negro(so) > 60, await negro(so));
+    // La hoja de Zoho no se achica: el marco (526 puntos de ancho) mide lo mismo con 1 o con 8 agregados.
+    const marco = p => p.$eval('#hojas img', async i => { await i.decode(); const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d'); x.drawImage(i, 0, 0); const y = Math.round(c.height * .5), d = x.getImageData(0, y, c.width, 1).data, g = []; for (let j = 0; j < c.width; j++) if (d[j * 4] < 200) g.push(j); return Math.round((g.at(-1) - g[0]) * 72 / 200); });
+    ok('Orden sin factura: la hoja sale a tamaño normal', await marco(so) >= 499, await marco(so));
     if (OUT) fs.writeFileSync(`${OUT}/so_hoja.png`, Buffer.from((await so.$eval('#hojas img', i => i.src)).split(',')[1], 'base64'));
     await so.click('#pr'); await so.waitForFunction(() => window.impreso === 1); ok('Orden sin factura: imprime y no crea marcas de factura', await uno("select count(*)::int from audit.dispatch") === antes);
     await so.click('#vf'); await so.waitForSelector(card); ok('Orden sin factura: vuelve a las órdenes', true);
     const v = SOL; SOL = [v[0], v[1], v[2], v[3], ['1002', 'ITEM 2', 4]]; await so.click(`${card} summary`); await so.click('[data-pso]'); await so.waitForSelector('#ot'); ok('Orden sin factura: si el jefe la cambió, no pone marcas', /cambió esta orden después de tu marca/.test(await T(so))); 
     SOL = v; await so.click('#ot'); await so.waitForSelector('#hojas img'); ok('Orden sin factura: probar otra vez funciona', true);
     // Lo agregado a mano va en la misma hoja mientras quepa; si no, en otra.
-    for (const [n, hojas] of [[3, 1], [8, 1], [30, 2], [40, 3]]) { await db.query("delete from audit.extras where number='SO-09901'"); await db.query("insert into audit.extras(kind,number,item_id,name,qty) select 'so','SO-09901','E'||g,'PRODUCTO AGREGADO CON NOMBRE LARGO '||g,g from generate_series(1,$1::int) g", [n]);
+    for (const [n, hojas] of [[3, 2], [8, 2], [30, 2], [40, 3]]) { await db.query("delete from audit.extras where number='SO-09901'"); await db.query("insert into audit.extras(kind,number,item_id,name,qty) select 'so','SO-09901','E'||g,'PRODUCTO AGREGADO CON NOMBRE LARGO '||g,g from generate_series(1,$1::int) g", [n]);
       await so.click('#vf'); await so.waitForSelector(card); await so.click(`${card} summary`); await so.click('[data-pso]'); await so.waitForSelector('#hojas img'); const k = await so.$$eval('#hojas img', x => x.length); ok(`Orden sin factura: ${n} agregados en ${hojas} hoja(s)`, k === hojas, k);
-      ok(`Aviso arriba con ${n} agregados`, await negro(so) > 60);
+      ok(`Aviso arriba con ${n} agregados`, await negro(so) > 60); ok(`Tamaño normal con ${n} agregados`, await marco(so) >= 499, await marco(so));
       if (OUT) fs.writeFileSync(`${OUT}/so_mas${n}.png`, Buffer.from((await so.$$eval('#hojas img', (x, n) => x[n > 8 ? 1 : 0].src, n)).split(',')[1], 'base64')); }
     await db.query("delete from audit.extras where number='SO-09901'"); await so.click('#vf'); await so.waitForSelector(card); await so.click(`${card} summary`); await so.click('[data-pso]'); await so.waitForSelector('#hojas img'); ok('Sin agregados no hay aviso', await negro(so) === 0); 
     // En la factura: el aviso sale mientras falte agregarlo, y se quita solo cuando el jefe ya lo agregó.
