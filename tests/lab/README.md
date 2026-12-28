@@ -19,6 +19,7 @@ node tests/lab/buscar_error.test.js       # Audit: Buscar el error (pistas + lee
 node tests/lab/estricta.test.js           # PI9 + Pallet: doble toque, foto al producto correcto, conteos que no subieron, reanudar subida
 node tests/lab/ceros.test.js             # PI9: Ceros por lote enseña solo lo que sigue sin contar
 node tests/lab/informe_base.test.js     # PI9: informe, Excel y Diferencias usan la misma base que el archivo de Zoho
+node tests/lab/ajuste_hoy.test.mjs         # reglas: el ajuste sale bien aunque Zoho cambie sin documento
 ```
 Reglas SQL (`tests/lab/sql/estricta.sql`): se corren en un Postgres local con una copia de las tablas y funciones, nunca en Supabase.
 La copia (01_ddl.sql y 02_fn.sql, sin datos) está en los archivos del proyecto, carpeta `pi9/central_copia`.

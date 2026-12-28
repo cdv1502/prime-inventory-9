@@ -31,8 +31,17 @@ let bad = 0; const ok = (name, cond, info = '') => { if (!cond) bad++; console.l
   ok('CSV: -54.6 limpio', csv.includes(',87,-54.6,') && !csv.includes('54.59'));
   const x = await get('xlsx'); if (process.env.XLSX) require('fs').writeFileSync(process.env.XLSX, x);
   ok('Excel se descarga', x.length > 3000);
+  // Zoho cambió R6 sin documento: hoy tiene 5, igual a lo contado. Ya no hay nada que ajustar.
+  S.cuadre = { estado: 'esperando', campana: { id: S.camp.id }, aprobado_at: null, productos: [['R7', 87, -54.6], ['R8', 5, -4]].map(([item_ref, contado, dif]) => ({ item_ref, contado, dif, estado: 'shortage' })) };
+  ok('Sin cuadre: pide recalcular', /No se pudo comparar con lo que Zoho tiene hoy/.test(m));
+  await p.click('[data-act=loadreport]'); await p.waitForTimeout(700); const m2 = await p.textContent('main');
+  ok('Con cuadre: 2 líneas, SURPLUS 0 y aviso de R6', /2 líneas/.test(m2) && /SURPLUS \(0\)/.test(m2) && /Zoho cambió 1 producto contado sin factura/.test(m2) && /0006: ajuste 0 \(sin esta corrección saldría \+2\)/.test(m2));
+  const csv2 = (await get('zohocsv')).toString(); ok('CSV sin R6', !csv2.includes('FLAVOR 0006') && csv2.trim().split('\r\n').length === 3);
   // Segundo conteo de R8: ahora cuadra y sale de la lista.
   await p.click('[data-act=godiff]'); await p.waitForTimeout(300); await p.click('[data-open=R8]'); await p.click('[data-act=recount]'); await p.fill('#rqty', '9'); await p.click('[data-act=okrecount]'); await p.waitForTimeout(900);
   ok('Después del reconteo, R8 ya no sale', !(await p.locator('.list [data-open]').evaluateAll(l => l.map(e => e.dataset.open))).includes('R8'));
+  // Al abrir la app, la lista de Diferencias ya sabe lo de R6 sin pasar por el informe.
+  S.cuadre.productos.pop(); await p.reload(); await p.waitForSelector('[data-filter=dif]'); await p.waitForTimeout(1200); await p.click('[data-filter=dif]'); await p.waitForTimeout(300);
+  const d3 = await p.locator('.list [data-open]').evaluateAll(l => l.map(e => e.dataset.open)); ok('Al abrir de nuevo: solo R7', d3.join() === 'R7', d3.join());
   await browser.close(); console.log(bad ? `${bad} FALLAS` : 'TODO BIEN'); process.exit(bad ? 1 : 0);
 })();

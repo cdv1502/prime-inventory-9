@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves, cuadreResumen, uploadPhoto, uploadPhotoAt, photoUrls, explainDiffs } from './api.js';
 import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
-import { linesFor, totalFor, category, CATEGORIES, NEWCAT, totalsByUnit, zohoBase, r3, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual, readiness } from './logic.js';
+import { applyCuadre, linesFor, totalFor, category, CATEGORIES, NEWCAT, totalsByUnit, zohoBase, r3, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual, readiness } from './logic.js';
 import { buildXlsx, STYLE, colName } from './xlsx.js';
 
 const $ = s => document.querySelector(s);
@@ -70,8 +70,9 @@ async function sync({ full = false } = {}) {
       if (campaignEntries().some(e => !known.has(e.ref))) { const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items); } }
     // Titular: cada 5 min mira en Prime Audit si Zoho se movió desde el corte (órdenes o llegadas durante el conteo).
     if (S.me?.role === 'owner' && S.campaign && (full || Date.now() - (S.liveAt || 0) > 5 * 60000)) {
-      S.liveAt = Date.now(); const m = await conteoMoves(S.campaign.id);
-      if (m) setMoves(m);
+      S.liveAt = Date.now(); const [m, c] = await Promise.all([conteoMoves(S.campaign.id), cuadreResumen('detalle')]);
+      const ents = campaignEntries();
+      if (m) { setMoves(m); setRaros(S.items.map(i => ({ ref: i.ref, kind: i.kind, name: i.name, zoho_id: i.zoho, zoho: i.stock, counted: totalFor(ents, i.ref), mov_ajuste: S.moves.get(i.ref) })), c, S.campaign.id); }
       if (m) S.live = { n: (m.productos || []).length, pend: m.pendientes ?? 0 };
     }
     // Titular: cada 5 min mira si el jefe ya corrigió Zoho y si quedó igual al conteo (también con la campaña cerrada).
@@ -466,6 +467,10 @@ function zohoCard() {
   return `<div class="card"><b>Plantilla de ajuste de Zoho</b> <span class="muted">· solo crea un archivo, no cambia Zoho</span>
     <div class="muted">${n} líneas (solo productos con diferencia). Estado "Draft". Columnas: New Quantity on Hand = contado · <b>Quantity Adjusted</b> = contado − (Zoho al corte + lo que se movió en Zoho antes de contarlo). Al importar usa <b>Quantity Adjusted</b> y deja sin usar "New Quantity on Hand". Pásale al jefe la guía "PI9 · How to import the year-end count into Zoho" (en Drive).</div>
     ${S.report.campaign.mode !== 'official' ? '<div class="warnbox">Campaña de ENTRENAMIENTO: el archivo sale marcado "DO NOT IMPORT".</div>' : ''}
+    ${mv.ok !== false && mv.hoy === false ? '<div class="warnbox">⚠ No se pudo comparar con lo que Zoho tiene hoy. Toca <b>Recalcular</b> antes de descargar.</div>' : ''}
+    ${mv.leyendo ? `<div class="warnbox">⚠ Zoho acaba de cambiar ${mv.leyendo} producto${mv.leyendo > 1 ? 's' : ''} y todavía se está leyendo. Espera 20 minutos y toca <b>Recalcular</b> antes de descargar.</div>` : ''}
+    ${mv.raros?.length ? `<div class="warnbox">ℹ Zoho cambió ${mv.raros.length} producto${mv.raros.length > 1 ? 's' : ''} contado${mv.raros.length > 1 ? 's' : ''} sin factura ni compra que lo explique. <b>El archivo ya lo toma en cuenta.</b> Si esa mercancía regresó al piso después de contarla, cuéntala otra vez.
+      <details><summary>Ver cuáles</summary>${mv.raros.map(x => `<div>${h(x.name)}: ajuste ${x.falta > 0 ? '+' : ''}${x.falta} (sin esta corrección saldría ${x.antes > 0 ? '+' : ''}${x.antes})</div>`).join('')}</details></div>` : ''}
     ${mv.ok === false ? '<div class="warnbox">⚠ No se pudo leer Prime Audit. El archivo usa solo la foto de Zoho al corte.</div>' : ''}
     ${adj ? `<div class="muted">✓ ${adj} producto${adj > 1 ? 's' : ''} ajustado${adj > 1 ? 's' : ''} por órdenes o llegadas durante el conteo.</div>` : ''}
     ${mv.pendientes ? `<div class="warnbox">⚠ Hay ${mv.pendientes} movimiento${mv.pendientes > 1 ? 's' : ''} de Zoho sin decidir. Ve a Prime Audit → Hoy → "Movimientos durante el conteo" y responde antes de descargar.</div>` : ''}
@@ -575,13 +580,24 @@ async function freshReport() {
   return !!r;
 }
 const setMoves = m => { S.moves = new Map((m.productos || []).map(p => [p.item_ref, p.ajuste_antes ?? 0])); };
+// Corrige la base de los contados que Zoho cambió sin documento (ver applyCuadre). null = no se pudo comparar.
+function setRaros(rows, c, campaignId) {
+  const q = applyCuadre(rows, c, campaignId);
+  for (const r of q?.rows || []) if (r.mov_doc !== undefined) S.moves.set(r.ref, r.mov_ajuste);
+  return q;
+}
 // Une al informe lo que se movió en Zoho durante el conteo (Prime Audit). Solo lectura.
 async function withMoves(rep) {
-  const m = await conteoMoves(rep.campaign.id);
+  const official = rep.campaign.mode === 'official';
+  const [m, c] = await Promise.all([conteoMoves(rep.campaign.id), official ? cuadreResumen('detalle') : null]);
   const by = new Map((m?.productos || []).map(p => [p.item_ref, p]));
   rep.moves = { ok: !!m, pendientes: m?.pendientes ?? 0, productos: by.size, porFacturar: m?.por_facturar || [] };
+  rep.rows = rep.rows.map(r => { const p = by.get(r.ref); return p ? { ...r, mov_ajuste: p.ajuste_antes ?? 0, mov_pend: p.sin_decidir ?? 0 } : { ...r }; });
   if (m) setMoves(m);
-  rep.rows = rep.rows.map(r => { const p = by.get(r.ref); const x = p ? { ...r, mov_ajuste: p.ajuste_antes ?? 0, mov_pend: p.sin_decidir ?? 0 } : { ...r };
+  const q = m ? setRaros(rep.rows, c, rep.campaign.id) : null;
+  if (q) rep.rows = q.rows;
+  rep.moves.raros = q?.raros || []; rep.moves.leyendo = q?.leyendo || 0; rep.moves.hoy = official ? !!q : true;
+  rep.rows = rep.rows.map(x => {
     // Zoho y Diferencia del informe usan la misma base que el archivo de ajuste.
     if (typeof x.zoho === 'number') { x.base = zohoBase(x); if (typeof x.counted === 'number') x.diff = r3(x.counted - x.base); }
     return x; });
