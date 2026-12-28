@@ -59,7 +59,7 @@ function huecoPara({ cx, it, H, W }, pie, letra) {
 }
 const cuantos = e => `${e.length} ITEM${e.length === 1 ? '' : 'S'}`;
 // Lo que salió y no está en la hoja va ARRIBA de la primera página, en un cuadro negro: el jefe no leyó el aviso cuando iba abajo.
-// La hoja original se baja (y se achica un poco solo si hace falta), así el cuadro nunca tapa nada. Con muchos productos, la lista va en la página 2.
+// La hoja original se baja sin achicarla (a lo más un 5 %), así el cuadro no tapa nada y todo se lee. Con muchos productos, la lista va en la página 2.
 function avisoArriba(P, extras, { S, letra, nueva, number, enEspera }) {
   const { c, H, W } = P[0], cabe = extras.length <= 8, X = 36, an = W - 72, alto = 19, cab = 44;
   const caja = (cx, y, L, titulo, sub) => {
@@ -71,15 +71,36 @@ function avisoArriba(P, extras, { S, letra, nueva, number, enEspera }) {
     const h = cab + (L.length ? 10 + alto * L.length : 0); cx.lineWidth = 2.5 * S; cx.strokeRect(X * S, y * S, an * S, h * S); return h;
   };
   const titulo = `ADD ${extras.length === 1 ? 'THIS ITEM' : `THESE ${extras.length} ITEMS`} TO THE INVOICE`, va = extras.length === 1 ? (enEspera ? 'It is going' : 'It shipped') : (enEspera ? 'They are going' : 'They shipped');
-  const n = nueva(), h = caja(n.cx, 20, cabe ? extras : [], titulo, cabe ? `${va} with this order, but ${extras.length === 1 ? 'it is' : 'they are'} not in the list below.` : `${va} with this order, but they are not in the list below. See the next page.`);
+  // Zoho hace hojas A4, y en papel carta la impresora las achica. Estas hojas se arman tamaño carta para que salgan completas de ancho.
+  const n = nueva(true), h = caja(n.cx, 20, cabe ? extras : [], titulo, cabe ? `${va} with this order, but ${extras.length === 1 ? 'it is' : 'they are'} not in the list below.` : `${va} with this order, but they are not in the list below. See the next page.`);
   // Parte de la hoja que tiene algo escrito, para aprovechar el margen blanco.
-  const d = P[0].cx.getImageData(0, 0, c.width, c.height).data; let a = 0, b = c.height - 1;
-  const vacia = y => { for (let i = y * c.width * 4, f = i + c.width * 4; i < f; i += 4) if (d[i] < 245 || d[i + 1] < 245 || d[i + 2] < 245) return false; return true; };
-  while (a < b && vacia(a)) a++; while (b > a && vacia(b)) b--;
-  a = Math.max(0, a - 2); b = Math.min(c.height, b + 3);
-  const y0 = Math.round(Math.max(a, (20 + h + 10) * S)), k = Math.min(1, (c.height - 18 * S - y0) / (b - a)), w = c.width * k;
-  n.cx.imageSmoothingQuality = 'high'; n.cx.drawImage(c, 0, a, c.width, b - a, (c.width - w) / 2, y0, w, (b - a) * k);
-  P[0] = { ...P[0], c:n.c, cx:n.cx };
+  const usado = p => { const { width:w, height:z } = p.c, d = p.cx.getImageData(0, 0, w, z).data; let a = 0, b = z - 1;
+    const vacia = y => { for (let i = y * w * 4, f = i + w * 4; i < f; i += 4) if (d[i] < 245 || d[i + 1] < 245 || d[i + 2] < 245) return false; return true; };
+    while (a < b && vacia(a)) a++; while (b > a && vacia(b)) b--; return [Math.max(0, a - 2), Math.min(z, b + 3)]; };
+  const num = t => t.y > H - 60 && /^\d{1,3}$/.test(t.s); // el número de página
+  // Hasta dónde hay productos o texto (sin el número de página ni el marco vacío).
+  const hasta = p => (Math.max(0, ...p.it.filter(t => !num(t)).map(t => t.y + t.h), ...p.F.slice(-1).map(f => f.y1)) + 8) * S;
+  const [a, b] = usado(P[0]);
+  // Siempre a tamaño normal: lo que no quepa debajo del cuadro sigue en otra hoja, cortado entre dos productos.
+  const { it, F } = P[0], y0 = Math.round(Math.max(a, (20 + h + 10) * S)), cupo = n.c.height - 18 * S - y0, fin = Math.min(b, hasta(P[0]));
+  let corte = b, sigue = null, junta = 0, k = 1;
+  if (fin - a <= cupo) corte = Math.min(b, a + cupo);
+  else if (cupo / (fin - a) >= .95) { k = cupo / (fin - a); corte = fin; } // por un renglón no se gasta otra hoja
+  else {
+    const u = F[F.length - 1], abajo = u ? it.filter(t => t.y > u.y + 20 && t.y >= u.db + 4 && !num(t)).map(t => t.y - 6) : [];
+    const puntos = [...F.map(f => f.y - 4), ...(u && abajo.length ? [Math.min(...abajo)] : [])].map(y => Math.round(y * S)).filter(y => y - a <= cupo && y > a);
+    corte = puntos.length > 1 ? Math.max(...puntos) : a; // si no cabe ni un producto, el cuadro va solo y la hoja completa detrás
+    const q = nueva(corte > a); q.cx.textBaseline = 'top'; q.cx.fillStyle = '#000'; if (number && corte > a) { letra(q.cx, 9.5); q.cx.fillText(`${number} (CONTINUED)`, X * S, 20 * S); }
+    if (corte === a) q.cx.drawImage(c, 0, 0);
+    else {
+      const y1 = Math.round(38 * S), al = Math.round(fin - corte); q.cx.drawImage(c, 0, corte, c.width, al, 0, y1, c.width, al);
+      // Si lo de la hoja que sigue cabe debajo, va en el mismo papel.
+      const o = P[1]; if (o) { const [a2, b2] = usado(o), al2 = Math.round(Math.min(b2, hasta(o)) - a2), y2 = y1 + al + Math.round(6 * S); if (y2 + al2 <= q.c.height - 18 * S) { q.cx.drawImage(o.c, 0, a2, o.c.width, al2, 0, y2, o.c.width, al2); junta = 1; } }
+    }
+    sigue = q;
+  }
+  if (corte > a) { n.cx.imageSmoothingQuality = 'high'; n.cx.drawImage(c, 0, a, c.width, corte - a, c.width * (1 - k) / 2, y0, c.width * k, (corte - a) * k); }
+  P[0] = { ...P[0], c:n.c, cx:n.cx }; if (sigue) P.splice(1, junta, sigue);
   if (!cabe) { const L = []; for (let i = 0; i < extras.length; i += 34) { const q = nueva(); caja(q.cx, 40, extras.slice(i, i + 34), titulo, `${number}${number ? ' · ' : ''}${va} with this order, but they are not in the list.`); L.push(q); } P.splice(1, 0, ...L); }
 }
 export async function hojasMarcadas(data, { lineas, marca, extras = [], directo = {}, pendiente = {}, bayonne = {}, number = '', enEspera = false, orden = false }) {
@@ -137,13 +158,13 @@ export async function hojasMarcadas(data, { lineas, marca, extras = [], directo 
     }
   }
   const letra = (cx, px) => { cx.font = `bold ${px * S}px "DejaVu Sans", Verdana, Arial, sans-serif`; };
-  const nueva = () => { const c = document.createElement('canvas'); c.width = P[0].c.width; c.height = P[0].c.height; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); return { c, cx, it:[], H:P[0].H, W:P[0].W }; };
+  const nueva = (carta = false) => { const c = document.createElement('canvas'); c.width = P[0].c.width; c.height = carta ? Math.min(P[0].c.height, Math.round(c.width * 11 / 8.5)) : P[0].c.height; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); return { c, cx, it:[], H:P[0].H, W:P[0].W }; };
   // Avisos cortos en un espacio en blanco de la última página. El de la orden en espera va en una hoja aparte si no cabe.
   const pie = [...(enEspera ? ['ORDER ON HOLD. NOTHING HAS SHIPPED YET.', 'Check = ready. Gray = waiting or changed.'] : []), ...(extras.length && P.length > 1 ? [`${cuantos(extras)} TO ADD: SEE THE TOP OF PAGE 1.`] : [])];
   if (pie.length) {
     let p = P[P.length - 1], h = huecoPara(p, pie, letra);
     if (!h && enEspera) { p = nueva(); P.push(p); h = { x:50, y:60, px:9.5, alto:13 }; if (number) pie.unshift(number); }
-    if (h) { const { cx } = p; cx.fillStyle = '#000'; cx.textBaseline = 'top'; cx.textAlign = 'left'; letra(cx, h.px); pie.forEach((t, i) => cx.fillText(t, h.x * S, (h.y + h.alto * i) * S)); }
+    if (h) { const { cx } = p; cx.fillStyle = '#000'; cx.textBaseline = 'top'; cx.textAlign = 'left'; letra(cx, h.px); pie.forEach((t, i) => { cx.fillText(t, h.x * S, (h.y + h.alto * i) * S); p.it.push({ s:t, x:h.x, y:h.y + h.alto * i, w:cx.measureText(t).width / S, h:h.px }); }); }
   }
   if (extras.length) avisoArriba(P, extras, { S, letra, nueva, number, enEspera });
   return P.map(p => p.c);
