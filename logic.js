@@ -1,4 +1,5 @@
 // Prime Inventory 9 · reglas puras (sin red ni DOM). Las mismas reglas que aplica la central.
+import { CONFIG } from './config.js';
 
 // Líneas efectivas de un producto a partir de registros confirmados y pendientes.
 // count / zero crean una línea. correct reemplaza la cantidad de su línea. void la anula.
@@ -85,8 +86,9 @@ export function checkEntry(e, item) {
 }
 
 // ---------- Plantilla de ajuste de cantidad de Zoho (solo archivo; nunca se escribe en Zoho) ----------
-// Los 15 encabezados de la muestra recibida el 17 de diciembre (mismo orden).
-export const ZOHO_HEADERS = ['Date', 'Status', 'Reference Number', 'Reason', 'Description', 'New Quantity on Hand',
+// Los 14 encabezados del archivo que Zoho aceptó en Draft el 28 de diciembre. Va sin "New Quantity on Hand":
+// Zoho conecta esa columna sola y habría que quitarla a mano en cada importación.
+export const ZOHO_HEADERS = ['Date', 'Status', 'Reference Number', 'Reason', 'Description',
   'Quantity Adjusted', 'Cost Price', 'Item Name', 'SKU', 'Item Description', 'Unit', 'Account', 'Branch Name', 'Warehouse Name'];
 
 // Compara con lo que Zoho tiene HOY (Prime Audit, "cuadre"). dif = lo que falta ajustar = contado ± lo movido después − Zoho hoy.
@@ -114,13 +116,13 @@ export function applyCuadre(rows, c, campaignId) {
 
 // Solo diferencias de productos contables con ID de Zoho.
 // Base = zohoBase (arriba).
-// New Quantity on Hand = contado. Quantity Adjusted = contado − base (es la columna que se importa).
-export function zohoAdjustmentRows(rep, { date, reference, account = 'Inventory Adjustment' }) {
+// Quantity Adjusted = contado − base. La cuenta (config.js) tiene que existir en Zoho con ese nombre exacto: si no, salta todas las líneas.
+// La descripción es una sola para todo el ajuste, por eso es igual en todas las líneas.
+export function zohoAdjustmentRows(rep, { date, reference, account = CONFIG.zohoAccount }) {
   const official = rep.campaign.mode === 'official', adj = r => r.falta ?? r3(r.counted - zohoBase(r));
   return rep.rows.filter(r => r.zoho_id && r.kind === 'eligible' && ['SHORTAGE', 'SURPLUS', 'MATCH'].includes(category(r)) && adj(r) !== 0)
     .map(r => [date, 'Draft', reference, official ? 'Physical inventory count' : 'TRAINING - DO NOT IMPORT',
-      `${rep.campaign.name} · counted ${r.counted} vs Zoho ${r.zoho} at cut${r.mov_ajuste ? ` ${r.mov_ajuste > 0 ? '+' : ''}${r.mov_ajuste} ${r.mov_doc === undefined ? 'moved in Zoho before counting' : 'changed in Zoho since the cut'}` : ''}`,
-      r.counted, adj(r), '',
+      `${rep.campaign.name} · PI9`, adj(r), '',
       r.name, r.sku || '', '', r.zunit || r.unit || '', account, '', '']);
 }
 const cell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s;

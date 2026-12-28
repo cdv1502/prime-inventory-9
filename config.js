@@ -2,5 +2,7 @@
 export const CONFIG = {
   url: 'https://atjrwishikmvbjnvwnrs.supabase.co',
   key: 'sb_publishable_c6FKrEpvSD-o3hoXyc-I_A_vjcDBGYa',
-  version: '9.0.0-lab.38',
+  version: '9.0.0-lab.39',
+  // Cuenta contable del ajuste de Zoho, con el nombre exacto que tiene en Zoho. La definitiva la confirma el jefe.
+  zohoAccount: 'Cost of Goods Sold',
 };
