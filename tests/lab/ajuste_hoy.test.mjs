@@ -1,0 +1,21 @@
+// Archivo de ajuste: Zoho hoy + ajuste = lo que debe haber, aunque Zoho haya cambiado sin documento.
+import { applyCuadre, zohoAdjustmentRows, zohoBase, r3, category } from '../../logic.js';
+let bad = 0; const ok = (n, c, i = '') => { if (!c) bad++; console.log(c ? 'PASS' : 'FAIL', n, i); };
+const R = (ref, counted, zoho, mov = 0, x = {}) => ({ ref, zoho_id: 'Z' + ref, kind: 'eligible', name: ref, counted, zoho, mov_ajuste: mov, ...x });
+const C = (productos, x = {}) => ({ campana: { id: 'c' }, productos, aprobado_at: null, ...x });
+const P = (item_ref, contado, dif, estado = 'shortage') => ({ item_ref, contado, dif, estado });
+const file = q => Object.fromEntries(zohoAdjustmentRows({ campaign: { name: 'C', mode: 'official' }, rows: q.rows }, { date: 'D', reference: 'R' }).map(r => [r[8], r[6]]));
+const rows = [R('STRAWBERRY', 0, 0, -2), R('VANILLA', 0, 1, -1), R('NORMAL', 5, 9, -1), R('CUADRA', 4, 6, -2), R('SIN_CONTAR', null, 3)];
+const q = applyCuadre(rows, C([P('VANILLA', 0, -1), P('NORMAL', 5, -3)]), 'c'), f = file(q), by = n => q.rows.find(r => r.ref === n);
+ok('Zoho subió solo a 0: nada que ajustar (antes +2)', !('STRAWBERRY' in f));
+ok('Zoho subió solo a 1 y no hay: -1 (antes 0)', f.VANILLA === -1);
+ok('Los demás no cambian', f.NORMAL === -3 && !('CUADRA' in f) && !('SIN_CONTAR' in f), JSON.stringify(f));
+ok('El informe dice lo mismo que el archivo', category(by('STRAWBERRY')) === 'MATCH' && r3(0 - zohoBase(by('VANILLA'))) === -1);
+ok('Avisa cuáles fueron', q.raros.map(x => x.name).join() === 'STRAWBERRY,VANILLA');
+const l = applyCuadre(rows, C([P('VANILLA', 0, -1, 'leyendo'), P('NORMAL', 5, -3)]), 'c');
+ok('Documento sin leer: no corrige y avisa', l.leyendo === 1 && !('VANILLA' in file(l)));
+ok('Contado cambió mientras se leía: no corrige', applyCuadre([R('A', 7, 9)], C([P('A', 5, -4)]), 'c').leyendo === 1);
+const a = applyCuadre([R('A', 7, 9), R('B', 1, 5)], C([P('B', 1, -1)], { aprobado_at: 'x' }), 'c');
+ok('Ya aplicado: el archivo solo trae lo que falta; el informe conserva la diferencia', JSON.stringify(file(a)) === '{"B":-1}' && a.raros.length === 0 && category(a.rows[0]) === 'SHORTAGE');
+ok('Otra campaña o sin respuesta: sigue como antes', applyCuadre(rows, C([]), 'otra') === null && applyCuadre(rows, null, 'c') === null && applyCuadre(rows, { estado: 'sin_conteo' }, 'c') === null);
+console.log(bad ? `${bad} FALLAS` : 'TODO BIEN'); process.exit(bad ? 1 : 0);

@@ -89,15 +89,38 @@ export function checkEntry(e, item) {
 export const ZOHO_HEADERS = ['Date', 'Status', 'Reference Number', 'Reason', 'Description', 'New Quantity on Hand',
   'Quantity Adjusted', 'Cost Price', 'Item Name', 'SKU', 'Item Description', 'Unit', 'Account', 'Branch Name', 'Warehouse Name'];
 
+// Compara con lo que Zoho tiene HOY (Prime Audit, "cuadre"). dif = lo que falta ajustar = contado ± lo movido después − Zoho hoy.
+// Si Zoho cambió sin factura ni compra que lo explique (p. ej. una nota de crédito), el corte más los movimientos vistos ya no da
+// lo que Zoho tiene, y el ajuste saldría mal. La lista del cuadre solo trae lo que no cuadra: contado y sin aparecer = no falta nada.
+// Devuelve null si no hay cuadre de esta campaña (entonces todo sigue como antes).
+export function applyCuadre(rows, c, campaignId) {
+  if (!c || !Array.isArray(c.productos) || c.campana?.id !== campaignId) return null;
+  const by = new Map(c.productos.map(p => [p.item_ref, p])), raros = [];
+  let leyendo = 0;
+  const out = rows.map(r => {
+    if (r.kind !== 'eligible' || !r.zoho_id || typeof r.counted !== 'number' || typeof r.zoho !== 'number') return r;
+    const p = by.get(r.ref);
+    // Audit todavía no leyó el documento de ese cambio: no se corrige con un dato a medias.
+    if (p && (p.estado === 'leyendo' || p.dif === null || p.dif === undefined || Number(p.contado) !== r.counted)) { leyendo++; return r; }
+    const falta = r3(p ? Number(p.dif) : 0), antes = r3(r.counted - zohoBase(r));
+    if (falta === antes) return { ...r, falta };
+    // Con el conteo ya aplicado en Zoho, el informe guarda la diferencia original; el archivo lleva solo lo que falta.
+    if (c.aprobado_at) return { ...r, falta };
+    raros.push({ name: r.name, antes, falta });
+    return { ...r, falta, mov_doc: r.mov_ajuste ?? 0, mov_ajuste: r3((r.mov_ajuste ?? 0) + antes - falta) };
+  });
+  return { rows: out, raros, leyendo };
+}
+
 // Solo diferencias de productos contables con ID de Zoho.
 // Base = zohoBase (arriba).
 // New Quantity on Hand = contado. Quantity Adjusted = contado − base (es la columna que se importa).
 export function zohoAdjustmentRows(rep, { date, reference, account = 'Inventory Adjustment' }) {
-  const official = rep.campaign.mode === 'official';
-  return rep.rows.filter(r => r.zoho_id && r.kind === 'eligible' && ['SHORTAGE', 'SURPLUS', 'MATCH'].includes(category(r)) && r.counted - zohoBase(r) !== 0)
+  const official = rep.campaign.mode === 'official', adj = r => r.falta ?? r3(r.counted - zohoBase(r));
+  return rep.rows.filter(r => r.zoho_id && r.kind === 'eligible' && ['SHORTAGE', 'SURPLUS', 'MATCH'].includes(category(r)) && adj(r) !== 0)
     .map(r => [date, 'Draft', reference, official ? 'Physical inventory count' : 'TRAINING - DO NOT IMPORT',
-      `${rep.campaign.name} · counted ${r.counted} vs Zoho ${r.zoho} at cut${r.mov_ajuste ? ` ${r.mov_ajuste > 0 ? '+' : ''}${r.mov_ajuste} moved in Zoho before counting` : ''}`,
-      r.counted, r3(r.counted - zohoBase(r)), '',
+      `${rep.campaign.name} · counted ${r.counted} vs Zoho ${r.zoho} at cut${r.mov_ajuste ? ` ${r.mov_ajuste > 0 ? '+' : ''}${r.mov_ajuste} ${r.mov_doc === undefined ? 'moved in Zoho before counting' : 'changed in Zoho since the cut'}` : ''}`,
+      r.counted, adj(r), '',
       r.name, r.sku || '', '', r.zunit || r.unit || '', account, '', '']);
 }
 const cell = v => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s;
