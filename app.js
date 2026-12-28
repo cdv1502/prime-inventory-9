@@ -465,7 +465,7 @@ function zohoCard() {
   const mv = S.report.moves || {}, adj = S.report.rows.filter(r => r.mov_ajuste).length;
   const prev = (S.zexports || []).filter(x => x.campaign === S.report.campaign.id);
   return `<div class="card"><b>Plantilla de ajuste de Zoho</b> <span class="muted">· solo crea un archivo, no cambia Zoho</span>
-    <div class="muted">${n} líneas (solo productos con diferencia). Estado "Draft". Columnas: New Quantity on Hand = contado · <b>Quantity Adjusted</b> = contado − (Zoho al corte + lo que se movió en Zoho antes de contarlo). Al importar usa <b>Quantity Adjusted</b> y deja sin usar "New Quantity on Hand". Pásale al jefe la guía "PI9 · How to import the year-end count into Zoho" (en Drive).</div>
+    <div class="muted">${n} líneas (solo productos con diferencia). Estado "Draft". Cuenta: <b>${h(CONFIG.zohoAccount)}</b>. <b>Quantity Adjusted</b> = lo que hay que sumar o restar en Zoho para que quede igual al conteo. Al importar, Zoho debe decir <b>0 saltados</b>: si salta una línea, para. Sigue la guía "PI9 · How to import the year-end count into Zoho" (en Drive).</div>
     ${S.report.campaign.mode !== 'official' ? '<div class="warnbox">Campaña de ENTRENAMIENTO: el archivo sale marcado "DO NOT IMPORT".</div>' : ''}
     ${mv.ok !== false && mv.hoy === false ? '<div class="warnbox">⚠ No se pudo comparar con lo que Zoho tiene hoy. Toca <b>Recalcular</b> antes de descargar.</div>' : ''}
     ${mv.leyendo ? `<div class="warnbox">⚠ Zoho acaba de cambiar ${mv.leyendo} producto${mv.leyendo > 1 ? 's' : ''} y todavía se está leyendo. Espera 20 minutos y toca <b>Recalcular</b> antes de descargar.</div>` : ''}

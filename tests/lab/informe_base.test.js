@@ -28,7 +28,7 @@ let bad = 0; const ok = (name, cond, info = '') => { if (!cond) bad++; console.l
   if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
   const get = async act => { const [d] = await Promise.all([p.waitForEvent('download'), p.click(`[data-act=${act}]`)]); return require('fs').readFileSync(await d.path()); };
   const csv = (await get('zohocsv')).toString();
-  ok('CSV: -54.6 limpio', csv.includes(',87,-54.6,') && !csv.includes('54.59'));
+  ok('CSV: -54.6 limpio', csv.includes(',-54.6,') && !csv.includes('New Quantity on Hand') && !csv.includes('54.59'));
   const x = await get('xlsx'); if (process.env.XLSX) require('fs').writeFileSync(process.env.XLSX, x);
   ok('Excel se descarga', x.length > 3000);
   // Zoho cambió R6 sin documento: hoy tiene 5, igual a lo contado. Ya no hay nada que ajustar.

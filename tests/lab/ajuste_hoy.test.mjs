@@ -4,7 +4,7 @@ let bad = 0; const ok = (n, c, i = '') => { if (!c) bad++; console.log(c ? 'PASS
 const R = (ref, counted, zoho, mov = 0, x = {}) => ({ ref, zoho_id: 'Z' + ref, kind: 'eligible', name: ref, counted, zoho, mov_ajuste: mov, ...x });
 const C = (productos, x = {}) => ({ campana: { id: 'c' }, productos, aprobado_at: null, ...x });
 const P = (item_ref, contado, dif, estado = 'shortage') => ({ item_ref, contado, dif, estado });
-const file = q => Object.fromEntries(zohoAdjustmentRows({ campaign: { name: 'C', mode: 'official' }, rows: q.rows }, { date: 'D', reference: 'R' }).map(r => [r[8], r[6]]));
+const file = q => Object.fromEntries(zohoAdjustmentRows({ campaign: { name: 'C', mode: 'official' }, rows: q.rows }, { date: 'D', reference: 'R' }).map(r => [r[7], r[5]]));
 const rows = [R('STRAWBERRY', 0, 0, -2), R('VANILLA', 0, 1, -1), R('NORMAL', 5, 9, -1), R('CUADRA', 4, 6, -2), R('SIN_CONTAR', null, 3)];
 const q = applyCuadre(rows, C([P('VANILLA', 0, -1), P('NORMAL', 5, -3)]), 'c'), f = file(q), by = n => q.rows.find(r => r.ref === n);
 ok('Zoho subió solo a 0: nada que ajustar (antes +2)', !('STRAWBERRY' in f));
