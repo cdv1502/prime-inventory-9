@@ -100,6 +100,23 @@ const ult = d => uno('select public.ult($1)', [d]), marcas = d => uno('select co
   if (OUT) { const h = await pg.$eval('#hojas img', i => i.src); fs.writeFileSync(`${OUT}/wa_espera_hoja.png`, Buffer.from(h.split(',')[1], 'base64')); }
   await q("update audit.doc_lines set qty=qty+1 where kind='inv' and doc_id='8003' and item_id='1005'"); await pg.click('#vf'); await pg.waitForSelector('#wa'); await pg.click('#wa'); await pg.waitForSelector('#ot'); ok('Si el jefe cambió la factura, no la manda', /cambió esta factura/.test(await T(pg)));
   await q("update audit.doc_lines set qty=qty-1 where kind='inv' and doc_id='8003' and item_id='1005'"); await pg.click('#vf');
+  // 4b. Tomó cajas prestadas de una orden en espera: corrige lo preparado y sigue en espera.
+  { const pre = () => uno("select preparado::text||' · '||(select string_agg(item_id||'='||qty_pendiente,',' order by item_id) from audit.prep_lineas where number='INV-103') from audit.prep where number='INV-103'"), falta5 = () => uno("select string_agg(item_id||'='||qty_pendiente::float,',' order by item_id) from audit.prep_lineas where number='INV-103'");
+    const abre = async () => { await orden(pg, 'INV-103'); await pg.waitForSelector('#lleg'); }, desde = await uno("select espera_desde::text from audit.prep where number='INV-103'");
+    await abre(); ok('En espera: dice cuánto hay preparado', /Preparado 2 de 5/.test(await T(pg, '#sim')) && /Ya preparado: 4 cajas/.test(await T(pg, '#sim')), await T(pg, '#sim'));
+    const abreCorr = async n => { await pg.click(`[data-it]:has-text("${n}")`); await pg.waitForSelector('#hq'); };
+    await pg.click('#cfa'); await abreCorr('ITEM 5'); ok('Corregir: pregunta lo preparado y empieza en lo guardado', await pg.inputValue('#hq') === '2'); await foto(pg, '7b_hoja'); await pg.fill('#hq', '1'); await pg.click('#hok'); await foto(pg, '7c_lista');
+    await abre(); ok('Si sale sin guardar, avisa', /Tienes cambios sin guardar/.test(await T(pg, '#sim')) && await falta5() === '1005=3'); await foto(pg, '7d_sin_guardar');
+    await pg.click('#sgv'); await pg.waitForSelector('#listo'); ok('El botón dice guardar en espera', (await T(pg, '#listo')) === 'Guardar y dejar en espera'); await pg.click('#listo'); await pg.waitForSelector('#lleg');
+    ok('Queda guardado: 1 preparada, faltan 4', await falta5() === '1005=4' && /Preparado 1 de 5/.test(await T(pg, '#sim')) && /Ya preparado: 3 cajas/.test(await T(pg, '#sim')) && !/sin guardar/.test(await T(pg, '#sim')), await pre());
+    ok('Sigue en espera desde el mismo día y sin marca', await uno("select espera_desde::text from audit.prep where number='INV-103' and estado='esperando'") === desde && await ult('8003') == null); await foto(pg, '7e_corregida');
+    // De un producto que estaba completo.
+    await pg.click('#cfa'); await abreCorr('ITEM 6'); await pg.fill('#hq', '0'); await pg.click('#hok'); await pg.click('#listo'); await pg.waitForSelector('#lleg'); ok('Quitar de uno que estaba completo', await falta5() === '1005=4,1006=2', await pre());
+    // Un cambio empezado con la versión vieja («Salió otra cantidad») no pierde lo que falta.
+    await pg.click('#cfa'); await abreCorr('ITEM 5'); await pg.fill('#hq', '3'); await pg.click('#hok'); await pg.evaluate(() => { const k = 'audit.borrador.8003', b = JSON.parse(localStorage.getItem(k)); b.S.c['1005'] = { t:'cant', salio:3 }; localStorage.setItem(k, JSON.stringify(b)); });
+    await abre(); await pg.click('#sgv'); await pg.click('#listo'); await pg.waitForSelector('#lleg'); ok('Borrador viejo: lo que falta no se pierde', await falta5() === '1005=2,1006=2', await pre());
+    await pg.click('#cfa'); await abreCorr('ITEM 5'); await pg.fill('#hq', '1'); await pg.click('#hok'); await abre(); await pg.click('#sgn'); await pg.waitForSelector('#cfa'); ok('«No los quiero» quita el aviso y no cambia nada', await falta5() === '1005=2,1006=2' && !/sin guardar/.test(await T(pg, '#sim')));
+    await pg.click('#cfa'); await abreCorr('ITEM 5'); await pg.fill('#hq', '2'); await pg.click('#hok'); await abreCorr('ITEM 6'); await pg.fill('#hq', '2'); await pg.click('#hok'); await pg.click('#listo'); await pg.waitForSelector('#lleg'); ok('Vuelve a como estaba', await falta5() === '1005=3', await pre()); }
   await orden(pg, 'INV-103'); await pg.click('#lleg'); await pg.waitForSelector('#fs'); await pg.click('#fs'); await hecho(pg); ok('Ya llegó: sale completa', await ult('8003') === 'completo 5=5,6=2', await ult('8003'));
   await pg.click('#des'); await pg.click('#des'); await pg.waitForSelector('#asi'); ok('Deshacer devuelve la espera', await ult('8003') == null);
   // 5. Enviar así
