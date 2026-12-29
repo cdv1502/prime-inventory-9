@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Irvington Stock</title>
-<link rel="icon" href="../audit/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#0E2A47">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@400..900&display=swap">
 <style>
@@ -23,7 +25,7 @@
   .f { display:grid; grid-template-columns:64px minmax(0,1fr) 130px 130px; gap:16px; align-items:center; padding:10px 18px; border-bottom:1px solid var(--line); } .f:last-child { border-bottom:0; } .f.h { background:#E3EAF2; font-weight:750; font-size:14.5px; padding:9px 18px; }
   .f .n { font-weight:700; font-size:17px; overflow-wrap:anywhere; } .q { text-align:right; font-size:24px; font-weight:850; font-variant-numeric:tabular-nums; } .q.no { color:var(--red); font-size:16px; font-weight:750; } .q.si { color:var(--grn); } .q.ca { color:var(--link); } .f.h .q { font-size:14.5px; font-weight:750; }
   .fo { width:64px; height:64px; padding:2px; border:1px solid var(--line); border-radius:12px; background:#fff; display:grid; place-items:center; overflow:hidden; color:#8494A6; font-size:11px; line-height:1.15; text-align:center; } .fo img { width:100%; height:100%; object-fit:contain; min-height:0; } button.fo:disabled { cursor:default; }
-  .mas { display:block; margin:14px auto 0; min-height:46px; border-radius:14px; border:1.5px solid #C3CEDA; background:#fff; padding:8px 22px; font-weight:650; } .vac { padding:34px 18px; text-align:center; color:var(--mut); }
+  .mas { display:block; margin:14px auto 0; min-height:46px; border-radius:14px; border:1.5px solid #C3CEDA; background:#fff; padding:8px 22px; font-weight:650; } [hidden] { display:none !important; } .vac { padding:34px 18px; text-align:center; color:var(--mut); }
   #login { max-width:400px; margin:9vh auto 0; background:var(--card); border:1px solid var(--line); border-radius:22px; padding:26px; } #login h1 { margin-bottom:16px; } #login label { display:block; font-weight:650; margin:12px 0 5px; } #login input { width:100%; min-height:50px; border:1px solid #C3CEDA; border-radius:12px; padding:10px 14px; background:#fff; } #login .go { width:100%; min-height:52px; margin-top:20px; border:0; border-radius:14px; background:var(--acc); color:var(--accink); font-weight:750; } .err { color:var(--red); font-weight:650; min-height:1.4em; margin:12px 0 0; }
   .gr { position:fixed; inset:0; background:rgba(14,34,56,.72); display:grid; place-items:center; padding:20px; z-index:9; } .gr > div { background:#fff; border-radius:22px; padding:18px; width:min(560px,100%); } .gr .i { aspect-ratio:1; max-height:64vh; width:100%; display:grid; place-items:center; margin:12px 0; } .gr img { width:100%; height:100%; min-height:0; object-fit:contain; } .gr .mas { margin-top:4px; }
   @media (max-width:640px) { header { padding:14px 16px 18px; } main.an { padding:14px 12px 30px; } .f { grid-template-columns:52px minmax(0,1fr) 62px 62px; gap:10px; padding:10px 12px; } .f.h { padding:9px 12px; } .f.h, .f.h .q { font-size:13px; } .f .n { font-size:15px; } .fo { width:52px; height:52px; } .q { font-size:20px; } .q.no { font-size:14px; } }
@@ -38,9 +40,9 @@ import { CONFIG } from '../config.js';
 const SESSION = 'bayonne.session', IDIOMA = 'bayonne.idioma', CADA = 3 * 60000, TANDA = 60;
 const TXT = {
   es:{ tit:'Stock de Irvington', otro:'English', salir:'Salir', bus:'Busca un producto', solo:'Solo lo que hay', prod:'Producto', hay:'Hay', cam:'En camino', no:'No hay', al:'Actualizado', n:(a, b) => `${a} de ${b} productos`, uno:'1 producto', mas:'Ver más', nada:q => `No encontré «${q}». Prueba con menos letras.`, cajas:'en cajas',
-    correo:'Correo', clave:'Contraseña', entrar:'Entrar', mal:'Correo o contraseña incorrectos.', sin:'Este usuario no tiene acceso a esta página. Habla con Christian.', red:'No hay internet. Prueba otra vez.', viejo:t => `No pude actualizar. Estos números son de las ${t}.`, carga:'Cargando…', falla:'No pude leer el stock. Prueba en un minuto.', otra:'Probar otra vez', cerrar:'Cerrar', foto:'sin foto', ver:n => `Ver la foto de ${n}`, vence:'Entra otra vez.', much:'Demasiados intentos. Espera un minuto.' },
+    correo:'Correo', clave:'Contraseña', entrar:'Entrar', mal:'Correo o contraseña incorrectos.', sin:'Este usuario no tiene acceso a esta página. Habla con Christian.', red:'No hay internet. Prueba otra vez.', viejo:t => `No pude actualizar. Estos números son de las ${t}.`, carga:'Cargando…', falla:'No pude leer el stock. Prueba en un minuto.', otra:'Probar otra vez', cerrar:'Cerrar', foto:'sin foto', ver:n => `Ver la foto de ${n}`, vence:'Entra otra vez.', inst:'Instalar', much:'Demasiados intentos. Espera un minuto.' },
   en:{ tit:'Irvington Stock', otro:'Español', salir:'Sign out', bus:'Search for a product', solo:'Only what is in stock', prod:'Product', hay:'In stock', cam:'On the way', no:'None', al:'Updated', n:(a, b) => `${a} of ${b} products`, uno:'1 product', mas:'Show more', nada:q => `Nothing found for “${q}”. Try fewer letters.`, cajas:'in cases',
-    correo:'Email', clave:'Password', entrar:'Sign in', mal:'Wrong email or password.', sin:'This user has no access to this page. Please talk to Christian.', red:'No internet. Please try again.', viejo:t => `Could not update. These numbers are from ${t}.`, carga:'Loading…', falla:'Could not read the stock. Please try again in a minute.', otra:'Try again', cerrar:'Close', foto:'no photo', ver:n => `See the photo of ${n}`, vence:'Please sign in again.', much:'Too many tries. Wait one minute.' } };
+    correo:'Email', clave:'Password', entrar:'Sign in', mal:'Wrong email or password.', sin:'This user has no access to this page. Please talk to Christian.', red:'No internet. Please try again.', viejo:t => `Could not update. These numbers are from ${t}.`, carga:'Loading…', falla:'Could not read the stock. Please try again in a minute.', otra:'Try again', cerrar:'Close', foto:'no photo', ver:n => `See the photo of ${n}`, vence:'Please sign in again.', inst:'Install', much:'Too many tries. Wait one minute.' } };
 let id = localStorage.getItem(IDIOMA) === 'en' ? 'en' : 'es', T = TXT[id], D = null, q = '', solo = false, tope = TANDA, malo = false, reloj = null;
 const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
 const limpia = s => String(s).toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), num = n => Number(n).toLocaleString('en-US', { maximumFractionDigits:2 });
@@ -65,7 +67,7 @@ async function lee() {
 function salir(msg = '') { localStorage.removeItem(SESSION); clearInterval(reloj); D = null; q = ''; solo = false; U = {}; document.querySelector('.gr')?.remove(); login(msg); }
 const idioma = () => { id = id === 'es' ? 'en' : 'es'; T = TXT[id]; localStorage.setItem(IDIOMA, id); document.documentElement.lang = id; };
 function login(tipo = '') {
-  $('#app').innerHTML = `<form id="login"><h1>${T.tit}</h1><label for="em">${T.correo}</label><input id="em" type="email" autocomplete="username" required><label for="pw">${T.clave}</label><input id="pw" type="password" autocomplete="current-password" required><button class="go">${T.entrar}</button><p class="err" role="alert">${T[tipo] || ''}</p><button type="button" class="mas" id="idi">${T.otro}</button></form>`;
+  $('#app').innerHTML = `<form id="login"><h1>${T.tit}</h1><label for="em">${T.correo}</label><input id="em" type="email" autocomplete="username" required><label for="pw">${T.clave}</label><input id="pw" type="password" autocomplete="current-password" required><button class="go">${T.entrar}</button><p class="err" role="alert">${T[tipo] || ''}</p><button type="button" class="mas ins" hidden>${T.inst}</button><button type="button" class="mas" id="idi">${T.otro}</button></form>`; instala();
   $('#idi').onclick = () => { idioma(); login(tipo); };
   $('#login').onsubmit = async e => { e.preventDefault(); const b = $('.go'); b.disabled = true; try { await entra('password', { email:$('#em').value.trim(), password:$('#pw').value }); abre(); } catch (x) { b.disabled = false; $('.err').textContent = T[x.tipo] || T.falla; } };
 }
@@ -91,11 +93,16 @@ function pinta() {
   if ($('#mas')) $('#mas').onclick = () => { tope += TANDA; pinta(); }; document.querySelectorAll('button.fo').forEach(b => b.onclick = () => grande(b)); fotos();
 }
 function marco() {
-  $('#app').innerHTML = `<header><div class="an"><div class="top"><h1>${T.tit}</h1><div class="d"><button id="idi">${T.otro}</button><button id="sal">${T.salir}</button></div></div>
+  $('#app').innerHTML = `<header><div class="an"><div class="top"><h1>${T.tit}</h1><div class="d"><button class="ins" hidden>${T.inst}</button><button id="idi">${T.otro}</button><button id="sal">${T.salir}</button></div></div>
     <div class="bus"><input id="q" type="search" autocomplete="off" placeholder="${T.bus}" aria-label="${T.bus}"><label class="solo"><input type="checkbox" id="so"> ${T.solo}</label></div></div></header><main class="an"><p class="st" id="st" role="status">${T.carga}</p><div id="lis"></div></main>`;
   $('#q').value = q; $('#so').checked = solo; $('#sal').onclick = () => salir(); $('#idi').onclick = () => { idioma(); marco(); if (D) pinta(); };
-  let e; $('#q').oninput = () => { clearTimeout(e); e = setTimeout(() => { q = $('#q')?.value ?? ''; tope = TANDA; if (D) pinta(); }, 120); }; $('#so').onchange = () => { solo = $('#so').checked; tope = TANDA; if (D) pinta(); }; $('#q').focus();
+  let e; $('#q').oninput = () => { clearTimeout(e); e = setTimeout(() => { q = $('#q')?.value ?? ''; tope = TANDA; if (D) pinta(); }, 120); }; $('#so').onchange = () => { solo = $('#so').checked; tope = TANDA; if (D) pinta(); }; $('#q').focus(); instala();
 }
+// Instalar con icono en el escritorio: el botón solo sale si el navegador lo permite y todavía no está instalada.
+let pide1 = null;
+function instala() { document.querySelectorAll('.ins').forEach(b => { b.hidden = !pide1; b.onclick = async () => { const p = pide1; pide1 = null; instala(); await p?.prompt(); }; }); }
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); pide1 = e; instala(); }); addEventListener('appinstalled', () => { pide1 = null; instala(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache:'none' }).catch(() => {});
 let yendo = false;
 async function actualiza() {
   if (yendo || !sess()) return; yendo = true;
