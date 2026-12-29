@@ -50,8 +50,8 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
   await pg.fill('#em', 'counter@lab'); await pg.fill('#pw', 'pw'); await pg.click('#bt'); await pg.waitForTimeout(800);
   ok('contador no entra a Audit', /titular|no tiene acceso/.test(await pg.textContent('#app')), (await pg.textContent('#app')).slice(0, 80));
   await pg.click('#salir'); await pg.fill('#em', 'owner@lab'); await pg.fill('#pw', 'pw'); await pg.click('#bt');
-  await pg.waitForSelector('.stop', { timeout: 10000 }); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('.tiles');
-  ok('Hoy: cuadros con números', /53/.test(await pg.textContent('.tiles')));
+  await pg.waitForSelector('.stop', { timeout: 10000 }); await pg.click('nav [data-t="lista"]'); await pg.click('[data-ir="tab:llegadas"]'); await pg.waitForSelector('#ch .chip');
+  await pg.click('nav [data-t="hoy"]'); await pg.waitForSelector('.stop'); ok('Hoy no lleva título; las demás sí', !(await pg.$('#tit')));
   ok('registra el script de Pallet', S.reg === 1);
   await pg.waitForFunction(() => /Cámbiale el nombre/.test(document.querySelector('#drv')?.textContent || ''), null, { timeout: 60000 }).catch(() => {});
   ok('papel atrasado de INV-18842 se pega a su factura y sale de la lista', S.up.filter(u => u.includes('/d42/')).length === 2 && ATR.length === 0, `subidas d42 ${S.up.filter(u => u.includes('/d42/')).length} · quedan ${ATR.length}`);
@@ -70,8 +70,7 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
   await pg.click('nav button[data-t="documento"]').catch(() => {}); await pg.fill('#q', 'INV-18846'); await pg.click('#b'); await pg.waitForTimeout(2000);
   ok('la factura INV-18846 muestra su papel firmado', !/Todavía no hay papel/.test(await pg.textContent('#m')), (await pg.textContent('#m')).slice(0, 300));
   // Despachos 🎥
-  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop', { timeout: 10000 }); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('.tiles');
-  await pg.click('[data-a="despachos:sin_marcar"]'); await pg.waitForTimeout(1500);
+  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop', { timeout: 10000 }); await pg.click('nav [data-t="lista"]'); await pg.click('[data-ir="tab:todas"]'); await pg.waitForSelector('#ch .chip'); await pg.click('[data-f="sin_marcar"]'); await pg.waitForTimeout(1500);
   const t = await pg.textContent('#r');
   ok('Despachos: 🎥 1 de 2 en INV-18846 y "sin video" en la otra', /🎥 1 de 2/.test(t) && /sin video/.test(t), t.replace(/\s+/g, ' ').slice(0, 200));
   // Marcar varias de un toque

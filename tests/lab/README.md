@@ -61,3 +61,9 @@ Nuestro stock = lo contado + lo que se marcó que llegó − lo que se marcó qu
 1. Primero `sql/2026-12-29_audit_stock.sql` en la copia local (en producción: antes de publicar la página).
 2. Reglas: `createdb -T base t`, la primera parte de `simple.sql` (hasta «== A. Marcar») y luego `tests/lab/sql/stock.sql` (46 reglas).
 3. Pantalla: `createdb -T base est`, la misma primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `node tests/lab/stock_e2e.test.js` (necesita `pg` en `NODE_PATH`).
+
+## Pantallas: fotos, charcoal primero, «Alertas de Zoho» y un solo buscador
+Solo cambia lo que se ve: lo guardado, el conteo y la hoja impresa quedan igual. Si la central no contesta, sale un dibujo en lugar de la foto y la orden se prepara igual.
+1. Primero `sql/2026-12-29_audit_pantallas.sql` en la copia local, después de `2026-12-29_audit_stock.sql` (en producción: antes de publicar la página).
+2. Reglas: `createdb -T base t`, la primera parte de `simple.sql` (hasta «== A. Marcar») y luego `tests/lab/sql/pantallas.sql` (21 reglas).
+3. Pantalla: `createdb -T base pan`, la misma primera parte de `simple.sql` y `node tests/lab/pantallas_e2e.test.js`. `simple_e2e.test.js` prepara órdenes con charcoal y revisa que la hoja, WhatsApp y Drive salgan igual.

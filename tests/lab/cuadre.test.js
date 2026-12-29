@@ -24,8 +24,9 @@ const shot = async (pg, n) => { if (process.env.SHOTS) await pg.screenshot({ pat
   });
   const t = async s => (await pg.textContent(s)).replace(/\s+/g, ' ');
   await pg.goto('http://localhost:8099/audit/'); await pg.evaluate(() => localStorage.setItem('audit.session', JSON.stringify({ access: 'tok-o', exp: 9e9 })));
-  const hoy = async () => { await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop'); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('.cuadre'); return t('.cuadre'); };
-  let x = await hoy(); ok('Hoy: ajuste en Draft, 33 shortage y 30 surplus', /Draft/.test(x) && /33 con shortage/.test(x) && /30 con surplus/.test(x), x);
+  const hoy = async () => { await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop'); await pg.waitForSelector('.cuadre'); return t('.cuadre'); };
+  await pg.goto('http://localhost:8099/audit/'); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:cuadre"]'); await pg.waitForSelector('.cuadre');
+  let x = await t('.cuadre'); ok('Más → ¿Zoho quedó igual?: ajuste en Draft, 33 shortage y 30 surplus', /Draft/.test(x) && /33 con shortage/.test(x) && /30 con surplus/.test(x), x);
   A.cu = FALTAN; x = await hoy(); ok('Hoy: faltan 2 productos, en rojo', /faltan 2 productos/.test(x) && await pg.$('.cuadre.faltan') !== null, x); await shot(pg, 'audit_hoy_faltan');
   await pg.click('.cuadre'); await pg.waitForSelector('[data-g]'); x = await t('#r');
   ok('Shortage: Zoho 85, debe 46, contó 49 − 3', /Zoho dice 85 · debe decir 46/.test(x) && /Contaste 49.*− 3 que salieron después/.test(x) && /no ajustó este producto/.test(x), x.slice(0, 400)); await shot(pg, 'audit_cuadre_faltan');

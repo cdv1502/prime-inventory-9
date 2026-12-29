@@ -39,13 +39,12 @@ const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordene
         LISTA[1].marca = m; return j(m); }
       if (b.op === 'producto') return j(b.p.q && !/raqasa/i.test(b.p.q) ? [] : PROD);
     }
+    if (p === '/rest/v1/rpc/audit_historia' && q.postDataJSON().op === 'buscar') return j([{ item_id: '9', name: 'DUD RAQASA', saldo: 0 }]);
     return j({ message: 'no mock ' + p }, 404);
   });
   await pg.route(U, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(G.doPost(r.request().postData())) }));
   await pg.goto('http://localhost:8099/audit/'); await pg.evaluate(([u, k]) => { localStorage.setItem('audit.session', JSON.stringify({ access: 'tok-o', exp: 9e9 })); localStorage.setItem('pallet.cfg', JSON.stringify({ u, k })); }, [U, KEY]);
-  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop'); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('[data-a="ordenes:"]', { timeout: 10000 });
-  ok('Hoy: cuadro pide el paso de Zoho', /Falta un paso/.test(await pg.textContent('[data-a="ordenes:"]')));
-  await pg.click('[data-a="ordenes:"]'); await pg.waitForSelector('#code');
+  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop'); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:ordenes"]'); await pg.waitForSelector('#code');
   ok('guía con Self Client y scope de solo lectura', /Self Client/.test(await pg.textContent('#r')) && /salesorders\.READ/.test(await pg.textContent('#scp')) && !/(CREATE|UPDATE|DELETE|ALL)/.test(await pg.textContent('#scp')));
   await pg.click('#ok'); ok('vacío no se manda', /Pega el código/.test(await pg.textContent('#cst')));
   await pg.fill('#code', 'malo'.padEnd(30, 'x')); await pg.click('#ok'); await pg.waitForSelector('#cst .err', { timeout: 15000 });
@@ -81,14 +80,14 @@ const PROD = [{ item_id: '9', name: 'DUD RAQASA', pendiente: 2, saldo: 0, ordene
   await pg.click('[data-v="p"]'); await pg.waitForTimeout(400);
   const t2 = (await pg.textContent('#l')).replace(/\s+/g, ' ');
   ok('por producto: Zoho dice 0, sin factura 2, quedaría −2', /Zoho dice 0/.test(t2) && /sin factura 2/.test(t2) && /quedaría -2|quedaría −2/.test(t2), t2.slice(0, 160));
-  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop'); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('[data-a="ordenes:"]');
-  ok('Hoy: cuadro de agregados sin poner en Zoho', /Agregados a mano sin poner en Zoho: 1/.test((await pg.textContent('[data-a="agregados:"]')).replace(/\s+/g, ' ')));
-  await pg.click('[data-a="agregados:"]'); await pg.waitForSelector('text=KAR 250 SHEBA');
+  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop'); await pg.click('nav [data-t="mas"]'); await pg.waitForTimeout(400);
+  ok('Más: cuántos agregados faltan en Zoho', await pg.textContent('[data-cu="agregados"]') === '1');
+  await pg.click('[data-ir="tab:agregados"]'); await pg.waitForSelector('text=KAR 250 SHEBA');
   ok('lista de agregados', /SO-09020/.test(await pg.textContent('#r')) && /Falta que el jefe/.test(await pg.textContent('#r')));
-  await pg.click('#atras'); await pg.waitForSelector('[data-a="ordenes:"]');
-  ok('Hoy: cuadro con 1 orden', /Órdenes sin factura: 1/.test((await pg.textContent('[data-a="ordenes:"]')).replace(/\s+/g, ' ')));
-  await pg.click('[data-a="producto:"]'); await pg.fill('#q', 'raqasa'); await pg.click('#b'); await pg.waitForTimeout(500);
-  ok('Buscar producto muestra lo pedido sin factura', /Pedido en órdenes sin factura/.test(await pg.textContent('#r')));
+  await pg.click('#atras'); await pg.waitForSelector('[data-cu="ordenes"]'); await pg.waitForTimeout(400);
+  ok('Más: 1 orden sin factura', await pg.textContent('[data-cu="ordenes"]') === '1');
+  await pg.click('nav [data-t="documento"]'); await pg.fill('#q', 'raqasa'); await pg.click('#b'); await pg.click('[data-i]'); await pg.waitForTimeout(500);
+  ok('Buscar producto muestra lo pedido sin factura', /Pedido en órdenes sin factura/.test(await pg.textContent('#m')));
   ok('sin errores de página', !errs.length, errs.join(' | '));
   await br.close();
 })();

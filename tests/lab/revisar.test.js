@@ -41,14 +41,13 @@ const REV = { doc_id: '746342', number: 'INV-18844', party: 'BFG DISTRIBUTION', 
     return j([]);
   });
   await pg.goto('http://localhost:8099/audit/'); await pg.evaluate(() => localStorage.setItem('audit.session', JSON.stringify({ access: 'tok-o', exp: 9e9 })));
-  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop', { timeout: 10000 }); await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('.tiles');
+  await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop', { timeout: 10000 }); await pg.waitForTimeout(600);
   const txt = async s => (await pg.textContent(s)).replace(/\s+/g, ' ');
-  ok('Hoy: aviso de pausa por presupuesto', /usó su parte de consultas a Zoho hoy \(640\)/.test(await txt('#r')));
-  ok('Hoy: tarjeta "Facturas para revisar: 1"', /Facturas para revisar: 1/.test(await txt('#r')));
-  await pg.click('[data-a="revisar:"]'); await pg.waitForSelector('[data-d="INV-18844"]');
+  ok('Hoy: aviso de pausa por presupuesto', /usó su parte de consultas a Zoho hoy \(640\)/.test(await txt('#m')));
+  ok('Hoy: 1 factura para revisar', /Para revisar\s*1/.test(await txt('#r')));
   const lt = await txt('#r');
-  ok('Lista: dice que la borró y la rehizo + 3 diferencias', /borró y la hizo de nuevo/.test(lt) && /3 diferencias/.test(lt) && /64 productos cuadran/.test(lt), lt.slice(0, 160));
-  await pg.click('[data-d="INV-18844"]'); await pg.waitForSelector('#rvok');
+  ok('Lista: dice que la borró y la rehizo + 3 diferencias', /hizo de nuevo/.test(lt) && /3 productos no cuadran/.test(lt), lt.slice(0, 160));
+  await pg.click('[data-ir="doc:INV-18844"]'); await pg.waitForSelector('#rvok');
   const ct = await txt('#rev');
   ok('Factura: tarjeta solo con las 3 diferencias', (await pg.$$('#rev tr')).length === 4 && /RUBBES LARGE/.test(ct) && /no está en Zoho/.test(ct));
   ok('Aceptar bloqueado hasta elegir en ❓', await pg.$eval('#rvok', b => b.disabled) && /Elige cuánto salió/.test(await txt('#rvst')));
@@ -66,7 +65,7 @@ const REV = { doc_id: '746342', number: 'INV-18844', party: 'BFG DISTRIBUTION', 
   ok('Después de aceptar: la tarjeta desaparece', !(await pg.$('#rvok')) && /Marcado/.test(await txt('#r')));
   // Límite de Zoho: aviso rojo.
   S.zoho = { llamadas: 2000, limite: true, pausa: 'limite' };
-  await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:clasico"]'); await pg.waitForSelector('.tiles');
+  await pg.click('nav [data-t="hoy"]'); await pg.waitForSelector('.stop'); await pg.waitForTimeout(600);
   const h = await txt('#r');
   ok('Hoy: aviso rojo de límite de Zoho', /llegó a su límite de consultas de hoy/.test(h) && !/Facturas para revisar/.test(h));
   // Envío directo del proveedor (caso 18846: carbón con P.O. del mismo día).
