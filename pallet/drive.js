@@ -37,6 +37,8 @@ export async function call(body, cfg = getCfg(), timeout = 120000) {
     if (!j.ok) throw new Error(MSG[j.error] || j.error || 'Error');
     return j;
   } catch (e) {
+    // El corte por pantalla apagada (o por cambiar de app) llega como texto, no como error: sin esto el aviso salía vacío.
+    if (e === 'PANTALLA') throw Object.assign(new Error('La pantalla se apagó o cambiaste de app mientras Drive contestaba.'), { pantalla: true });
     if (e.name === 'AbortError') throw new Error('Google tardó demasiado. Se reintenta.');
     if (e instanceof TypeError) throw new Error('Sin internet o Google no responde.');
     throw e;

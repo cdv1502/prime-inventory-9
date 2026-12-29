@@ -25,7 +25,8 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
   const br = await chromium.launch(); const ctx = await br.newContext({ ...devices['Galaxy S9+'] }); const pg = await ctx.newPage();
   const errs = []; pg.on('pageerror', e => errs.push(e.message));
   const S = { up: [], ev: [], slip: 0, reg: 0, desp: [] };
-  await pg.route(U, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(G.doPost(r.request().postData())) }));
+  await pg.route(U, async r => { const a = JSON.parse(r.request().postData()).a; if (a === 'nuevos' && S.drv?.length) { S.veces = (S.veces || 0) + 1; const f = S.drv.shift(); if (f === 'lento') { S.llego = true; await new Promise(z => setTimeout(z, 2500)); return r.abort().catch(() => {}); } if (f === 'lock') return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'Lock timeout: another process was holding the lock for too long.' }) }); }
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(G.doPost(r.request().postData())) }); });
   await pg.route('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/*', r => r.fulfill({ status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: fs.readFileSync((process.env.PDFJS || __dirname + '/node_modules/') + 'pdfjs-dist/build/' + r.request().url().split('/').pop()) }));
   await pg.route('https://atjrwishikmvbjnvwnrs.supabase.co/**', async r => {
     const q = r.request(), p = new URL(q.url()).pathname, j = (b, s = 200) => r.fulfill({ status: s, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(b) });
@@ -69,6 +70,17 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
   ok('papel de estimate se deja (no hay factura)', !estF.desc);
   await pg.click('nav button[data-t="documento"]').catch(() => {}); await pg.fill('#q', 'INV-18846'); await pg.click('#b'); await pg.waitForTimeout(2000);
   ok('la factura INV-18846 muestra su papel firmado', !/Todavía no hay papel/.test(await pg.textContent('#m')), (await pg.textContent('#m')).slice(0, 300));
+  // Drive falla un momento: se intenta otra vez solo, y nunca sale un aviso sin motivo.
+  { const hoy = async drv => { S.drv = drv; S.veces = 0; S.llego = false; await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop', { timeout: 10000 }); };
+    const vis = v => pg.evaluate(v => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, v), drv = () => pg.textContent('#drv');
+    await hoy(['lento']); for (let i = 0; i < 40 && !S.llego; i++) await pg.waitForTimeout(100); await vis('hidden'); await pg.waitForTimeout(50); await vis('visible'); await pg.waitForTimeout(300);
+    ok('pantalla apagada: sin aviso rojo ni vacío', S.llego && !/No pude/.test(await drv()), await drv());
+    await pg.waitForFunction(() => /Cámbiale el nombre/.test(document.querySelector('#drv')?.textContent || ''), null, { timeout: 15000 }).catch(() => {}); ok('pantalla apagada: revisa otra vez solo y termina', /Cámbiale el nombre/.test(await drv()), await drv());
+    await hoy(['lock']); await pg.waitForFunction(() => /Drive está ocupado\. Audit lo intenta otra vez solo/.test(document.querySelector('#drv')?.textContent || ''), null, { timeout: 8000 }).catch(() => {}); ok('Drive ocupado: lo dice en palabras simples', /Drive está ocupado/.test(await drv()), await drv());
+    await pg.waitForFunction(() => /Cámbiale el nombre/.test(document.querySelector('#drv')?.textContent || ''), null, { timeout: 15000 }).catch(() => {}); ok('Drive ocupado: se arregla solo', /Cámbiale el nombre/.test(await drv()), await drv());
+    await hoy(['lock', 'lock', 'lock', 'lock']); await pg.evaluate(() => { const o = window.setTimeout; window.setTimeout = (f, t, ...a) => o(f, t >= 15000 && t <= 40000 ? 1500 : t, ...a); });
+    await pg.waitForSelector('#drvO', { timeout: 20000 }).catch(() => {}); ok('si sigue fallando: motivo, tranquilidad y botón', /Drive está ocupado\. No se perdió nada/.test(await drv()), await drv());
+    await pg.waitForTimeout(1200); await pg.click('#drvO'); await pg.waitForFunction(() => /Cámbiale el nombre/.test(document.querySelector('#drv')?.textContent || ''), null, { timeout: 15000 }).catch(() => {}); ok('Probar otra vez funciona', /Cámbiale el nombre/.test(await drv()), await drv()); S.drv = []; }
   // Despachos 🎥
   await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('.stop', { timeout: 10000 }); await pg.click('nav [data-t="lista"]'); await pg.click('[data-ir="tab:todas"]'); await pg.waitForSelector('#ch .chip'); await pg.click('[data-f="sin_marcar"]'); await pg.waitForTimeout(1500);
   const t = await pg.textContent('#r');
