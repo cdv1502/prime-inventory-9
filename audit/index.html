@@ -383,7 +383,7 @@ async function pdfAPaginas(data, onPage) {
   return n;
 }
 // Trae solos los papeles que escaneaste con la app de Drive en pallets → mes → número → invoice, y los pega a su factura.
-let importando = null;
+let importando = null; const pegados = new Set(); // papeles ya pegados que Drive no alcanzó a marcar: al repetir no se pegan dos veces
 const carpetaAQ = c => { c = String(c).trim().toLowerCase(); let m = c.match(/^(\d+)$/); if (m) return 'INV-' + m[1];
   m = c.match(/^so\s*0*(\d+)$/); if (m) return 'SO-' + m[1].padStart(5, '0'); return null; };
 function traerDeDrive(onMsg) {
@@ -394,6 +394,7 @@ function traerDeDrive(onMsg) {
     const fs = await palNuevos();
     for (const f of fs) {
       // Papeles escaneados antes de empezar con Prime Audit: no se traen, solo se marcan para no volver a verlos.
+      if (pegados.has(f.id)) { await palMarcar(f.id); continue; }
       if (!f.creado || f.creado < DRV_DESDE) { await palMarcar(f.id).catch(() => {}); continue; }
       if (f.suelto) { sueltos.push(`${f.name} (en pallets → ${f.suelto})`); continue; }
       const q = carpetaAQ(f.carpeta);
@@ -405,7 +406,7 @@ function traerDeDrive(onMsg) {
       let n = 1;
       if (/pdf/i.test(f.mime)) n = await pdfAPaginas(new Uint8Array(await blob.arrayBuffer()), b => uploadBlob(d, b, 'escaneo'));
       else await uploadBlob(d, await toJpeg(blob, 2000), 'escaneo');
-      await palMarcar(f.id);
+      pegados.add(f.id); await palMarcar(f.id);
       hechos.push({ number:d.number, party:d.party, n });
     }
     // Papeles de antes del 19-dic que se marcaron sin pegarse a su factura: la central tiene la lista y se traen uno por uno.
@@ -606,11 +607,23 @@ function pintaDrive() {
   // Los papeles traídos de Drive ya quedan pegados dentro de cada factura ("Papel firmado"): aquí no se listan.
   el.innerHTML = av;
 }
-function revisaDrive() {
+// Un corte pasajero (pantalla apagada, señal, Drive ocupado) se intenta otra vez solo. Solo avisa si sigue fallando.
+let drvTurno = 0;
+const drvMotivo = e => { const m = String(e?.message || ''); return !navigator.onLine || /Sin internet/i.test(m) ? 'No hay internet o Google no contesta.' : /lock|bloque|Google respondió 5|Google respondió 429/i.test(m) ? 'Drive está ocupado.' : /tardó/.test(m) ? 'Drive tardó demasiado.' : m || 'Drive no contestó.'; };
+function drvFallo(e, n, turno) {
+  const el = $('#drv'); if (!el || turno !== drvTurno) return; // salió de Hoy: se revisa al volver
+  const fijo = /clave|SIN_CONEXION/i.test(e?.message || '');
+  if (!fijo && n < 3) { if (!e?.pantalla) el.innerHTML = `<p class="help">${esc(drvMotivo(e))} Audit lo intenta otra vez solo.</p>`;
+    setTimeout(() => { if (turno === drvTurno && $('#drv')) revisaDrive(n + 1); }, e?.pantalla ? 1500 : [3000, 15000, 40000][n]); return; }
+  el.innerHTML = `<p class="help">No pude ver si hay papeles nuevos en Drive. ${esc(drvMotivo(e))} No se perdió nada: se revisa otra vez al abrir Hoy. <button class="link" id="drvO">Probar otra vez</button></p>`;
+  $('#drvO').onclick = () => { el.innerHTML = '<p class="help">Revisando Drive…</p>'; revisaDrive(); };
+}
+function revisaDrive(n = 0) {
+  const turno = ++drvTurno;
   if (palCfg()) traerDeDrive(m => { const el = $('#drv'); if (el && !el.querySelector('.card')) el.innerHTML = `<p class="help">${esc(m)}</p>`; })
     .then(r => { if (!r) return; const el = $('#drv'); if (el) el.innerHTML = '';
       sessionStorage.setItem(DRV_AV, JSON.stringify({ sueltos:r.sueltos, sinFactura:r.sinFactura })); pintaDrive(); })
-    .catch(e => { const el = $('#drv'); if (el) el.innerHTML = `<p class="help err">No pude revisar Drive: ${esc(e.message)}</p>`; });
+    .catch(e => drvFallo(e, n, turno));
 }
 // Límite diario de Zoho: aviso claro en Hoy.
 function zohoBox(z) {
