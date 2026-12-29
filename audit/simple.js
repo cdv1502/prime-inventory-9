@@ -470,7 +470,10 @@ export function crear(D) {
     }
     const r = await fetch(`${config.url}/functions/v1/audit-zoho-pdf`, { method:'POST', headers:{ apikey:config.key, 'Content-Type':'application/json', Authorization:`Bearer ${await tok()}` }, body:JSON.stringify({ doc_id:x.doc.doc_id }), signal:AbortSignal.timeout(90000) });
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'Zoho no dio el invoice. Prueba en un minuto.'); }
-    const H = await hojasMarcadas(new Uint8Array(await r.arrayBuffer()), { lineas:x.lineas, marca, extras, directo:v.directo_si, pendiente:v.pend, bayonne:v.bayonne, number:x.doc.number, enEspera });
+    // Si solo una parte fue directo, la hoja dice cuántas.
+    const dir = { ...v.directo_si };
+    if (Object.keys(dir).length) for (const y of await rpc('audit_directo', { p:{ ver:x.doc.number } }).catch(() => [])) { const m = marca.find(z => z.item_id === y.item_id); if (dir[y.item_id] && m && Number(y.qty) < Number(m.salio)) dir[y.item_id] = `${nn(y.qty)} OF ${nn(m.salio)}, ${dir[y.item_id]}`; }
+    const H = await hojasMarcadas(new Uint8Array(await r.arrayBuffer()), { lineas:x.lineas, marca, extras, directo:dir, pendiente:v.pend, bayonne:v.bayonne, number:x.doc.number, enEspera });
     const falta = enEspera || extras.length || marca.some(m => Number(m.salio) !== Number(m.facturado) || m.cambio_item_id);
     const pdf = new File([pdfDe(H)], `${x.doc.party || ''} ${corto(x.doc.number)}${falta ? ' missing items' : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim(), { type:'application/pdf' });
     return { x, H, pdf, enEspera };

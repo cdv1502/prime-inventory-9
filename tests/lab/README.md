@@ -67,3 +67,5 @@ Solo cambia lo que se ve: lo guardado, el conteo y la hoja impresa quedan igual.
 1. Primero `sql/2026-12-29_audit_pantallas.sql` en la copia local, después de `2026-12-29_audit_stock.sql` (en producción: antes de publicar la página).
 2. Reglas: `createdb -T base t`, la primera parte de `simple.sql` (hasta «== A. Marcar») y luego `tests/lab/sql/pantallas.sql` (21 reglas).
 3. Pantalla: `createdb -T base pan`, la misma primera parte de `simple.sql` y `node tests/lab/pantallas_e2e.test.js`. `simple_e2e.test.js` prepara órdenes con charcoal y revisa que la hoja, WhatsApp y Drive salgan igual.
+
+«No viene: fue directo al cliente»: `sql/2026-12-29_audit_fue_directo.sql` en la copia (después de `audit_stock.sql`). Reglas: igual que `stock.sql`, pero el principio de `stock.sql` (hasta «== 1. Salidas») y luego `tests/lab/sql/fue_directo.sql`. La pantalla está en `stock_e2e.test.js`.

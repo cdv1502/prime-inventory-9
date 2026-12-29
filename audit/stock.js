@@ -52,7 +52,20 @@ export function crearStock({ $, esc, nn, pl, when, rpc, write, recibirPo, abrirB
       const pregunta = sigue => { ac.innerHTML = `<p style="margin:10px 0 0;font-weight:650">¿Estas cajas ya estaban aquí cuando contaste?</p><div class="two"><button class="sb" data-s>Sí, ya estaban</button><button class="sb" data-n>No, llegaron después</button></div><button class="link" data-c style="display:block;margin:12px auto 0">Cancelar</button>`;
         ac.querySelector('[data-s]').onclick = () => guarda('Llegó antes de contar'); ac.querySelector('[data-n]').onclick = sigue; ac.querySelector('[data-c]').onclick = botones; };
       const seguro = () => { ac.innerHTML = `<p style="margin:10px 0 0;font-weight:650">¿Llegó todo lo de esta lista?</p><div class="two"><button class="sb ok" data-s>Sí, todo</button><button class="sb" data-c>No</button></div>`; ac.querySelector('[data-s]').onclick = () => guarda(null); ac.querySelector('[data-c]').onclick = botones; };
-      const botones = () => { ac.innerHTML = `<div class="two">${x.puede ? `<button class="sb ok" data-ya>${x.marca_at ? 'Ya llegó lo que faltaba' : 'Ya llegó'}</button>` : ''}<button class="sb" data-inc>${x.marca_at || !x.puede ? 'Abrir y marcar' : 'Llegó incompleto'}</button></div>`;
+      // El jefe las mandó de otro warehouse o del proveedor: nunca pasan por aquí. No suman a nuestro stock, y en la factura no son faltante.
+      const fue = (op, p = {}) => rpc('audit_fue_directo', { op, p:{ doc_id:x.doc_id, ...p } }), falla = e => { if (ac.isConnected) { botones(); ac.insertAdjacentHTML('beforeend', `<p class="err">No se guardó: ${esc(e.message)}</p>`); } };
+      const directo = async () => { ac.innerHTML = '<p class="m">Buscando la factura…</p>'; let F; try { F = await fue('opciones'); } catch (e) { return falla(e); } if (!ac.isConnected) return;
+        const req = crypto.randomUUID(), corto = n => esc(String(n).replace(/^INV-/, ''));
+        ac.innerHTML = `<p style="margin:10px 0 0;font-weight:650">${F.length ? '¿En qué factura iban estas cajas?' : 'No encontré una factura a la que le falten justo estas cajas. ¿Seguro que fueron directo al cliente?'}</p>${F.map((f, i) => `<button class="sb" data-f="${i}" style="width:100%;margin-top:8px">${corto(f.number)} · ${esc(f.party || '')}</button>`).join('')}
+          <button class="sb" data-f="-1" style="width:100%;margin-top:8px">${F.length ? 'No sé cuál' : 'Sí, fueron directo'}</button><button class="link" data-c style="display:block;margin:12px auto 0">Cancelar</button>`;
+        ac.querySelector('[data-c]').onclick = botones;
+        ac.querySelectorAll('[data-f]').forEach(b => b.onclick = async () => { const f = F[b.dataset.f]; ac.querySelectorAll('button').forEach(z => { z.disabled = true; });
+          try { await fue('guardar', { req, inv_doc_id:f?.doc_id || null }); } catch (e) { return falla(e); }
+          if (!ac.isConnected) return;
+          ac.innerHTML = `<p class="m pos" style="margin:10px 0 0">✓ Anotado: ${f ? `iban en la ${corto(f.number)}` : 'fueron directo al cliente'}. No suman a tu stock.</p><button class="link" data-des style="margin-top:8px">Deshacer</button>`;
+          ac.querySelector('[data-des]').onclick = async ev => { ev.target.disabled = true; try { await fue('deshacer', { req }); if (ac.isConnected) botones(); } catch (e) { if (ac.isConnected) { ev.target.disabled = false; ac.insertAdjacentHTML('beforeend', `<p class="err">${esc(e.message)}</p>`); } } }; }); };
+      const botones = () => { ac.innerHTML = `<div class="two">${x.puede ? `<button class="sb ok" data-ya>${x.marca_at ? 'Ya llegó lo que faltaba' : 'Ya llegó'}</button>` : ''}<button class="sb" data-inc>${x.marca_at || !x.puede ? 'Abrir y marcar' : 'Llegó incompleto'}</button></div>${x.puede ? '<button class="sb" data-dir style="width:100%;margin-top:8px">🚚 No viene: fue directo al cliente</button>' : ''}`;
+        if (x.puede) ac.querySelector('[data-dir]').onclick = directo;
         const con = f => () => x.contado_despues && !x.marca_at ? pregunta(f) : f();
         if (x.puede) ac.querySelector('[data-ya]').onclick = con(seguro); ac.querySelector('[data-inc]').onclick = con(abre); };
       botones(); });
