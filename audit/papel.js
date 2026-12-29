@@ -8,18 +8,24 @@ const f2 = n => String(+Number(n || 0).toFixed(2));
 
 // Filas del invoice en una página: número de línea a la izquierda y al menos tres cantidades en la misma altura.
 // izq = dónde empieza el nombre del producto: en la factura después de 140; en la Sales Order un poco antes.
-export function filasDe(items, izq = 140) {
-  const F = [];
+// soloQty = la P.O. de Zoho no trae precios: la única cantidad es la que está alineada con el título "Qty".
+export function filasDe(items, izq = 140, soloQty = false) {
+  const F = [], tq = soloQty ? items.find(o => o.s === 'Qty' && items.some(d => d.s === 'Description' && Math.abs(d.y - o.y) < 4)) : null;
   for (const w of items) {
     if (!/^\d{1,3}$/.test(w.s) || w.x >= 60) continue;
     const cant = items.filter(o => Math.abs(o.y - w.y) < 4 && o.x > w.x + w.w && NUM.test(o.s)).sort((a, b) => a.x - b.x);
+    if (tq && cant.length < 3) {
+      const q = cant.filter(o => Math.abs(o.x + o.w - tq.x - tq.w) < 4); if (q.length !== 1) continue;
+      F.push({ n:Number(w.s), y:w.y, h:w.h, qty:aNum(q[0].s), qx0:q[0].x, qx1:q[0].x + q[0].w, rx0:q[0].x + q[0].w, unidad:false, solo:true, x0:w.x, x1:q[0].x + q[0].w });
+      continue;
+    }
     if (cant.length < 3) continue;
     const q = cant[cant.length - 3], fin = cant[cant.length - 1]; // siempre: Qty, Rate, Amount
     F.push({ n:Number(w.s), y:w.y, h:w.h, qty:aNum(q.s), qx0:q.x, qx1:q.x + q.w, rx0:cant[cant.length - 2].x, unidad:items.some(o => Math.abs(o.x + o.w - q.x - q.w) < 3 && o.y > w.y + 6 && o.y < w.y + 16), x0:w.x, x1:fin.x + fin.w });
   }
   F.sort((a, b) => a.y - b.y);
   F.forEach((f, i) => {
-    f.y1 = F[i + 1] ? F[i + 1].y - 4 : f.y + 38;
+    f.y1 = F[i + 1] ? F[i + 1].y - (f.solo ? 11 : 4) : f.y + (f.solo ? 42 : 38); // en la P.O. la raya va 11 puntos arriba del producto que sigue
     const desc = items.filter(o => o.x > izq && o.x + o.w < f.qx0 + 2 && o.y > f.y - 3 && o.y < f.y1 + (F[i + 1] ? 0 : 14)).sort((a, b) => a.y - b.y);
     const mia = []; for (const o of desc) if (!mia.length || o.y - mia[mia.length - 1].y < 16) mia.push(o); // en la última fila no toma el texto de abajo
     f.dx = mia.length ? Math.min(...mia.map(o => o.x)) : 145; f.db = mia.length ? Math.max(...mia.map(o => o.y + o.h)) : f.y + f.h;
@@ -115,7 +121,7 @@ export async function hojasMarcadas(data, { lineas, marca, extras = [], directo 
       return { s:t.str.trim(), x, y:y - h * .8, w:t.width, h }; });
     texto += ' ' + it.map(t => t.s).join(' ');
     await pg.render({ canvasContext:cx, viewport:vp }).promise;
-    P.push({ c, cx, it, H:v1.height, W:v1.width, F:filasDe(it, orden || recibo ? 100 : 140) });
+    P.push({ c, cx, it, H:v1.height, W:v1.width, F:filasDe(it, orden || recibo ? 100 : 140, recibo) });
   }
   if (number && !texto.replace(/\s+/g, '').includes(number.replace(/\s+/g, ''))) throw new Error('Zoho mandó otro documento. No lo marqué.');
   const R = empareja(P.flatMap(p => p.F), lineas);
@@ -144,7 +150,7 @@ export async function hojasMarcadas(data, { lineas, marca, extras = [], directo 
     if (Number(pendiente[id]) > 0 && f === ult[id]) notas[0] = `${notas[0] ? notas[0] + ' · ' : ''}${f2(pendiente[id])} TO SHIP LATER`;
     if (Number(bayonne[id]) > 0 && f === ult[id]) notas.push(`${f2(bayonne[id])} FROM BAYONNE`);
     if (directo[id]) notas.push(`SHIPPED DIRECT BY SUPPLIER (${directo[id]})`);
-    if (!bien && !m.sinRevisar) { cx.save(); cx.globalCompositeOperation = 'multiply'; cx.fillStyle = '#d4d4d4'; cx.fillRect((f.x0 - 9) * S, (f.y - 4) * S, (f.x1 - f.x0 + 11) * S, (f.y1 - f.y + 4) * S); cx.restore(); }
+    if (!bien && !m.sinRevisar) { cx.save(); cx.globalCompositeOperation = 'multiply'; cx.fillStyle = '#d4d4d4'; cx.fillRect((f.x0 - 9) * S, (f.y - (f.solo ? 10 : 4)) * S, (f.x1 - f.x0 + 11) * S, (f.y1 - f.y + (f.solo ? 10 : 4)) * S); cx.restore(); }
     cx.fillStyle = '#000'; cx.strokeStyle = '#000'; cx.textBaseline = 'top';
     if (m.sinRevisar) { /* sin marca: solo la nota */ }
     else if (bien) { // ✓ en la misma línea que la cantidad, en el hueco antes del precio; si el precio es muy largo, a la izquierda de la cantidad
