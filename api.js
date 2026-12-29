@@ -55,6 +55,14 @@ export async function cuadreResumen(op = 'resumen') {
     return r.ok ? await r.json() : null;
   } catch { return null; }
 }
+// Cajas apartadas para órdenes en espera, por producto de Zoho: siguen en el warehouse y se cuentan. Si falla, PI9 usa lo último que leyó.
+export async function apartado() {
+  try {
+    const r = await fetch(`${CONFIG.url}/rest/v1/rpc/pi9_apartado`, { method: 'POST', headers: headers(await fresh()), body: '{}' });
+    const j = r.ok ? await r.json() : null;
+    return j && typeof j === 'object' && !Array.isArray(j) ? j : null;
+  } catch { return null; }
+}
 export async function rpc(op, p = {}) {
   const r = await fetch(`${CONFIG.url}/rest/v1/rpc/pi9`, {
     method: 'POST', headers: headers(await fresh()), body: JSON.stringify({ op, p }) });

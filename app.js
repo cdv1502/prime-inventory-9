@@ -1,6 +1,6 @@
 // Prime Inventory 9 · página única. Pantallas en español; informes para la empresa en inglés.
 import { CONFIG } from './config.js';
-import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves, cuadreResumen, uploadPhoto, uploadPhotoAt, photoUrls, explainDiffs } from './api.js';
+import { rpc, session, signIn, signOut, sessionFromLink, sendRecovery, setPassword, es, newBackupKey, conteoMoves, apartado, cuadreResumen, uploadPhoto, uploadPhotoAt, photoUrls, explainDiffs } from './api.js';
 import { kvGet, kvSet, allEntries, putEntry, mergeServer, markConfirmed, askPersistent } from './store.js';
 import { applyCuadre, linesFor, totalFor, category, CATEGORIES, NEWCAT, totalsByUnit, zohoBase, r3, matches, checkEntry, zohoAdjustmentRows, zohoAdjustmentCsv, unusual, readiness } from './logic.js';
 import { buildXlsx, STYLE, colName } from './xlsx.js';
@@ -22,6 +22,7 @@ async function load() {
   S.me = await kvGet('me');
   S.campaign = await kvGet('campaign');
   S.items = (await kvGet('items')) || [];
+  S.apart = (await kvGet('apart')) || {};
   S.pic = (await kvGet('pics')) || {};
   for (const [k, v] of Object.entries(S.pic)) if (!Array.isArray(v) || v[1] < Date.now() || String(v[0]).startsWith('blob:')) delete S.pic[k];
   S.entries = await allEntries();
@@ -68,6 +69,8 @@ async function sync({ full = false } = {}) {
     S.entries = await allEntries();
     if (S.campaign) { const known = new Set(S.items.map(i => i.ref));
       if (campaignEntries().some(e => !known.has(e.ref))) { const t = await rpc('tasks'); S.items = t.items; S.tasksAt = Date.now(); await kvSet('items', S.items); } }
+    if (S.campaign && (full || Date.now() - (S.apAt || 0) > 60000)) { S.apAt = Date.now(); const a = await apartado();
+      if (a && JSON.stringify(a) !== JSON.stringify(S.apart)) { S.apart = a; await kvSet('apart', a); S.apNew = true; } }
     // Titular: cada 5 min mira en Prime Audit si Zoho se movió desde el corte (órdenes o llegadas durante el conteo).
     if (S.me?.role === 'owner' && S.campaign && (full || Date.now() - (S.liveAt || 0) > 5 * 60000)) {
       S.liveAt = Date.now(); const [m, c] = await Promise.all([conteoMoves(S.campaign.id), cuadreResumen('detalle')]);
@@ -82,7 +85,7 @@ async function sync({ full = false } = {}) {
   } catch (e) {
     if (String(e.message) === 'SIN_SESION' || /JWT|ACCESO/.test(e.message)) { S.err = 'Sesión vencida o sin permiso. Vuelve a entrar.'; }
     else S.err = navigator.onLine ? `No se pudo sincronizar: ${e.message}` : null;
-  } finally { S.syncing = false; if (sig() !== before || full) render(); else renderHeader(); setTimeout(autoWhite, 1500); }
+  } finally { S.syncing = false; if (sig() !== before || full || S.apNew) { S.apNew = false; render(); } else renderHeader(); setTimeout(autoWhite, 1500); }
 }
 function renderHeader() {
   const el = document.querySelector('header');
@@ -326,6 +329,12 @@ function viewCount() {
   return S.open ? viewItem() : listPane();
 }
 
+// Cajas apartadas para una orden en espera: están en el warehouse, aunque no estén en su estante.
+const apartadas = i => (i?.zoho && S.apart?.[i.zoho]) || [];
+const nApart = i => apartadas(i).reduce((a, x) => a + Number(x.qty), 0);
+const apTxt = i => { const n = nApart(i); return `Hay <b>${n}</b> ${n === 1 ? 'caja apartada' : 'cajas apartadas'} para ${apartadas(i).map(x => `<b>${h(String(x.number).replace(/^INV-/, ''))}</b>${x.party ? ` (${h(x.party)})` : ''}`).join(' y ')}.`; };
+const faltaApart = (i, total) => nApart(i) > (total ?? 0);
+
 function viewItem() {
   const i = S.items.find(x => x.ref === S.open);
   wantPics([picOf(i, 'm'), picOf(i, 't')]);
@@ -354,19 +363,23 @@ function viewItem() {
     <img class="bigph" src="${h(i.cand.url)}" alt="Foto sugerida" referrerpolicy="no-referrer">
     ${i.cand.page ? `<div class="hint"><a href="${h(i.cand.page)}" target="_blank" rel="noopener">Ver la página de donde sale</a></div>` : ''}
     <div class="grid2" style="margin-top:8px"><button class="b go" data-act="picyes">✓ Sí, usar esta</button><button class="b alt" data-act="picno">✗ No corresponde</button></div></div>` : ''}
+  ${nApart(i) ? `<div class="warnbox" data-apart>📦 ${apTxt(i)} También se cuentan.</div>` : ''}
   ${notes()}
   ${S.saved === i.ref ? `<div class="okmsg big">✓ Guardado. ${nx ? `<button class="b go" data-open="${h(nx.ref)}">${S.filter === 'dif' ? 'Siguiente diferencia →' : 'Siguiente sin contar →'}</button><div class="muted">${h(nx.name)}</div>` : 'No quedan más sin contar en esta lista.'}</div>` : ''}
   ${others.length ? `<div class="warnbox">⚠ Ya lo contó ${otherTxt}. Lo que agregues aquí se <b>suma</b>. Agrega solo si lo encontraste en <b>otro lugar</b>. ${S.me.role === 'owner' ? 'Si quieres corregir el total, usa <b>Reconteo</b>.' : 'Si el total está mal, avisa al titular.'}</div>` : ''}
   ${S.me.role === 'owner' && t !== null ? `<div class="card recount"><b>Segundo conteo</b> <span class="muted">· reemplaza el total, no suma</span>
     ${cf?.op === 'recount' ? `<label for="rqty">Cantidad real que hay ahora (en ${h(i.unit)})</label><input id="rqty" type="number" inputmode="numeric" min="0" step="1" placeholder="0" enterkeyhint="done">
       <div class="muted">Se anularán ${live.length} registro(s) anteriores con el motivo "Reconteo" y quedará solo esta cantidad. Queda todo en el historial.</div>
-      <div class="grid2" style="margin-top:8px"><button class="b go" data-act="okrecount">Guardar reconteo</button><button class="b alt" data-act="cancel">Cancelar</button></div>`
+      ${cf.apart != null ? `<div class="warnbox">⚠ ${apTxt(i)} Siguen en el warehouse y también se cuentan. ¿Las contaste?</div>` : ''}
+      <div class="grid2" style="margin-top:8px"><button class="b go" data-act="okrecount">${cf.apart != null ? 'Sí, guardar así' : 'Guardar reconteo'}</button><button class="b alt" data-act="cancel">Cancelar</button></div>`
     : `<button class="b alt" style="margin-top:6px" data-act="recount">↻ Reconteo (reemplaza ${t} ${h(i.unit)})</button>`}</div>` : ''}
   <div class="card qcard"><label for="qty"><b>¿Cuántos encontraste?</b> <span class="muted">en ${h(i.unit)}${t !== null ? ' · se suma al total' : ''}</span></label>
     <div class="stepper"><button class="b alt" data-act="minus" aria-label="Menos">−</button><input id="qty" type="number" inputmode="numeric" min="1" step="1" placeholder="0" enterkeyhint="done"><button class="b alt" data-act="plus" aria-label="Más">+</button></div>
     <button class="preview" id="qtyprev" data-act="add" data-t="${t ?? 0}" data-u="${h(i.unit)}" hidden></button>
     <div class="grid2" style="margin-top:8px"><button class="b go" id="addbtn" data-act="add">Agregar</button><button class="b alt" data-act="zero">No hay ninguno (0)</button></div>
-    ${cf && (cf.op === 'count' || cf.op === 'zero') ? `<div class="popbg" data-act="cancel"></div><div class="confirm pop" role="dialog" aria-modal="true">${cf.op === 'zero' ? `¿Confirmas que buscaste y <b>no hay ninguno</b> de este producto?` : `¿Agregar <b>${cf.qty} ${h(i.unit)}</b>? El total pasará a <b>${(t ?? 0) + cf.qty} ${h(i.unit)}</b>.`}${cf.op === 'count' && others.length ? `<div class="warnbox">⚠ Ya lo contó ${otherTxt}. ¿Estos ${cf.qty} están en <b>otro lugar</b>? Si es el mismo lugar que ya contaron, toca <b>Cancelar</b>.</div>` : ''}${warn.map(w => `<div class="warnbox">⚠ ${h(w)}</div>`).join('')}<div class="muted">Enter = Confirmar · Esc = Cancelar</div>
+    ${cf?.op === 'zero' && faltaApart(i, t) ? `<div class="popbg" data-act="cancel"></div><div class="confirm pop" role="dialog" aria-modal="true"><b>⚠ Ojo antes de poner 0</b><div class="warnbox">${apTxt(i)} Siguen en el warehouse y también se cuentan.</div>
+      <div style="display:grid;gap:8px;margin-top:8px">${Number.isInteger(nApart(i)) && !t ? `<button class="b go" data-act="apcount">Contar ${nApart(i) === 1 ? 'esa caja' : `esas ${nApart(i)}`}</button>` : ''}<button class="b alt" data-act="ok">No están, es 0</button><button class="b alt" data-act="cancel">Cancelar</button></div></div>`
+    : cf && (cf.op === 'count' || cf.op === 'zero') ? `<div class="popbg" data-act="cancel"></div><div class="confirm pop" role="dialog" aria-modal="true">${cf.op === 'zero' ? `¿Confirmas que buscaste y <b>no hay ninguno</b> de este producto?` : `¿Agregar <b>${cf.qty} ${h(i.unit)}</b>? El total pasará a <b>${(t ?? 0) + cf.qty} ${h(i.unit)}</b>.`}${cf.op === 'count' && others.length ? `<div class="warnbox">⚠ Ya lo contó ${otherTxt}. ¿Estos ${cf.qty} están en <b>otro lugar</b>? Si es el mismo lugar que ya contaron, toca <b>Cancelar</b>.</div>` : ''}${warn.map(w => `<div class="warnbox">⚠ ${h(w)}</div>`).join('')}<div class="muted">Enter = Confirmar · Esc = Cancelar</div>
       <div class="grid2" style="margin-top:8px"><button class="b go" data-act="ok">Confirmar</button><button class="b alt" data-act="cancel">Cancelar</button></div></div>` : ''}
   </div>
   <div class="card regs"><b>Registros</b>${lines.length ? '' : '<div class="muted">Todavía no hay registros.</div>'}
@@ -400,13 +413,13 @@ function viewAssign() {
   for (const r of [...S.sel]) if (totalFor(ents, r) !== null) S.sel.delete(r);
   const list = zeroList(ents);
   const hidden = S.items.filter(i => i.kind === 'eligible' && matches(i, S.q)).length - list.length;
-  const shown = list.slice(0, 300);
+  const shown = list.slice(0, 300), conAp = [...S.sel].map(r => S.items.find(i => i.ref === r)).filter(i => i && nApart(i));
   return `${notes()}<input id="q" placeholder="Buscar marca, sabor, SKU…" value="${h(S.q)}">
     <div class="muted">Marca <b>cero verificado</b> en varios productos a la vez (por ejemplo, una familia que no hay). Aquí solo sale lo que está <b>sin contar</b>.</div>
     <div class="card"><b>${S.sel.size}</b> seleccionados (se conservan al cambiar de búsqueda).
       <div class="grid2" style="margin-top:8px"><button class="b alt" data-act="selall">Seleccionar los ${shown.length} visibles</button><button class="b alt" data-act="selnone">Quitar selección</button></div>
       <div style="margin-top:8px"><button class="b danger" data-act="zerobatch" ${S.sel.size ? '' : 'disabled'}>Cero por lote…</button></div>
-      ${S.confirm?.op === 'zerobatch' ? `<div class="confirm">Se registrará <b>cero verificado</b> en <b>${S.sel.size}</b> productos sin contar.
+      ${S.confirm?.op === 'zerobatch' ? `<div class="confirm">Se registrará <b>cero verificado</b> en <b>${S.sel.size - conAp.length}</b> productos sin contar.${conAp.length ? `<div class="warnbox">📦 <b>${conAp.length}</b> ${conAp.length === 1 ? 'tiene' : 'tienen'} cajas apartadas para una orden en espera y no se ${conAp.length === 1 ? 'pondrá' : 'pondrán'} en 0: ${conAp.slice(0, 5).map(i => h(i.name)).join(', ')}${conAp.length > 5 ? ` y ${conAp.length - 5} más` : ''}. ${conAp.length === 1 ? 'Cuéntalo aparte' : 'Cuéntalos uno por uno'}.</div>` : ''}
         <label>Motivo</label><input id="creason" placeholder="Ej.: familia revisada completa, pasillo 3">
         <div class="grid2" style="margin-top:8px"><button class="b danger" data-act="okzero">Confirmar ceros</button><button class="b alt" data-act="cancel">Cancelar</button></div></div>` : ''}</div>
     <div class="muted">${list.length} sin contar${list.length > 300 ? ' (se muestran 300)' : ''}${hidden ? ` · ${hidden} ya contados no se muestran` : ''}</div>
@@ -839,6 +852,7 @@ async function onTap(t) {
     case 'cancel': S.confirm = null; render(); return;
     case 'add': { S.saved = null; const q = Number($('#qty').value); if (!Number.isInteger(q) || q <= 0) { S.err = 'Escribe una cantidad entera mayor que 0'; render(); return; }
       S.confirm = { op: 'count', qty: q }; S.err = null; render(); return; }
+    case 'apcount': S.confirm = { op: 'count', qty: nApart(item) }; render(); return;
     case 'zero': S.saved = null; S.confirm = { op: 'zero', qty: 0 }; render(); return;
     case 'ok': { const c = S.confirm; if (!c || !item) return; S.confirm = null; if ($('#qty')) $('#qty').value = '';
       if (await record({ ref: item.ref, op: c.op, qty: c.qty, unit: item.unit })) { S.saved = item.ref; render(); }
@@ -857,7 +871,7 @@ async function onTap(t) {
     case 'okzero': { const reason = $('#creason').value.trim(); if (reason.length < 3) { S.err = 'Escribe el motivo'; render(); return; }
       const ents = campaignEntries(); let n = 0;
       for (const ref of S.sel) { const it = S.items.find(i => i.ref === ref);
-        if (it && totalFor(ents, ref) === null) { await putEntry({ id: uuid(), campaign: S.campaign.id, device: S.device, at: new Date().toISOString(), by: S.me.name, state: 'local', ref, op: 'zero', qty: 0, unit: it.unit, reason }); n++; } }
+        if (it && totalFor(ents, ref) === null && !nApart(it)) { await putEntry({ id: uuid(), campaign: S.campaign.id, device: S.device, at: new Date().toISOString(), by: S.me.name, state: 'local', ref, op: 'zero', qty: 0, unit: it.unit, reason }); n++; } }
       S.entries = await allEntries(); S.confirm = null; S.sel.clear(); S.msg = `${n} ceros guardados`; render(); sync(); return; }
     case 'loadreport': { await freshReport(); render(); return; }
     case 'explain': case 'reexplain': {
@@ -893,6 +907,7 @@ async function onTap(t) {
     case 'okrecount': {
       const q = Number($('#rqty').value);
       if ($('#rqty').value === '' || !Number.isInteger(q) || q < 0) { S.err = 'Escribe la cantidad entera (0 si no hay)'; render(); return; }
+      if (faltaApart(item, q) && S.confirm?.apart !== q) { S.confirm = { op: 'recount', apart: q }; S.err = null; render(); return; }
       const live = linesFor(campaignEntries(), item.ref).filter(l => !l.voided);
       const t0 = Date.now(), at = k => new Date(t0 + k).toISOString(), base = { campaign: S.campaign.id, device: S.device, by: S.me.name, state: 'local', ref: item.ref };
       const batch = [...live.map((l, k) => ({ ...base, id: uuid(), at: at(k), op: 'void', target: l.id, reason: `${RECOUNT}: reemplazado por segundo conteo` })),
@@ -930,7 +945,7 @@ document.addEventListener('keydown', ev => {
   const tag = ev.target.tagName, click = sel => { const b = $(sel); if (b) { ev.preventDefault(); b.click(); } };
   if (ev.key === 'Enter') {
     if (ev.target.id === 'q') { const first = document.querySelector('.list [data-open]'); if (first) { ev.preventDefault(); first.click(); } return; }
-    if (S.confirm && ['count', 'zero'].includes(S.confirm.op)) return click('[data-act=ok]');
+    if (S.confirm && ['count', 'zero'].includes(S.confirm.op)) { const i = S.items.find(x => x.ref === S.open); if (S.confirm.op === 'zero' && faltaApart(i, totalFor(campaignEntries(), i?.ref))) return; return click('[data-act=ok]'); }
     if (ev.target.id === 'qty') return click('#addbtn');
     if (ev.target.id === 'rqty') return click('[data-act=okrecount]');
   }

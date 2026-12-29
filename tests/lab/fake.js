@@ -67,6 +67,7 @@ async function install(page, S, emailRef) {
         return route.fulfill({ status: 200, contentType: 'image/jpeg', body: require('fs').readFileSync(f), headers: { 'access-control-allow-origin': '*' } }); }
       if (!user) return json({ message: 'JWT invalid' }, 401);
       if (path === '/rest/v1/rpc/pi9') { const b = req.postDataJSON(); return json(pi9(S, user, b.op, b.p || {})); }
+      if (path === '/rest/v1/rpc/pi9_apartado') return S.sinApart ? json({ message: 'no existe' }, 404) : json(S.apart || {});
       if (path === '/rest/v1/rpc/audit_conteo') { if (user.role !== 'owner') return json({ message: 'SIN_PERMISO' }, 400);
         return json({ campana: S.camp, productos: S.moves || [], pendientes: (S.moves || []).reduce((s, m) => s + m.sin_decidir, 0) }); }
       if (path === '/rest/v1/rpc/audit_cuadre') { if (user.role !== 'owner') return json({ message: 'SIN_PERMISO' }, 400); return json(S.cuadre || { estado: 'sin_conteo' }); }

@@ -11,7 +11,7 @@ const RED = 'Sin internet. Lo que marcaste está guardado en este teléfono: cua
 export const errTxt = e => /failed to fetch|networkerror|load failed|network/i.test(e?.message || '') ? RED : (e?.message || String(e));
 
 export function crear(D) {
-  const { $, esc, nn, pl, when, read, rpc, tok, config, abrir, ir, hayIA, lugares, lugar } = D;
+  const { $, esc, nn, pl, when, read, rpc, tok, config, abrir, ir, hayIA, lugares, lugar, stock } = D;
   // Primer ✓ verde de una orden → a Anibal le sale en Pallet como botón. Solo guarda número y hora; no cambia marcas ni conteos.
   const avisadas = new Set();
   const avisaPallet = n => { if (!n || avisadas.has(n)) return; avisadas.add(n); Promise.resolve().then(() => rpc('audit_pallet', { op:'empezar', p:{ number:n } })).catch(() => avisadas.delete(n)); };
@@ -28,16 +28,16 @@ export function crear(D) {
   const difTxt = v => `${esc(v.name)}: Zoho dice <b>${nn(v.zoho)}</b>, salió <b>${v.salio == null ? '?' : nn(v.salio)}</b>${v.dudoso ? ' ❓' : ''}`;
 
   async function datos() {
-    const [rev, prep, sin, hecho] = await Promise.all([
+    const [rev, prep, sin, hecho, st] = await Promise.all([
       rpc('audit_revisar', { op:'lista', p:{} }), rpc('audit_prep', { op:'lista', p:{} }),
-      read('despachos', { filtro:'sin_marcar', kind:'inv', q:'' }), rpc('audit_simple', { op:'hecho', p:{ dias:7 } }), lugares(),
+      read('despachos', { filtro:'sin_marcar', kind:'inv', q:'' }), rpc('audit_simple', { op:'hecho', p:{ dias:7 } }), rpc('audit_stock', { op:'resumen', p:{} }), lugares(),
     ].map(p => p.then(r => r ?? { error:new Error('sin respuesta') }).catch(e => ({ error:e }))));
     for (const [o, ks] of [[prep, ['por_preparar', 'esperando', 'sin_papel']], [hecho, ['hechas', 'deshechas']]]) if (!o.error) for (const k of ks) o[k] ??= [];
     const hoyEs = t => new Date(t).toLocaleDateString('sv-SE', { timeZone:'America/New_York' }) === new Date().toLocaleDateString('sv-SE', { timeZone:'America/New_York' });
     const nums = new Set((rev.error ? [] : rev).map(x => x.number));
     const conPapel = sin.error ? [] : sin.filter(x => x.fotos && !nums.has(x.number));
     const solas = hecho.error ? [] : hecho.hechas.filter(x => x.sola && x.ultima);
-    return { rev, prep, sin, hecho, conPapel, solas, solasHoy:solas.filter(x => hoyEs(x.marked_at)) };
+    return { rev, prep, sin, hecho, st, conPapel, solas, solasHoy:solas.filter(x => hoyEs(x.marked_at)) };
   }
   const filaPrep = x => fila(`${esc(x.party)}${lugar(x.number)}`, `${esc(corto(x.number))} · ${pl(x.lineas, 'producto', 'productos')}${x.cajas != null ? ` · ${nn(x.cajas)} cajas` : ''}`, { a:'doc:' + x.number, tag:x.status === 'draft' ? '<span class="tg z">Draft en Zoho</span>' : '' });
   const filaEspera = x => fila(esc(x.party) + lugar(x.number), `${esc(corto(x.number))} · desde ${when(x.desde)}${x.pendientes?.length ? ` · ${x.parcial ? 'se manda después' : 'falta'}: ${x.pendientes.map(f => esc(f.name)).join(', ')}` : ' · anota qué producto esperas'}`, { a:'doc:' + x.number });
@@ -50,6 +50,7 @@ export function crear(D) {
   async function hoy(extra) {
     const d = await datos(), g = [];
     if (!$('#r')) return;
+    stock.pendientes();
     const n = d.rev.error ? '?' : d.rev.length;
     g.push(d.rev.error ? falla('facturas para revisar') : grupo(1, 'Para revisar', n, n ? d.rev.map(revCard).join('') : '<p class="help">✅ Nada para revisar.</p>'));
     if (d.prep.error) g.push(falla('órdenes por preparar y en espera'));
@@ -60,6 +61,8 @@ export function crear(D) {
       if (d.conPapel.length) r.push(fila('<span class="pt p4"></span>Con papel, sin marcar', '', { a:'tab:lista', r:`<b class="q">${d.conPapel.length}</b><span class="x">›</span>` }));
       if (d.prep.sin_papel.length) r.push(fila('<span class="pt p4"></span>Falta el papel', '', { a:'tab:lista', r:`<b class="q">${d.prep.sin_papel.length}</b><span class="x">›</span>` }));
       if (!d.hecho.error) r.push(fila('<span class="pt p5"></span>Hecho solo hoy', '', { a:'tab:hecho', r:`<b class="q">${d.solasHoy.length}</b><span class="x">›</span>` }));
+      if (d.st.no_llego) r.push(fila('<span class="pt p3"></span>En Zoho pero no ha llegado', d.st.dias >= 3 ? `La más vieja lleva ${d.st.dias} días` : '', { a:'tab:llegadas', r:`<b class="q">${d.st.no_llego}</b><span class="x">›</span>` }));
+      if (d.st.por_contar) r.push(fila('<span class="pt p4"></span>Productos para contar', '', { a:'tab:contar', r:`<b class="q">${d.st.por_contar}</b><span class="x">›</span>` }));
       g.push(`<div style="height:12px"></div>${lista(r.join(''))}`);
     }
     if (d.hecho.error) g.push(falla('lo que Audit hizo solo'));
@@ -92,7 +95,7 @@ export function crear(D) {
     const L = [['clipboard-list', 'Reporte para el jefe', 'Casos y facturas para corregir', 'reporte'], ['book-open-text', 'Lo que Audit hizo solo', 'Con el porqué y Deshacer', 'hecho'],
       ['package', 'Conteo oficial', 'Lo que se movió en Zoho mientras cuentas', 'conteo'], ['square-check', '¿Zoho quedó igual al conteo?', '', 'cuadre'],
       ['file-pen-line', 'Órdenes sin factura', 'Sales Orders y facturas en Draft', 'ordenes'], ['circle-plus', 'Agregados a mano', 'Falta que el jefe los ponga en Zoho', 'agregados'],
-      ['folder-open', 'Casos', '', 'casos'], ['bell', 'Alertas de Zoho', 'Para investigar, no para cada día', 'alertas'], ['search', 'Buscar un producto', '', 'producto'],
+      ['package', 'Productos para contar', 'Los que no cuadraron al preparar una orden', 'contar'], ['folder-open', 'Casos', '', 'casos'], ['bell', 'Alertas de Zoho', 'Para investigar, no para cada día', 'alertas'], ['search', 'Buscar un producto', '', 'producto'],
       ['book-open-text', 'Historia de un producto', 'Llegó vs vendido', 'historia'], ['eye-off', 'Productos ocultos', '', 'ocultos'], ['house', 'Inicio de antes', 'Números, crédito de la IA y avisos', 'clasico']];
     $('#m').innerHTML = `<h2 class="gt">Más</h2>${lista(L.map(([i, t, m, a]) => fila(t, m, { i, a:'tab:' + a })).join(''))}`;
     enlaza($('#m'));
@@ -243,6 +246,18 @@ export function crear(D) {
     const guardaP = () => { try { localStorage.setItem(KL, JSON.stringify(P)); } catch { /* sin espacio */ } };
     const listo = l => P[l.item_id] === Number(l.qty), usaP = () => L.some(listo);
     const marcaP = (l, si) => { if (si) P[l.item_id] = Number(l.qty); else delete P[l.item_id]; guardaP(); if (si && !so) avisaPallet(d.number); };
+    // Aviso de stock: nuestro número (contado + llegó − salió), no el de Zoho. Solo avisa: nunca impide guardar.
+    let ST = {};
+    const mide = ids => stock.lee(d.number, ids.filter(i => i && !(i in ST))).then(z => { Object.assign(ST, z); return z; });
+    const alSt = (item, name, pedido, salio) => stock.revisa(ST[item], { item_id:item, name, pedido, salio });
+    const casoL = l => { const c = S.c[l.item_id]; if (S.dir[l.item_id] === 'si') return null;
+      return alSt(l.item_id, l.name, Number(l.qty), +((c ? c.salio : Number(l.qty)) - (c?.bay || 0)).toFixed(3)); };
+    const casoEx = (i, n, q) => alSt(i, n, null, q); // agregado, o mandado en lugar de otro
+    const otrosEx = () => [...S.ex.map(e => [e.item_id, e.name, Number(e.qty)]), ...cambios().filter(l => S.c[l.item_id].t === 'cambio').map(l => { const c = S.c[l.item_id]; return [c.ci, c.cn, Number(c.cq)]; })].filter(e => !por[e[0]]);
+    const casos = () => [...L.map(casoL), ...otrosEx().map(e => casoEx(...e))].filter(Boolean);
+    const pintaSt = () => document.querySelectorAll('#r [data-st]').forEach(e => { const l = por[e.dataset.st]; if (l) e.innerHTML = avisoL(l); });
+    const linea = c => c ? `<span class="m st-av">⚠️ ${c.txt}</span>` : '';
+    const avisoL = l => { const c = S.c[l.item_id]; return c || listo(l) ? linea(casoL(l)) + (c?.t === 'cambio' && !por[c.ci] ? linea(casoEx(c.ci, c.cn, Number(c.cq))) : '') : ''; };
     const cuenta = () => { const n = L.filter(l => S.c[l.item_id] ? S.c[l.item_id].t !== 'falta' : listo(l)).length; return n === L.length ? `✅ Los ${n} productos están listos.` : `Listos: <b>${n} de ${L.length}</b>`; };
     const cajas = L.reduce((a, l) => a + Number(l.qty), 0);
     const cab = `<div class="card"><div class="t" style="font-size:20px">${esc(d.party)}${lugar(d.number)}</div><div class="m">${esc(d.number)}${d.refs ? ` · ${esc(d.refs)}` : ''} · ${pl(L.length, 'producto', 'productos')} · ${nn(cajas)} cajas</div>${d.status === 'draft' ? '<span class="tg z">Draft en Zoho</span>' : ''}</div>`;
@@ -255,22 +270,22 @@ export function crear(D) {
       const n = cambios().length + S.ex.length;
       pinta(`${cab}${duda}${nota ? `<p class="help pos">${nota}</p>` : ''}<p class="help" style="font-size:15px">${corrige ? 'Toca el producto que cambió y escribe cuántas cajas tienes ahora. Después toca <b>Guardar</b>, abajo.' : 'Toca el <b>✓</b> cuando lo pongas en la pallet. Si algo es distinto, toca el nombre.'}</p><p class="help pos" id="cta">${usaP() ? cuenta() : ''}</p>
         ${L.length > 12 ? '<input id="mq" type="search" placeholder="Buscar producto o número" style="width:100%;margin-bottom:10px">' : ''}
-        ${lista(L.map((l, i) => { const c = S.c[l.item_id]; return `<div class="ro ck ${c ? 'cam2' : listo(l) ? 'puesto' : ''}" data-b="${esc(`${l.pos ?? i + 1} ${l.name} ${l.sku || ''}`.toLowerCase())}"><button class="tick ${c || listo(l) ? 'si' : ''}" data-ok="${esc(l.item_id)}" aria-pressed="${!!c || listo(l)}" aria-label="Cantidad correcta: ${esc(l.name)}"><span>${c?.t === 'falta' ? '…' : '✓'}</span></button><button class="ab" data-it="${esc(l.item_id)}"><span class="g"><span class="t">${l.pos ?? i + 1} · ${esc(l.name)}</span>${c ? `<span class="m">${txt(l, c)}</span>` : so ? `<span class="m">Pidió ${nn(l.qty)}</span>` : ''}</span><b class="q">${nn(c ? c.salio : l.qty)}</b><span class="x">›</span></button></div>`; }).join(''))}
-        ${S.ex.length ? `<h2 class="gt">También salió<em>${S.ex.length}</em></h2>${lista(S.ex.map((e, i) => `<div class="ro"><span class="g"><span class="t">${esc(e.name)}</span><span class="m">No está en ${la}</span></span><b class="q">${nn(e.qty)}</b><button class="link" data-xq="${i}">Quitar</button></div>`).join(''))}` : ''}
+        ${lista(L.map((l, i) => { const c = S.c[l.item_id]; return `<div class="ro ck ${c ? 'cam2' : listo(l) ? 'puesto' : ''}" data-b="${esc(`${l.pos ?? i + 1} ${l.name} ${l.sku || ''}`.toLowerCase())}"><button class="tick ${c || listo(l) ? 'si' : ''}" data-ok="${esc(l.item_id)}" aria-pressed="${!!c || listo(l)}" aria-label="Cantidad correcta: ${esc(l.name)}"><span>${c?.t === 'falta' ? '…' : '✓'}</span></button><button class="ab" data-it="${esc(l.item_id)}"><span class="g"><span class="t">${l.pos ?? i + 1} · ${esc(l.name)}</span>${c ? `<span class="m">${txt(l, c)}</span>` : so ? `<span class="m">Pidió ${nn(l.qty)}</span>` : ''}<span data-st="${esc(l.item_id)}">${avisoL(l)}</span></span><b class="q">${nn(c ? c.salio : l.qty)}</b><span class="x">›</span></button></div>`; }).join(''))}
+        ${S.ex.length ? `<h2 class="gt">También salió<em>${S.ex.length}</em></h2>${lista(S.ex.map((e, i) => `<div class="ro"><span class="g"><span class="t">${esc(e.name)}</span><span class="m">No está en ${la}</span>${por[e.item_id] ? '' : linea(casoEx(e.item_id, e.name, Number(e.qty)))}</span><b class="q">${nn(e.qty)}</b><button class="link" data-xq="${i}">Quitar</button></div>`).join(''))}` : ''}
         <p style="margin:14px 2px"><button class="link" id="mas1">➕ Salió un producto que no está en ${la}</button></p>
         <div style="height:80px"></div><button class="fijo" id="listo">${corrige && faltan().length ? 'Guardar y dejar en espera' : n ? `Seguir · ${pl(n, 'cambio', 'cambios')}` : 'Listo · todo salió como dice'}</button>`);
       nota = '';
       const busca = $('#mq'); if (busca) busca.oninput = () => { const w = busca.value.toLowerCase().split(/\s+/).filter(Boolean); document.querySelectorAll('#r [data-b]').forEach(b => { b.hidden = !w.every(z => b.dataset.b.includes(z)); }); };
       document.querySelectorAll('[data-it]').forEach(b => b.onclick = () => hoja(por[b.dataset.it]));
       document.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { const l = por[b.dataset.ok]; if (S.c[l.item_id]) return hoja(l);
-        const si = !listo(l); marcaP(l, si); b.classList.toggle('si', si); b.parentElement.classList.toggle('puesto', si); b.setAttribute('aria-pressed', si); $('#cta').innerHTML = usaP() ? cuenta() : ''; });
+        const si = !listo(l); marcaP(l, si); b.classList.toggle('si', si); b.parentElement.classList.toggle('puesto', si); b.setAttribute('aria-pressed', si); const e = b.parentElement.querySelector('[data-st]'); e.innerHTML = avisoL(l); $('#cta').innerHTML = usaP() ? cuenta() : ''; });
       document.querySelectorAll('[data-xq]').forEach(b => b.onclick = () => { S.ex.splice(+b.dataset.xq, 1); guarda(); pasoLista(); });
       $('#mas1').onclick = () => agrega(); $('#listo').onclick = () => { pasoFinal(); scrollTo(0, 0); if (corrige) $('#espera')?.click(); };
     }
     // Hoja de abajo: qué pasó con ese producto.
     const cierra = () => { $('#velo')?.remove(); $('#hoja')?.remove(); };
     const abreHoja = h => { cierra(); $('#m').insertAdjacentHTML('beforeend', `<div class="velo" id="velo"></div><div class="hoja" id="hoja" role="dialog" aria-modal="true">${h}<div class="m" id="hst"></div><button class="link" id="hno" style="display:block;margin:14px auto 0">Cancelar</button></div>`); $('#velo').onclick = $('#hno').onclick = cierra; };
-    const pon = (l, c) => { const y = document.scrollingElement.scrollTop; if (c) S.c[l.item_id] = c; else delete S.c[l.item_id]; delete S.dir[l.item_id]; guarda(); cierra(); pasoLista(); scrollTo(0, y); };
+    const pon = (l, c) => { const y = document.scrollingElement.scrollTop; if (c) S.c[l.item_id] = c; else delete S.c[l.item_id]; delete S.dir[l.item_id]; S.bien = false; guarda(); cierra(); pasoLista(); scrollTo(0, y); if (c?.ci) mide([c.ci]).then(pintaSt); };
     const numero = (id, val, max) => `<div class="qty"><button class="sb" data-q="-1">−</button><input id="${id}" type="number" inputmode="decimal" min="0" ${max != null ? `max="${max}"` : ''} step="any" value="${val}" aria-label="Cajas"><button class="sb" data-q="1">+</button></div>`;
     const conNumero = () => document.querySelectorAll('#hoja .qty').forEach(q => { const i = q.querySelector('input'); q.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { i.value = Math.max(0, +(Number(i.value || 0) + Number(b.dataset.q)).toFixed(3)); i.dispatchEvent(new Event('input')); }); });
     const lee = id => { const s = $('#' + id).value; const n = Number(s); return s === '' || !Number.isFinite(n) || n < 0 ? null : n; };
@@ -309,7 +324,7 @@ export function crear(D) {
         if (por[it.item_id]) { abreHoja(`<div class="t">${esc(it.name)}</div><p class="m">Ese producto sí está en ${la} (pide ${nn(por[it.item_id].qty)}). Escribe cuántas cajas salieron en total.</p>${numero('hq', nn(por[it.item_id].qty))}<button class="sb go2" id="hok">Guardar</button>`); conNumero();
           $('#hok').onclick = () => { const l = por[it.item_id], n = lee('hq'); if (n == null) return mal('Escribe un número.'); pon(l, n === Number(l.qty) ? null : { t:n === 0 ? 'no' : 'cant', salio:n }); }; return; }
         abreHoja(`<div class="t" style="font-size:19px;font-weight:750">${esc(it.name)}</div><p class="m">¿Cuántas cajas salieron?</p>${numero('hq', 1)}<button class="sb go2" id="hok">Guardar</button>`); conNumero();
-        $('#hok').onclick = () => { const n = lee('hq'); if (!n) return mal('Escribe cuántas cajas.'); const y = S.ex.find(e => e.item_id === it.item_id); if (y) y.qty = n; else S.ex.push({ item_id:it.item_id, name:it.name, qty:n }); guarda(); cierra(); pasoLista(); }; });
+        $('#hok').onclick = () => { const n = lee('hq'); if (!n) return mal('Escribe cuántas cajas.'); const y = S.ex.find(e => e.item_id === it.item_id); if (y) y.qty = n; else S.ex.push({ item_id:it.item_id, name:it.name, qty:n }); S.bien = false; guarda(); cierra(); pasoLista(); mide([it.item_id]).then(() => { if ($('#listo') && linea(casoEx(it.item_id, it.name, n))) pasoLista(); }); }; });
     }
 
     const lineas = f => L.map(l => { const c = S.c[l.item_id]; const r = { item_id:l.item_id, salio:c ? f(l, c) : Number(l.qty) };
@@ -322,6 +337,7 @@ export function crear(D) {
       const dirs = C.filter(l => S.c[l.item_id].t === 'no' && v.directo?.[l.item_id] && !v.directo[l.item_id].estado);
       const sal = C.filter(l => S.c[l.item_id].t !== 'falta');
       const sinP = so || usaP() ? otros.filter(l => !listo(l)) : [];
+      const CS = casos();
       const ya = v.extras.length ? `<div class="m" style="margin:8px 2px">Ya estaba agregado a mano: ${v.extras.map(e => `${esc(e.name)} ${nn(e.qty)}`).join(', ')}.</div>` : '';
       pinta(`<button class="link" id="volver" style="margin:0 2px 10px">← Seguir marcando</button>${cab}${duda}
         ${F.length ? `<h2 class="gt"><span class="pt p3"></span>Falta por llegar<em>${pl(F.length, 'producto', 'productos')}</em></h2>${enEspera && paso === 'asi' ? F.map(l => { const c = S.c[l.item_id]; return `<div class="card"><div class="t">${esc(l.name)}</div><div class="m">${LA} pide ${nn(l.qty)} · Sale <b>${nn(c.salio)}</b></div><p style="margin:10px 0 0;font-weight:650">¿Qué pasa con ${Number(c.espera) === 1 ? 'la que falta' : `las ${nn(c.espera)} que faltan`}?</p>
@@ -331,17 +347,20 @@ export function crear(D) {
         ${dirs.map(l => `<div class="warnbox" style="margin-top:12px">🚚 <b>${esc(l.name)}</b>: hay un P.O. igual sin recibir (${esc(v.directo[l.item_id].po || v.directo[l.item_id].bill)}${v.directo[l.item_id].vendor ? `, ${esc(v.directo[l.item_id].vendor)}` : ''}). ¿Lo mandó el proveedor directo al cliente?
             <div class="two"><button class="sb ${S.dir[l.item_id] === 'si' ? 'go2' : ''}" data-dr="si" data-di="${esc(l.item_id)}">Sí, fue directo</button><button class="sb ${S.dir[l.item_id] === 'no' ? 'go2' : ''}" data-dr="no" data-di="${esc(l.item_id)}">No, faltó</button></div></div>`).join('')}
         ${sinP.length ? `<div class="warnbox" style="margin-bottom:12px">⚠️ Sin ✓: <b>${sinP.slice(0, 6).map(l => esc(l.name)).join(', ')}</b>${sinP.length > 6 ? ` y ${sinP.length - 6} más` : ''}. Si sigues, ${sinP.length === 1 ? 'cuenta como completo' : 'cuentan como completos'}.</div>` : ''}
+        ${CS.length ? stock.caja(CS, S.bien) : ''}
         <details class="lst otros"><summary class="ro"><span class="g"><span class="t">${F.length ? 'Ya preparado: ' : ''}${pl(otros.length, 'producto completo', 'productos completos')}</span><span class="m">No los tocaste. Toca para verlos.</span></span><span class="x">›</span></summary>${otros.map(l => fila(esc(l.name), '', { r:`<b class="q">${nn(l.qty)}</b>` })).join('')}</details>
         <div id="fin">${F.length && !(enEspera && paso === 'asi') ? '<button class="sb go2 big" id="espera">Dejar en espera</button><p class="help">No se imprime nada y nada cuenta como salido.</p>'
           : `<button class="sb ok big" id="fi">Terminar e imprimir ${so ? 'la orden' : 'invoice'}</button><button class="sb big" id="fs">Terminar sin imprimir</button><p class="help">Queda guardado en Audit. Puedes corregirlo después.</p>`}<div id="fst"></div></div>`);
       $('#volver').onclick = pasoLista;
+      if ($('#stv')) $('#stv').onclick = () => { pasoLista(); scrollTo(0, 0); };
+      if ($('#stb')) $('#stb').onclick = () => { S.bien = true; guarda(); $('#stc').outerHTML = stock.caja(CS, true); };
       document.querySelectorAll('[data-md]').forEach(b => b.onclick = () => { S.c[b.dataset.mi].modo = b.dataset.md; guarda(); pasoFinal(); });
       document.querySelectorAll('[data-dr]').forEach(b => b.onclick = () => { S.dir[b.dataset.di] = b.dataset.dr; guarda(); pasoFinal(); });
       const falta = () => dirs.some(l => !S.dir[l.item_id]) ? 'Primero contesta si fue envío directo del proveedor.' : F.some(l => enEspera && paso === 'asi' && !S.c[l.item_id].modo) ? 'Primero elige qué pasa con lo que falta.' : '';
       const manda = async (bt, fn, luego) => {
         const f = falta(); if (f) { $('#fst').innerHTML = `<p class="err">${f}</p>`; return; }
         const T = document.querySelectorAll('#fin button'); if (T[0].disabled) return; T.forEach(b => { b.disabled = true; }); $('#volver').hidden = true; const t0 = bt.textContent; bt.textContent = 'Guardando…';
-        try { const r = await fn(); olvida(); if (bt.id !== 'espera') localStorage.removeItem(KL); luego(r); }
+        try { const cs = casos(), r = await fn(); olvida(); if (cs.some(c => c.tipo)) stock.anota(d.number, cs); if (bt.id !== 'espera') localStorage.removeItem(KL); luego(r); }
         catch (e) { if (!$('#fst')) return; if (e.recarga) { scrollTo(0, 0); return marcar(number); } T.forEach(b => { b.disabled = false; }); $('#volver').hidden = false; bt.textContent = t0; $('#fst').innerHTML = `<p class="err">${esc(errTxt(e))}</p>`;
           if (e.vieja) { $('#fst').insertAdjacentHTML('beforeend', '<button class="sb" id="fv">Guardar con la lista que preparé</button>'); $('#fv').onclick = () => { S.vieja = true; $('#fst').innerHTML = ''; bt.click(); }; } }
       };
@@ -359,6 +378,9 @@ export function crear(D) {
       if ($('#espera')) $('#espera').onclick = () => manda($('#espera'), () => D.esperar({ req:S.req, doc_id:d.doc_id, base, en_espera:enEspera, zoho_modified:d.zoho_modified, productos:L.length, extras:S.ex, bayonne:bayonne(),
         faltan:F.map(l => ({ item_id:l.item_id, qty_pendiente:S.c[l.item_id].espera })), lineas:lineas((l, c) => c.salio) }), () => abrir(d.number));
     }
+    // Se espera poco: si la señal está lenta, la lista sale ya y los avisos se ponen al llegar.
+    await Promise.race([mide([...L.map(l => l.item_id), ...otrosEx().map(e => e[0])]).then(pintaSt), new Promise(z => setTimeout(z, 1500))]);
+    if (!$('#r')) return;
     if (paso === 'llego') { for (const l of faltan()) { delete S.c[l.item_id]; if (usaP()) marcaP(l, true); } S.req = uuid(); pasoFinal(); }
     else if (paso === 'asi') pasoFinal();
     else pasoLista();

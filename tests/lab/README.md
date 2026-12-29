@@ -18,6 +18,7 @@ node tests/lab/cuadre.test.js             # Audit + PI9: aviso de si Zoho quedó
 node tests/lab/buscar_error.test.js       # Audit: Buscar el error (pistas + leer papeles de Drive con IA al tocar)
 node tests/lab/estricta.test.js           # PI9 + Pallet: doble toque, foto al producto correcto, conteos que no subieron, reanudar subida
 node tests/lab/ceros.test.js             # PI9: Ceros por lote enseña solo lo que sigue sin contar
+node tests/lab/apartadas.test.js         # PI9: aviso al poner 0 un producto con cajas apartadas para una orden en espera
 node tests/lab/informe_base.test.js     # PI9: informe, Excel y Diferencias usan la misma base que el archivo de Zoho
 PDFJS=/tmp/nm/node_modules/ node tests/lab/po_recibo.test.js  # Audit: abrir una P.O. sin Bill y marcar lo que vino e imprimirla (reglas: tests/lab/sql/po_recibo.sql, en copia local)
 node tests/lab/ajuste_hoy.test.mjs         # reglas: el ajuste sale bien aunque Zoho cambie sin documento
@@ -54,3 +55,9 @@ Queda un caso que no se puede adivinar: que ya faltaran justo las mismas cajas q
 
 ## P.O. sin Bill («Por llegar»)
 Copia local + `sql/2026-12-29_audit_po_sin_bill.sql`, luego `tests/lab/sql/po_sin_bill.sql`: qué P.O. salen, y qué pasa con el conteo si la mercancía llega con el conteo abierto (Bill antes o después del ajuste).
+
+## Nuestro stock: aviso al preparar, «En Zoho pero no ha llegado» y «Productos para contar»
+Nuestro stock = lo contado + lo que se marcó que llegó − lo que se marcó que salió. Zoho solo se compara. Nada de esto escribe en Zoho ni en el conteo de PI9. Si la central no contesta, no sale ningún aviso y todo se guarda igual.
+1. Primero `sql/2026-12-29_audit_stock.sql` en la copia local (en producción: antes de publicar la página).
+2. Reglas: `createdb -T base t`, la primera parte de `simple.sql` (hasta «== A. Marcar») y luego `tests/lab/sql/stock.sql` (46 reglas).
+3. Pantalla: `createdb -T base est`, la misma primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `node tests/lab/stock_e2e.test.js` (necesita `pg` en `NODE_PATH`).
