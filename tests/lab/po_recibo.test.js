@@ -1,0 +1,50 @@
+// Audit: abrir una P.O. sin Bill y marcar lo que vino (central simulada).
+const { chromium, devices } = require('playwright'); const T = require('os').tmpdir();
+let bad = 0; const ok = (n, c, i = '') => { if (!c) bad++; console.log(c ? 'PASS' : 'FAIL', n, c ? '' : i); };
+const L = [['ADAL 250 BLUE MLN', 4], ['ADAL 250 CACTUS SPLASH', 5], ['ADAL 250 LOVE66', 45], ['ADAL 50 LOVE66', 15], ['ADAL KILO GUM MINT', 1]].map(([name, pedido], i) => ({ k: `${i}#1`, item_id: String(i), name, pedido }));
+(async () => {
+  const br = await chromium.launch(), cx = await br.newContext({ ...devices['Galaxy S9+'] }), pg = await cx.newPage(); const errs = []; pg.on('pageerror', e => errs.push(e.message));
+  const S = { polls: 0, marca: null, g: [], falla: false, otras: [], bill: false };
+  await cx.route('https://atjrwishikmvbjnvwnrs.supabase.co/**', async r => {
+    const q = r.request(), u = new URL(q.url()).pathname, j = (x, s = 200) => r.fulfill({ status: s, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(x) });
+    if (u.endsWith('/token')) return j({ access_token: 't', refresh_token: 'r', expires_at: Date.now() / 1000 + 3600, user: { email: 'o' } });
+    const b = q.postDataJSON?.() || {};
+    if (u.endsWith('audit_po_por_llegar')) return j([{ po: 'PO-01392', vendor: 'ADALYA INC', date: '2026-12-27', borrador: false, cajas: 70, faltan: 70, marca: S.marca && { productos: 5, revisados: S.marca.lineas.filter(l => l.llego != null).length, distintos: S.marca.lineas.filter(l => l.llego != null && l.llego !== l.pedido).length } }]);
+    if (u.endsWith('audit_po_recibo')) {
+      const v = { po: 'PO-01392', vendor: 'ADALYA INC', date: '2026-12-27', lineas: L, leyendo: false, error: null, vieja: false, marca: S.marca };
+      if (b.op === 'guardar') { if (S.falla) return j({ message: 'Sin señal.' }, 500); S.g.push(b.p); S.marca = { id: S.g.length, at: new Date().toISOString(), nota: b.p.nota, lineas: L.map(l => ({ ...l, llego: b.p.lineas.find(x => x.k === l.k)?.llego ?? null })) }; return j({ ok: true, id: S.g.length }); }
+      return j(S.polls++ < 2 ? { ...v, lineas: null, leyendo: true } : v);
+    }
+    if (u.endsWith('audit_read')) { if (b.op === 'estado') return j({ ultima: { fin: new Date() }, documentos: 1, alertas: 1, llegadas_sin_marcar: 0, po_por_recibir: 0 });
+      if (b.op === 'documento') return j(S.bill ? { doc: { kind: 'bill', doc_id: 'b1', number: '2300', party: 'ADALYA INC', refs: 'PO-01392', doc_date: '2026-12-29', status: 'open' }, recibo: { po: 'PO-01392', zoho_rec: 'pendiente' }, lineas: [...L.map(l => ({ item_id: l.item_id, name: l.name, qty: l.pedido })), { item_id: 's', name: 'SERVICE  AD 250G', qty: 54 }], eventos: [], historia: [], evidencias: [], no_cuadra: [] } : null); }
+    else if (!/audit_(prep|revisar|conteo|cuadre|credito|entrega|simple|ordenes|pedidos|pallet)/.test(u)) S.otras.push(u + ':' + (b.op || ''));
+    return j([]);
+  });
+  const abre = async () => { await pg.goto('http://localhost:8099/audit/'); await pg.waitForSelector('nav button'); await pg.waitForTimeout(400); await pg.click('nav [data-t="lista"]'); await pg.click('[data-ir="tab:llegadas"]'); await pg.waitForSelector('[data-po]'); };
+  await pg.goto('http://localhost:8099/audit/'); await pg.fill('#em', 'o'); await pg.fill('#pw', 'x'); await pg.click('#bt'); await pg.waitForSelector('nav button');
+  await abre(); await pg.click('[data-po="PO-01392"]'); await pg.waitForSelector('#pl', { timeout: 9000 });
+  const card = n => pg.locator('#pl [data-l]', { hasText: n }), txt = s => pg.textContent(s);
+  ok('al tocar la P.O. se abre con sus 5 productos', await pg.locator('#pl [data-l]').count() === 5);
+  ok('empieza sin nada marcado y sin Guardar', /0 de 5 revisados/.test(await txt('#mn')) && await pg.isDisabled('#pok'));
+  await card('BLUE MLN').locator('[data-c="todo"]').click(); ok('vino todo', /Completo/.test(await card('BLUE MLN').textContent()));
+  await card('CACTUS').locator('[data-c="no"]').click(); ok('no vino', /No vino/.test(await card('CACTUS').locator('[data-e]').textContent()));
+  await card('ADAL 250 LOVE66').locator('[data-c="otra"]').click(); ok('otra cantidad: sin número sigue sin revisar', /2 de 5/.test(await txt('#mn')));
+  await card('ADAL 250 LOVE66').locator('input').fill('43'); ok('vinieron 43, faltan 2', /Vinieron 43, faltan 2/.test(await card('ADAL 250 LOVE66').textContent()));
+  await card('KILO GUM').locator('[data-c="todo"]').click(); await card('KILO GUM').locator('[data-c="todo"]').click(); ok('tocar otra vez lo quita', /Sin revisar/.test(await card('KILO GUM').textContent()));
+  await pg.fill('#pnota', 'Una caja rota'); await pg.fill('#pq', 'love 50'); ok('buscar', await pg.locator('#pl [data-l]:visible').count() === 1); await pg.fill('#pq', '');
+  await pg.evaluate(() => scrollTo(0, 250)); await pg.screenshot({ path: T + '/po_recibir.png' });
+  await abre(); await pg.click('[data-po]'); await pg.waitForSelector('#pl');
+  ok('cerró sin guardar: sigue en el teléfono', /3 de 5/.test(await txt('#mn')) && await pg.inputValue('#pnota') === 'Una caja rota' && await card('ADAL 250 LOVE66').locator('input').inputValue() === '43' && !(await pg.isDisabled('#pok')));
+  S.falla = true; await pg.click('#pok'); await pg.waitForSelector('#perr .err'); ok('sin internet: avisa y no pierde nada', /3 de 5/.test(await txt('#mn')) && !(await pg.isDisabled('#pok'))); S.falla = false;
+  await pg.dblclick('#pok'); await pg.waitForFunction(() => /Guardado ✓/.test(document.querySelector('#pok')?.textContent || ''));
+  ok('guarda una vez, solo lo revisado', S.g.length === 1 && JSON.stringify(S.g[0].lineas) === '[{"k":"0#1","llego":4},{"k":"1#1","llego":0},{"k":"2#1","llego":43}]' && S.g[0].base === 0, JSON.stringify(S.g));
+  ok('resumen de lo que falta', /Falta: ADAL 250 CACTUS SPLASH \(5\), ADAL 250 LOVE66 \(2\)/.test(await txt('#est')), await txt('#est'));
+  await card('ADAL 50 LOVE66').locator('[data-c="otra"]').click(); await card('ADAL 50 LOVE66').locator('input').fill('16'); await card('KILO GUM').locator('[data-c="todo"]').click(); await pg.click('#pok'); await pg.waitForFunction(() => /Guardado ✓/.test(document.querySelector('#pok')?.textContent || ''));
+  ok('sigue después y guarda encima', S.g.length === 2 && S.g[1].base === 1 && S.g[1].lineas.length === 5 && /Sobra: ADAL 50 LOVE66 \(1\)/.test(await txt('#est')));
+  await pg.click('#atras'); await pg.waitForSelector('[data-po]'); ok('Atrás vuelve a la lista y dice Revisada', /5 de 5 revisados/.test(await txt('[data-po]')) && /Revisada/.test(await txt('[data-po]')) && /3 no vinieron/.test(await txt('[data-po]')), await txt('[data-po]'));
+  await pg.click('nav button:has-text("Buscar")'); await pg.fill('#q', '01392'); await pg.click('#b'); await pg.waitForSelector('#r [data-po]'); await pg.click('#r [data-po]'); await pg.waitForSelector('#pl'); ok('también abre desde Buscar', true);
+  S.bill = true; await pg.click('nav button:has-text("Buscar")'); await pg.fill('#q', '2300'); await pg.click('#b'); await pg.waitForSelector('#porec .card'); const c = await txt('#porec');
+  ok('con el Bill: enseña lo que no coincide', /CACTUS SPLASH: el Bill dice 5, vinieron 0/.test(c) && /250 LOVE66: el Bill dice 45, vinieron 43/.test(c) && /50 LOVE66: el Bill dice 15, vinieron 16/.test(c) && !/BLUE MLN|SERVICE/.test(c) && /caja rota/.test(c), c);
+  ok('no llama a ninguna función que cambie conteo o marcas', !S.otras.some(x => /pi9|audit_write/.test(x)), S.otras.join());
+  ok('sin errores JS', !errs.length, errs.join(' | ')); await br.close(); console.log(bad ? `${bad} FALLAS` : 'TODO BIEN'); process.exit(bad ? 1 : 0);
+})().catch(e => { console.error('CRASH', e.message); process.exit(1); });
