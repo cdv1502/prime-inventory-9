@@ -64,17 +64,18 @@ function huecoPara({ cx, it, H, W }, pie, letra) {
   return null;
 }
 const cuantos = e => `${e.length} ITEM${e.length === 1 ? '' : 'S'}`;
-// Lo que salió y no está en la hoja va ARRIBA de la primera página, en un cuadro negro: el jefe no leyó el aviso cuando iba abajo.
+// Lo que salió y no está en la hoja va ARRIBA de la primera página, en un cuadro de borde grueso y letra grande: el jefe no leyó el aviso cuando iba abajo.
+// Fondo blanco: el negro gastaba mucha tinta (Christian, 29 dic).
 // La hoja original se baja sin achicarla (a lo más un 5 %), así el cuadro no tapa nada y todo se lee. Con muchos productos, la lista va en la página 2.
 function avisoArriba(P, extras, { S, letra, nueva, number, enEspera }) {
   const { c, H, W } = P[0], cabe = extras.length <= 8, X = 36, an = W - 72, alto = 19, cab = 44;
   const caja = (cx, y, L, titulo, sub) => {
     const t = (s, x, yy, px, max) => { letra(cx, px); while (px > 6 && cx.measureText(s).width > max * S) letra(cx, px -= .25); cx.fillText(s, x * S, yy * S); };
-    cx.textBaseline = 'middle'; cx.textAlign = 'left'; cx.fillStyle = '#000'; cx.fillRect(X * S, y * S, an * S, cab * S);
-    cx.fillStyle = '#fff'; t(titulo, X + 10, y + 16, 18, an - 20); t(sub, X + 10, y + 34, 9.5, an - 20);
-    cx.fillStyle = cx.strokeStyle = '#000';
+    cx.textBaseline = 'middle'; cx.textAlign = 'left'; cx.fillStyle = cx.strokeStyle = '#000';
+    t(titulo, X + 10, y + 17, 21, an - 20); t(sub, X + 10, y + 35, 9.5, an - 20);
+    if (L.length) { cx.lineWidth = 1.5 * S; cx.beginPath(); cx.moveTo(X * S, (y + cab) * S); cx.lineTo((X + an) * S, (y + cab) * S); cx.stroke(); }
     L.forEach((e, i) => { const m = y + cab + 5 + alto * (i + .5); cx.lineWidth = 1.2 * S; cx.strokeRect((X + 10) * S, (m - 5) * S, 10 * S, 10 * S); t(f2(e.qty), X + 30, m, 15, 50); t(e.name, X + 88, m, 12.5, an - 98); });
-    const h = cab + (L.length ? 10 + alto * L.length : 0); cx.lineWidth = 2.5 * S; cx.strokeRect(X * S, y * S, an * S, h * S); return h;
+    const h = cab + (L.length ? 10 + alto * L.length : 0); cx.lineWidth = 4 * S; cx.strokeRect((X + 2) * S, (y + 2) * S, (an - 4) * S, (h - 4) * S); return h;
   };
   const titulo = `ADD ${extras.length === 1 ? 'THIS ITEM' : `THESE ${extras.length} ITEMS`} TO THE INVOICE`, va = extras.length === 1 ? (enEspera ? 'It is going' : 'It shipped') : (enEspera ? 'They are going' : 'They shipped');
   // Zoho hace hojas A4, y en papel carta la impresora las achica. Estas hojas se arman tamaño carta para que salgan completas de ancho.
