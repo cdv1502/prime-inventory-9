@@ -26,7 +26,7 @@ export function crearAlertas({ $, esc, nn, pl, when, rpc, abrir, producto, ir, f
       ...sueltos(X.sueltos), ...docs(X.docs), ...dobles(X.dobles)], S = sabidas(X.sabidas);
     $('#r').innerHTML = `<p class="help">${antes ? `Lo de <b>antes del conteo</b> (${dia}). Ya no hay que hacer nada: el conteo lo corrigió.` : `Solo lo raro, desde el conteo (${dia}). Lo normal no sale aquí.`}</p>
       ${N.length ? N.join('') : `<p class="help pos">✅ Nada raro${antes ? '' : ' desde el conteo'}.</p>`}
-      ${S.length ? `<details class="mas"><summary>Ya las sabes: ${antes ? 'no cuadraban con lo que marcaste' : 'falta que el jefe las corrija'} (${S.length})</summary><p class="help" style="margin:8px 2px">Las marcaste tú y salen en el reporte para el jefe.</p>${S.join('')}</details>` : ''}
+      ${S.length ? `<details class="mas"><summary>Ya las sabes: ${antes ? 'no cuadraban con lo que marcaste' : 'falta que el jefe las corrija'} (${S.length})</summary><p class="help" style="margin:8px 2px">Las marcaste tú y salen en el informe semanal.</p>${S.join('')}</details>` : ''}
       <div class="lst" style="margin-top:18px"><button class="ro" id="alv"><span class="g t">${antes ? 'Ver las de ahora' : 'Ver las de antes del conteo'}</span><span class="x">›</span></button>
         <button class="ro" id="dep"><span class="g"><span class="t">Limpiar productos</span><span class="m">Para que un producto no dé más alertas</span></span><span class="x">›</span></button>
         <button class="ro" id="ocu"><span class="g t">Productos ocultos</span><span class="x">›</span></button></div>`;
