@@ -893,6 +893,10 @@ async function conteo() {
 }
 function despachos() { lista('inv'); }
 function llegadas() { lista('bill'); }
+// P.O. que todavía no tienen Bill en Zoho: la mercancía viene en camino. Son solo para ver, no se marcan.
+const poPorLlegar = q => rpc('audit_po_por_llegar', { q:q || null });
+const poCard = x => `<div class="card row" data-po="${esc(x.po)}"><div style="flex:1"><div class="t">${esc(x.po)} · ${esc(x.vendor)}</div><div class="m">${esc(x.date)} · ${x.cajas ?? 0} cajas${x.faltan != null && Number(x.faltan) !== Number(x.cajas) ? ` · faltan ${x.faltan}` : ''} · todavía sin Bill en Zoho</div></div>
+  <div style="text-align:right"><span class="est falto">${x.borrador ? '📝 Borrador del jefe' : '🚚 Por llegar'}</span></div></div>`;
 function lista(kind) {
   const bill = kind === 'bill';
   let filtro = ['sin_marcar','no_cuadra','por_recibir',''].includes(listFilter) ? listFilter : 'sin_marcar';
@@ -918,23 +922,28 @@ function lista(kind) {
   };
   if ($('#nuevo')) conectarBoton($('#nuevo').parentElement, $('#nuevo'));
   if ($('#nuevo')) $('#nuevo').onchange = ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) papelNuevo(f); };
-  const chips = async () => {
-    const s = await read('estado');
+  const chips = async llegan => {
+    const s = await read('estado'), nl = (await llegan)?.length || 0;
     const sm = bill ? s.llegadas_sin_marcar : s.sin_marcar;
-    $('#ch').innerHTML = [['sin_marcar',`Sin marcar (${sm ?? 0})`], ...(bill ? [['por_recibir',`Sin recibir en Zoho (${s.po_por_recibir ?? 0})`]] : []),['no_cuadra','No cuadran'],['','Todas']]
+    $('#ch').innerHTML = [['sin_marcar',`Sin marcar (${sm ?? 0})`], ...(bill ? [['por_recibir',`Sin recibir en Zoho (${(s.po_por_recibir ?? 0) + nl})`]] : []),['no_cuadra','No cuadran'],['','Todas']]
       .map(([k,l]) => `<button class="chip ${k===filtro?'on':''}" data-f="${k}">${l}</button>`).join('');
     document.querySelectorAll('#ch .chip').forEach(b => b.onclick = () => { filtro = listFilter = b.dataset.f; go(); });
   };
   const go = async () => {
     $('#r').textContent = 'Cargando…';
     try {
-      chips();
-      const [xs] = await Promise.all([read('despachos', { q:$('#q').value, filtro, kind }), lugares()]);
+      // Si esta parte falla, la lista de siempre sale igual y se avisa.
+      let poErr = '';
+      chips(bill ? poPorLlegar().catch(() => []) : null);
+      const [xs, , pos] = await Promise.all([read('despachos', { q:$('#q').value, filtro, kind }), lugares(),
+        bill && filtro !== 'no_cuadra' ? poPorLlegar($('#q').value).catch(e => { poErr = e.message; return []; }) : []]);
       const pick = filtro === 'sin_marcar';
-      $('#r').innerHTML = xs.length ? xs.map(x => `<div class="card row" data-n="${esc(x.number)}"${x.delivery ? ' data-dv="1"' : ''}>
+      $('#r').innerHTML = (poErr ? `<p class="err">No pude leer las P.O. por llegar: ${esc(poErr)}</p>` : '')
+        + (pos.length ? `<p class="help"><b>Por llegar (${pos.length})</b>: el jefe hizo la P.O., pero todavía no hay Bill. Cuando lo haga, podrás marcar lo que llegó.</p>${pos.map(poCard).join('')}<p class="help" style="margin-top:14px"><b>Con Bill</b></p>` : '')
+        + (xs.length ? xs.map(x => `<div class="card row" data-n="${esc(x.number)}"${x.delivery ? ' data-dv="1"' : ''}>
           ${pick ? `<input type="checkbox" class="pk" data-pick="${esc(x.doc_id)}" ${sel.has(x.doc_id) ? 'checked' : ''} aria-label="Elegir ${esc(x.number)}">` : ''}<div style="flex:1"><div class="t">${bill && x.po ? `${esc(x.po)} · ` : ''}${esc(x.number)} · ${esc(x.party)}${bill ? '' : lugar(x.number)}</div><div class="m">${esc(x.doc_date)}${!bill && x.refs ? ` · ${esc(x.refs)}` : ''}${bill && x.prs ? ` · ${esc(x.prs)}` : ''} · ${x.cajas ?? 0} cajas${x.fotos ? ` · 📷 ${x.fotos}` : ''}${x.delivery ? ' · <span class="pv">🚚 Delivery</span>' : !bill && esTruck(x.refs) ? ' · <span class="pv">🚛 Truck</span>' : ''}</div></div>
           <div style="text-align:right">${x.estado ? `<span class="est ${esc(x.estado)}">${estTxt(kind, x.estado)}</span>` : bill && x.zoho_rec ? `<span class="est ${x.zoho_rec === 'completo' ? 'completo' : 'falto'}">${REC[x.zoho_rec]}</span>` : '<span class="est">Sin marcar</span>'}${x.no_cuadra ? '<div class="m err">No cuadra</div>' : ''}</div></div>`).join('')
-        : `<p class="help">${filtro==='sin_marcar' ? 'Todo marcado. 👍' : filtro==='por_recibir' ? 'Zoho ya recibió todas. 👍' : filtro==='no_cuadra' ? 'Nada con diferencias. 👍' : 'No hay documentos.'}</p>`;
+        : `<p class="help">${filtro==='sin_marcar' ? 'Todo marcado. 👍' : filtro==='por_recibir' ? 'Zoho ya recibió todas. 👍' : filtro==='no_cuadra' ? 'Nada con diferencias. 👍' : 'No hay documentos.'}</p>`);
       document.querySelectorAll('[data-n]').forEach(c => c.onclick = () => openDoc(c.dataset.n, kind));
       document.querySelectorAll('#r [data-pick]').forEach(c => { c.onclick = ev => ev.stopPropagation();
         c.onchange = () => { c.checked ? sel.add(c.dataset.pick) : sel.delete(c.dataset.pick); pintaSel(); }; });
@@ -1463,7 +1472,7 @@ async function pistas(it, saldo) {
 }
 function documento() {
   $('#m').innerHTML = `<p class="help" data-busca>Busca una factura, Bill, ajuste o recepción por su número y mira cada versión que vimos.</p>
-    <div class="bar" data-busca><input id="q" type="text" placeholder="Ej. INV-18809 o SO-08927"><button class="go" id="b">Buscar</button></div><div id="r"></div>`;
+    <div class="bar" data-busca><input id="q" type="text" placeholder="Ej. INV-18809, SO-08927 o PO-01392"><button class="go" id="b">Buscar</button></div><div id="r"></div>`;
   const go = async () => {
     if (!$('#q').value.trim()) return;
     $('#r').textContent = 'Cargando…';
@@ -1473,6 +1482,8 @@ function documento() {
       let x = await read('documento', { q:q0, kind:docKind });
       // Solo el número (ej. 18846): prueba como factura y como SO.
       if (!x && /^\d{3,}$/.test(q0)) x = await read('documento', { q:'INV-' + q0, kind:'inv' }) || await read('documento', { q:'SO-' + q0.padStart(5, '0'), kind:'inv' });
+      const pl = !x && /^(po-?)?\d{4,6}$/i.test(q0) ? await poPorLlegar(q0.replace(/^po-?/i, '').padStart(5, '0')).catch(() => []) : [];
+      if (pl.length) { $('#r').innerHTML = pl.map(poCard).join('') + '<p class="help">El jefe hizo esta P.O., pero todavía no hay Bill. Cuando lo haga, podrás marcar aquí lo que llegó.</p>'; return; }
       if (!x) { $('#r').innerHTML = '<p class="help">No lo tenemos. Solo se leen documentos modificados desde el 1 de diciembre.</p>'; return; }
       await lugares();
       const d = x.doc, K = { inv:'Invoice', bill:'P.O. · Bill', adj:'Ajuste', pr:'Recepción' }, rc = x.recibo;

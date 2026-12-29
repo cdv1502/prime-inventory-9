@@ -33,6 +33,7 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
     if (p === '/auth/v1/token') { const b = q.postDataJSON(); return b.password === 'pw' ? j({ access_token: b.email === 'owner@lab' ? 'tok-o' : 'tok-c', refresh_token: 'r', expires_at: Date.now() / 1000 + 3600, user: { email: b.email } }) : j({ error_description: 'Invalid login credentials' }, 400); }
     if (tok === 'tok-c') return j({ message: 'Solo el titular puede ver la auditoría' }, 400);
     if (p === '/rest/v1/rpc/audit_read') { const b = q.postDataJSON(); if (b.op === 'documento') return j(['INV-18846'].includes(b.p.q) ? { ...DOC, evidencias: S.ev } : b.p.q === 'INV-18842' ? { ...DOC, doc: { ...DOC.doc, doc_id: 'd42', number: 'INV-18842', party: 'Star Importers' }, evidencias: [] } : null); return j(b.op === 'despachos' && b.p.kind === 'bill' ? FX.bills : FX[b.op] ?? []); }
+    if (p === '/rest/v1/rpc/audit_po_por_llegar') { if (S.poFalla) return j({ message: 'sin función' }, 404); const b = q.postDataJSON(); return j([{ po: 'PO-01392', vendor: 'ADALYA INC', date: '2026-12-27', borrador: false, cajas: 153, faltan: 153 }, { po: 'PO-01393', vendor: 'choice', date: '2026-12-28', borrador: true, cajas: 97, faltan: 97 }].filter(x => !b.q || (x.po + x.vendor).toLowerCase().includes(b.q.toLowerCase()))); }
     if (p === '/rest/v1/rpc/audit_write') { const b = q.postDataJSON(); if (b.op === 'despacho') S.desp.push(b.p); if (b.op === 'evidencia') { S.ev.push({ id: S.ev.length + 1, path: b.p.path, tipo: b.p.tipo }); return j({ ok: true }); } return j({ ok: true }); }
     if (p === '/rest/v1/rpc/audit_drive_atrasados') { const b = q.postDataJSON(); if (b.op === 'hecho') { const i = ATR.findIndex(x => x.id === b.p.id); if (i >= 0) ATR.splice(i, 1); return j({ ok: true }); } return j(ATR); }
     if (p === '/rest/v1/rpc/audit_conteo') return j({ campana: { name: 'practica', status: 'open' }, productos: [], pendientes: 0 });
@@ -84,8 +85,17 @@ const ok = (n, c, i = '') => console.log(c ? 'PASS' : 'FAIL', n, i);
   await pg.click('nav button[data-t="lista"]'); await pg.click('[data-ir="tab:llegadas"]'); await pg.waitForTimeout(1200);
   const po = (await pg.textContent('#m')).replace(/\s+/g, ' ');
   ok('P.O.: PO-01384 recibida en Zoho, PO-01388 sin recibir', /PO-01384 · 171/.test(po) && /Recibida en Zoho/.test(po) && /PR-00927/.test(po) && /Sin recibir en Zoho/.test(po), po.slice(0, 300));
-  ok('P.O.: chip "Sin recibir en Zoho (4)"', /Sin recibir en Zoho \(4\)/.test(await pg.textContent('#ch')));
+  ok('P.O. sin Bill: PO-01392 sale por llegar y PO-01393 como borrador', /Por llegar \(2\)/.test(po) && /PO-01392 · ADALYA INC/.test(po) && /153 cajas/.test(po) && /Borrador del jefe/.test(po), po.slice(0, 400));
+  ok('P.O. sin Bill: no se pueden elegir para marcar', (await pg.locator('[data-po] [data-pick]').count()) === 0);
+  ok('P.O.: chip "Sin recibir en Zoho (6)" = 4 con Bill + 2 sin Bill', /Sin recibir en Zoho \(6\)/.test(await pg.textContent('#ch')));
   await pg.screenshot({ path: require('os').tmpdir() + '/audit_po.png' });
+  await pg.fill('#q', 'adalya'); await pg.click('#b'); await pg.waitForTimeout(800);
+  ok('P.O.: buscar por proveedor deja solo la de Adalya', (await pg.locator('[data-po]').count()) === 1);
+  await pg.click('#ch [data-f="no_cuadra"]'); await pg.waitForTimeout(800); ok('P.O. sin Bill: no salen en No cuadran', (await pg.locator('[data-po]').count()) === 0);
+  S.poFalla = true; await pg.fill('#q', ''); await pg.click('#ch [data-f=""]'); await pg.waitForTimeout(800);
+  ok('P.O.: si esa lectura falla, la lista de siempre sale y se avisa', /PO-01384 · 171/.test(await pg.textContent('#r')) && /No pude leer/.test(await pg.textContent('#r'))); S.poFalla = false;
+  await pg.click('nav button:has-text("Buscar")'); await pg.fill('#q', 'PO-01392'); await pg.click('#b'); await pg.waitForTimeout(1200);
+  ok('Buscar PO-01392 la encuentra aunque no tenga Bill', /ADALYA INC/.test(await pg.textContent('#r')));
   // Buscar solo con número
   await pg.click('nav button:has-text("Buscar")'); await pg.fill('#q', '18846'); await pg.click('#b'); await pg.waitForTimeout(1200);
   ok('Buscar con solo el número (18846) encuentra INV-18846', /KING OUTLET/.test(await pg.textContent('#r')), (await pg.textContent('#r')).slice(0, 80));
