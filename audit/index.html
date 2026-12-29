@@ -121,6 +121,7 @@
   .cuadre { width:100%; text-align:left; font:inherit; cursor:pointer; } .cuadre .t { font-size:18px; }
   .cuadre.cuadra { background:#E3F4EA; border:2px solid var(--grn); } .cuadre.cuadra .t { color:var(--grn); }
   .cuadre.faltan { background:#fef3f2; border:2px solid var(--red); } .cuadre.faltan .t { color:var(--red); }
+  .st-av { color:#8a4b00; font-weight:600; } [data-st]:empty { display:none; }
   .warnbox { background:#FBF1DA; border:1px solid #DDAE52; color:#5a3b00; border-radius:12px; padding:10px; font-size:14px; }
   /* Iconos de línea (Lucide, licencia ISC). El emoji sigue en el texto; solo se dibuja encima el icono. */
   .ic { display:inline-block; font-size:0; line-height:0; vertical-align:middle; position:relative; top:-.07rem; } .ic::before { content:''; display:block; width:var(--is,18px); height:var(--is,18px); background:currentColor; -webkit-mask:var(--i) center/contain no-repeat; mask:var(--i) center/contain no-repeat; }
@@ -277,6 +278,7 @@ import { getCfg as palCfg, status as palStatus, upload as palUpload, toJpeg, rea
 import { crear, corto } from './simple.js';
 import { crearPedidos } from './pedidos.js';
 import { crearRecibir } from './recibir.js';
+import { crearStock } from './stock.js';
 import { crearCopia, entregar, esCopia } from './copia.js';
 const SESSION = 'audit.session'; // separada de Prime Inventory: en un teléfono prestado, cada app tiene su propia cuenta
 const $ = s => document.querySelector(s);
@@ -453,7 +455,7 @@ function atras(delNavegador) {
   volviendo = true; retorno = p.x || null; tab = p.tab; listFilter = p.f; docKind = p.k; shown = null; shell(); volviendo = false; retorno = null;
 }
 const NAVI = { hoy:'house', lista:'receipt-text', documento:'search', mas:'clipboard-list' };
-const SECCION = { despachos:'lista', llegadas:'lista', todas:'lista', marcar:'lista', imprimir:'lista', pedido:'lista', recibir:'lista', revisar:'hoy', clasico:'mas', hecho:'mas', casos:'mas', alertas:'mas', depurar:'mas', ocultos:'mas', producto:'mas', historia:'mas', reporte:'mas', conteo:'mas', cuadre:'mas', ordenes:'mas', agregados:'mas' };
+const SECCION = { despachos:'lista', llegadas:'lista', todas:'lista', marcar:'lista', imprimir:'lista', pedido:'lista', recibir:'lista', revisar:'hoy', clasico:'mas', hecho:'mas', casos:'mas', alertas:'mas', depurar:'mas', ocultos:'mas', producto:'mas', historia:'mas', reporte:'mas', contar:'mas', conteo:'mas', cuadre:'mas', ordenes:'mas', agregados:'mas' };
 function shell() {
   document.body.dataset.t = tab; document.body.dataset.s = SECCION[tab] || tab;
   if (shown && !volviendo && !['marcar','imprimir','pedido','recibir'].includes(shown.tab) && (shown.tab !== tab || tab === 'documento')) { pila.push(shown); history.pushState({ n:pila.length }, ''); }
@@ -465,7 +467,7 @@ function shell() {
   $('#salir').onclick = salir;
   if ($('#atras')) $('#atras').onclick = () => atras(false);
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => goTab(b.dataset.t, 'sin_marcar'));
-  ({ hoy, lista:() => simple.ordenes(), mas:() => simple.mas(), hecho:() => simple.hecho(), marcar:() => simple.marcar(arg.n, arg.o), imprimir:() => simple.imprimir(arg.n), pedido:() => pedidos.pantalla(arg.n), recibir:() => recibir.pantalla(arg.n), todas:() => { listFilter = ''; lista('inv'); },
+  ({ hoy, lista:() => simple.ordenes(), mas:() => simple.mas(), hecho:() => simple.hecho(), marcar:() => simple.marcar(arg.n, arg.o), imprimir:() => simple.imprimir(arg.n), pedido:() => pedidos.pantalla(arg.n), recibir:() => recibir.pantalla(arg.n), contar:() => stock.contar(), todas:() => { listFilter = ''; lista('inv'); },
     clasico, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos, ordenes, historia, agregados, cuadre, revisar })[tab]();
 }
 // ---- A dónde va cada orden: ciudad y estado de entrega (Delivery To) de Zoho ----
@@ -482,7 +484,8 @@ const pintaCopia = () => { const el = $('#cop'); if (!el) return; const de = e =
 document.addEventListener('copia', pintaCopia);
 const pedidos = crearPedidos({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, ir:(t, n) => { if (n) arg = { n }; goTab(t, 'sin_marcar'); } });
 const recibir = crearRecibir({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, imprimir:n => { arg = { n }; goTab('imprimir'); } });
-const simple = crear({ copia, pedidos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
+const stock = crearStock({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, write, recibirPo:n => { arg = { n }; goTab('recibir'); }, abrirBill:n => openDoc(n, 'bill') });
+const simple = crear({ stock, copia, pedidos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
   abrir:n => openDoc(n, 'inv'),
   ir:(t, n, o) => { if (n) arg = { n, o }; goTab(t, 'sin_marcar'); },
   // Guardar una marca. resto = lo que sigue faltando de una orden en espera («Enviar así»).
@@ -905,7 +908,7 @@ function lista(kind) {
   let filtro = ['sin_marcar','no_cuadra','por_recibir',''].includes(listFilter) ? listFilter : 'sin_marcar';
   $('#m').innerHTML = `<p class="help">${bill ? '<b>Purchase orders (P.O.)</b>: lo que compramos. Si Zoho ya la recibió, sale marcada sola ✅. Marca las que faltan.' : '<b>Invoices</b>: marca cómo salió cada factura. Las que salieron bien: ☑️ elige varias y toca <b>Salieron completas</b>.'} Si Zoho no cuadra, la app te avisa.</p>
     ${bill ? '' : `<label class="cam" style="margin-bottom:10px">📄 Escanear papel nuevo <small>(la IA busca la factura sola)</small><input id="nuevo" type="file" accept="image/*" capture="environment"></label><div id="nst" class="m" style="margin-bottom:8px"></div>`}
-    <div class="chips" id="ch"></div>
+    ${bill ? '<div id="noll"></div>' : ''}<div class="chips" id="ch"></div>
     <div class="bar"><input id="q" type="search" placeholder="Buscar ${bill ? 'P.O., Bill o proveedor' : 'invoice, SO o cliente'}"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>
     <div id="multi" class="multi" hidden><span id="mn"></span><button class="link" id="mall">Elegir todas</button><button class="go" id="mok">✅ ${bill ? 'Llegaron completas' : 'Salieron completas'}</button></div>`;
   const sel = new Set();
@@ -958,7 +961,7 @@ function lista(kind) {
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
-  go();
+  go(); if (bill) { const ll = () => stock.llegadas($('#noll'), () => { go(); ll(); }); ll(); }
 }
 // Foto del papel → la IA lee el número → abre esa factura y pone la foto en el escáner, lista para Guardar.
 async function papelNuevo(f) {
@@ -1530,7 +1533,7 @@ function documento() {
         <table><tr><th>Visto</th><th>Producto</th><th>Cambio</th><th class="n">Cantidad</th><th class="n">Efecto</th></tr>${x.eventos.map(e => `<tr><td>${when(e.observed_at)}</td><td>${esc(e.name)}</td>
         <td>${esc(e.change)} ${e.old_status?esc(e.old_status)+'→':''}${esc(e.new_status||'')}</td><td class="n">${e.old_qty??'–'} → ${e.new_qty??'–'}</td><td class="n">${fmt(e.delta)}</td></tr>`).join('')}</table>
         </details>`;
-      if ($('#porec')) recibir.contraBill($('#porec'), rc.po, x.lineas);
+      if ($('#porec')) recibir.contraBill($('#porec'), rc.po, x.lineas, x.despacho?.marked_at);
       const setDv = on => async () => { try { await write('delivery', { kind:'inv', doc_id:d.doc_id, on }); await go(); } catch (e) { const el = $('#dst') || $('#pal'); if (el) el.insertAdjacentHTML('beforeend', `<p class="err">${esc(e.message)}</p>`); } };
       if ($('#dvy')) $('#dvy').onclick = setDv(true);
       if ($('#dvx')) $('#dvx').onclick = setDv(false);

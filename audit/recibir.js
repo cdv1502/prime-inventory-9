@@ -98,9 +98,10 @@ export function crearRecibir({ $, esc, nn, pl, when, rpc, imprimir }) {
   }
 
   // Cuando ya hay Bill: lo que se marcó al recibir contra lo que dice el Bill.
-  async function contraBill(el, po, lineas) {
+  async function contraBill(el, po, lineas, despues) {
     let v; try { v = await pide('ver', po); } catch { return; }
     if (!v?.marca || !document.body.contains(el)) return;
+    if (despues && Date.parse(despues) > Date.parse(v.marca.at)) return; // ya marcó el Bill después (llegó lo que faltaba)
     const suma = (xs, q) => xs.reduce((a, l) => { const k = l.item_id || l.name; const z = a.get(k) || { name:l.name, q:0 }; z.q += Number(q(l)); return a.set(k, z); }, new Map());
     const rev = v.marca.lineas.filter(l => l.llego != null), vino = suma(rev, l => l.llego), sin = new Set(v.marca.lineas.filter(l => l.llego == null).map(l => l.item_id || l.name)), bill = suma(lineas, l => l.qty);
     const dif = [...new Set([...vino.keys(), ...bill.keys()])].filter(k => !sin.has(k) && (vino.has(k) || !/^SERVICE/i.test(bill.get(k).name))).map(k => ({ name:(vino.get(k) || bill.get(k)).name, v:vino.get(k)?.q || 0, b:bill.get(k)?.q || 0 })).filter(d => d.v !== d.b);
