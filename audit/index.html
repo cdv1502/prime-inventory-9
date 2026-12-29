@@ -481,7 +481,7 @@ const pintaCopia = () => { const el = $('#cop'); if (!el) return; const de = e =
     : G.length ? `<p class="help">Preparando para Drive: ${s(G)}… No cierres Audit todavía.</p>` : E.length ? `<p class="help pos">Enviado a Drive: ${s(E)}. Tarda 1 o 2 minutos. Ya puedes cerrar Audit.</p>` : H.length ? `<p class="help pos">✓ Guardado en Drive: ${s(H)}</p>` : ''; };
 document.addEventListener('copia', pintaCopia);
 const pedidos = crearPedidos({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, ir:(t, n) => { if (n) arg = { n }; goTab(t, 'sin_marcar'); } });
-const recibir = crearRecibir({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc });
+const recibir = crearRecibir({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, imprimir:n => { arg = { n }; goTab('imprimir'); } });
 const simple = crear({ copia, pedidos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
   abrir:n => openDoc(n, 'inv'),
   ir:(t, n, o) => { if (n) arg = { n, o }; goTab(t, 'sin_marcar'); },

@@ -103,7 +103,7 @@ function avisoArriba(P, extras, { S, letra, nueva, number, enEspera }) {
   P[0] = { ...P[0], c:n.c, cx:n.cx }; if (sigue) P.splice(1, junta, sigue);
   if (!cabe) { const L = []; for (let i = 0; i < extras.length; i += 34) { const q = nueva(); caja(q.cx, 40, extras.slice(i, i + 34), titulo, `${number}${number ? ' · ' : ''}${va} with this order, but they are not in the list.`); L.push(q); } P.splice(1, 0, ...L); }
 }
-export async function hojasMarcadas(data, { lineas, marca, extras = [], directo = {}, pendiente = {}, bayonne = {}, number = '', enEspera = false, orden = false }) {
+export async function hojasMarcadas(data, { lineas, marca, extras = [], directo = {}, pendiente = {}, bayonne = {}, number = '', enEspera = false, orden = false, recibo = false }) {
   const lib = await import(PDFJS + 'pdf.min.mjs'); lib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
   const pdf = await lib.getDocument({ data }).promise, S = 200 / 72, P = [], M = Object.fromEntries((marca || []).map(m => [m.item_id, m]));
   let texto = '';
@@ -115,13 +115,13 @@ export async function hojasMarcadas(data, { lineas, marca, extras = [], directo 
       return { s:t.str.trim(), x, y:y - h * .8, w:t.width, h }; });
     texto += ' ' + it.map(t => t.s).join(' ');
     await pg.render({ canvasContext:cx, viewport:vp }).promise;
-    P.push({ c, cx, it, H:v1.height, W:v1.width, F:filasDe(it, orden ? 100 : 140) });
+    P.push({ c, cx, it, H:v1.height, W:v1.width, F:filasDe(it, orden || recibo ? 100 : 140) });
   }
   if (number && !texto.replace(/\s+/g, '').includes(number.replace(/\s+/g, ''))) throw new Error('Zoho mandó otro documento. No lo marqué.');
   const R = empareja(P.flatMap(p => p.F), lineas);
-  if (!R) throw new Error(`No pude ubicar cada producto con seguridad en ${orden ? 'esta orden' : 'este invoice'}, así que no puse marcas. Tu marca sí está guardada en Audit. Imprímelo desde Zoho y márcalo a mano.`);
+  if (!R) throw new Error(`No pude ubicar cada producto con seguridad en ${recibo ? 'esta P.O.' : orden ? 'esta orden' : 'este invoice'}, así que no puse marcas. Tu marca sí está guardada en Audit. Imprímelo desde Zoho y márcalo a mano.`);
   if (lineas.some(l => !M[l.item_id] || !igual(M[l.item_id].facturado, l.qty)) || (marca || []).some(m => !lineas.some(l => l.item_id === m.item_id)))
-    throw new Error(`El jefe cambió esta ${orden ? 'orden' : 'factura'} después de tu marca. Revísala primero y luego imprime.`);
+    throw new Error(`El jefe cambió esta ${recibo ? 'P.O.' : orden ? 'orden' : 'factura'} después de tu marca. Revísala primero y luego imprime.`);
   // Si un producto está en dos líneas, lo que salió se reparte de arriba a abajo.
   const queda = Object.fromEntries(lineas.map(l => [l.item_id, Number(M[l.item_id].salio)])), ult = {};
   for (const p of P) for (const f of p.F) if (R.get(f)) ult[R.get(f).l.item_id] = f;
@@ -129,9 +129,12 @@ export async function hojasMarcadas(data, { lineas, marca, extras = [], directo 
     const e = R.get(f); if (!e) continue;
     const id = e.l.item_id, m = M[id], sal = f === ult[id] ? queda[id] : Math.min(f.qty, queda[id]); queda[id] = +(queda[id] - sal).toFixed(3);
     const { cx } = p, t = (px, b = true) => { cx.font = `${b ? 'bold ' : ''}${px * S}px "DejaVu Sans", Verdana, Arial, sans-serif`; };
-    const bien = igual(sal, f.qty) && !m.cambio_por;
+    const bien = igual(sal, f.qty) && !m.cambio_por && !m.sinRevisar;
     const notas = [];
-    if (enEspera) { // todavía no salió nada: dice qué se espera y cómo va a salir
+    if (recibo) { // P.O.: lo que llegó del proveedor
+      if (m.sinRevisar) notas.push('NOT CHECKED');
+      else if (!bien) notas.push(sal > f.qty ? `RECEIVED ${f2(sal)} (ORDERED ${f2(f.qty)})` : sal === 0 ? 'NOT RECEIVED' : `RECEIVED ${f2(sal)} OF ${f2(f.qty)}`);
+    } else if (enEspera) { // todavía no salió nada: dice qué se espera y cómo va a salir
       const w = f === ult[id] ? Number(m.espera) || 0 : 0;
       if (m.cambio_por && f === ult[id]) notas.push(`SENDING INSTEAD: ${m.cambio_por} — ${f2(m.cambio_qty)}`);
       if (w) notas.push(`WAITING FOR ${f2(w)}${sal ? ` · ${f2(sal)} READY` : ''}`);
@@ -141,9 +144,10 @@ export async function hojasMarcadas(data, { lineas, marca, extras = [], directo 
     if (Number(pendiente[id]) > 0 && f === ult[id]) notas[0] = `${notas[0] ? notas[0] + ' · ' : ''}${f2(pendiente[id])} TO SHIP LATER`;
     if (Number(bayonne[id]) > 0 && f === ult[id]) notas.push(`${f2(bayonne[id])} FROM BAYONNE`);
     if (directo[id]) notas.push(`SHIPPED DIRECT BY SUPPLIER (${directo[id]})`);
-    if (!bien) { cx.save(); cx.globalCompositeOperation = 'multiply'; cx.fillStyle = '#d4d4d4'; cx.fillRect((f.x0 - 9) * S, (f.y - 4) * S, (f.x1 - f.x0 + 11) * S, (f.y1 - f.y + 4) * S); cx.restore(); }
+    if (!bien && !m.sinRevisar) { cx.save(); cx.globalCompositeOperation = 'multiply'; cx.fillStyle = '#d4d4d4'; cx.fillRect((f.x0 - 9) * S, (f.y - 4) * S, (f.x1 - f.x0 + 11) * S, (f.y1 - f.y + 4) * S); cx.restore(); }
     cx.fillStyle = '#000'; cx.strokeStyle = '#000'; cx.textBaseline = 'top';
-    if (bien) { // ✓ en la misma línea que la cantidad, en el hueco antes del precio; si el precio es muy largo, a la izquierda de la cantidad
+    if (m.sinRevisar) { /* sin marca: solo la nota */ }
+    else if (bien) { // ✓ en la misma línea que la cantidad, en el hueco antes del precio; si el precio es muy largo, a la izquierda de la cantidad
       const hueco = f.rx0 - f.qx1 - 8, k = hueco >= 9 ? Math.min(14, hueco) : 11, x = (hueco >= 9 ? f.qx1 + 4 + Math.min(5.4, (hueco - k) / 2) : f.qx0 - 4 - k) * S, y = (f.y + f.h * .5 - k * .37) * S, u = k * S / 15;
       cx.lineWidth = 2.4 * S * k / 14; cx.lineJoin = 'round'; cx.beginPath(); cx.moveTo(x, y + 6 * u); cx.lineTo(x + 5 * u, y + 11 * u); cx.lineTo(x + 15 * u, y); cx.stroke(); }
     else if (f.unidad) { // debajo de la cantidad dice CASE: el número va al lado, en el hueco antes del precio

@@ -2,13 +2,19 @@
 const { chromium, devices } = require('playwright'); const T = require('os').tmpdir();
 let bad = 0; const ok = (n, c, i = '') => { if (!c) bad++; console.log(c ? 'PASS' : 'FAIL', n, c ? '' : i); };
 const L = [['ADAL 250 BLUE MLN', 4], ['ADAL 250 CACTUS SPLASH', 5], ['ADAL 250 LOVE66', 45], ['ADAL 50 LOVE66', 15], ['ADAL KILO GUM MINT', 1]].map(([name, pedido], i) => ({ k: `${i}#1`, item_id: String(i), name, pedido }));
+// P.O. parecida a la de Zoho (5 productos, en 2 páginas) para probar las marcas.
+const HOJA = f => `<style>body{font:9px Arial;margin:0}td,th{padding:6px 5px;vertical-align:top;border-bottom:1px solid #ccc}.r{text-align:right}</style><h1 style="text-align:right">PURCHASE ORDER</h1><p style="text-align:right"># PO-01392</p><p>Prime Hookah<br>Vendor Address<br>ADALYA INC</p><table style="width:100%;border-collapse:collapse;margin-top:330px"><tr><th style="width:20px">#</th><th>Item &amp; Description</th><th class=r>Qty</th><th class=r>Rate</th><th class=r>Amount</th></tr>${f.map(([n, q], i) => `<tr${i === 3 ? ' style="break-before:page"' : ''}><td>${i + 1}</td><td>${n}</td><td class=r>${q.toFixed(2)}<br>CASE</td><td class=r style="width:70px">10.00</td><td class=r style="width:80px">${(q * 10).toFixed(2)}</td></tr>`).join('')}</table><p class=r>Total $700.00</p>`;
 (async () => {
-  const br = await chromium.launch(), cx = await br.newContext({ ...devices['Galaxy S9+'] }), pg = await cx.newPage(); const errs = []; pg.on('pageerror', e => errs.push(e.message));
-  const S = { polls: 0, marca: null, g: [], falla: false, otras: [], bill: false };
+  const br = await chromium.launch(), hp = await br.newPage(); await hp.setContent(HOJA(L.map(l => [l.name, l.pedido]))); const PDF = await hp.pdf({ format: 'A4', margin: { left: '36px', right: '36px', top: '36px', bottom: '40px' } });
+  const cx = await br.newContext({ ...devices['Galaxy S9+'] }), pg = await cx.newPage(); const errs = []; pg.on('pageerror', e => errs.push(e.message));
+  const S = { polls: 0, marca: null, g: [], falla: false, otras: [], pdf: [], cambio: null, bill: false };
+  await cx.route('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/*', r => r.fulfill({ status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: require('fs').readFileSync((process.env.PDFJS || __dirname + '/node_modules/') + 'pdfjs-dist/build/' + r.request().url().split('/').pop()) }));
+  await cx.addInitScript(() => { const f = CanvasRenderingContext2D.prototype.fillText; window.TX = []; CanvasRenderingContext2D.prototype.fillText = function (t, ...a) { window.TX.push(String(t)); return f.call(this, t, ...a); }; });
   await cx.route('https://atjrwishikmvbjnvwnrs.supabase.co/**', async r => {
     const q = r.request(), u = new URL(q.url()).pathname, j = (x, s = 200) => r.fulfill({ status: s, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(x) });
     if (u.endsWith('/token')) return j({ access_token: 't', refresh_token: 'r', expires_at: Date.now() / 1000 + 3600, user: { email: 'o' } });
     const b = q.postDataJSON?.() || {};
+    if (u.endsWith('audit-zoho-pdf')) { S.pdf.push(b); return r.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'X-Lineas', 'x-lineas': JSON.stringify((S.cambio || L).map(l => [l.item_id, l.pedido, 0])) }, body: PDF }); }
     if (u.endsWith('audit_po_por_llegar')) return j([{ po: 'PO-01392', vendor: 'ADALYA INC', date: '2026-12-27', borrador: false, cajas: 70, faltan: 70, marca: S.marca && { productos: 5, revisados: S.marca.lineas.filter(l => l.llego != null).length, distintos: S.marca.lineas.filter(l => l.llego != null && l.llego !== l.pedido).length } }]);
     if (u.endsWith('audit_po_recibo')) {
       const v = { po: 'PO-01392', vendor: 'ADALYA INC', date: '2026-12-27', lineas: L, leyendo: false, error: null, vieja: false, marca: S.marca };
@@ -39,9 +45,17 @@ const L = [['ADAL 250 BLUE MLN', 4], ['ADAL 250 CACTUS SPLASH', 5], ['ADAL 250 L
   await pg.dblclick('#pok'); await pg.waitForFunction(() => /Guardado ✓/.test(document.querySelector('#pok')?.textContent || ''));
   ok('guarda una vez, solo lo revisado', S.g.length === 1 && JSON.stringify(S.g[0].lineas) === '[{"k":"0#1","llego":4},{"k":"1#1","llego":0},{"k":"2#1","llego":43}]' && S.g[0].base === 0, JSON.stringify(S.g));
   ok('resumen de lo que falta', /Falta: ADAL 250 CACTUS SPLASH \(5\), ADAL 250 LOVE66 \(2\)/.test(await txt('#est')), await txt('#est'));
+  const guarda = async n => { const im = await pg.locator('#hojas img').evaluateAll(z => z.map(i => i.src)); im.forEach((x, i) => require('fs').writeFileSync(`${T}/${n}${i + 1}.png`, Buffer.from(x.split(',')[1], 'base64'))); return im.length; };
+  await pg.click('#pim'); await pg.waitForSelector('#pr', { timeout: 15000 }).catch(async () => console.log(await txt('#r'))); const tx = await pg.evaluate(() => window.TX.join('|'));
+  ok('imprime la original, 2 páginas, pide solo esa P.O.', await guarda('po_hoja') === 2 && JSON.stringify(S.pdf) === '[{"po":"PO-01392"}]', JSON.stringify(S.pdf));
+  ok('marcas en inglés', /NOT RECEIVED/.test(tx) && /RECEIVED 43 OF 45/.test(tx) && (tx.match(/NOT CHECKED/g) || []).length === 2 && !/SHIPPED/.test(tx), tx.slice(-300));
+  ok('avisa lo sin revisar', /2 productos sin revisar/.test(await txt('#r')));
+  await pg.click('#vf'); await pg.waitForSelector('#pl'); ok('vuelve a la P.O.', true);
+  S.cambio = L.map((l, i) => i ? l : { ...l, pedido: 9 }); await pg.click('#pim'); await pg.waitForSelector('#ot', { timeout: 15000 }); ok('si el jefe la cambió, no pone marcas', (await pg.locator('#hojas img').count()) === 0); S.cambio = null; await pg.click('#vf'); await pg.waitForSelector('#pl');
   await card('ADAL 50 LOVE66').locator('[data-c="otra"]').click(); await card('ADAL 50 LOVE66').locator('input').fill('16'); await card('KILO GUM').locator('[data-c="todo"]').click(); await pg.click('#pok'); await pg.waitForFunction(() => /Guardado ✓/.test(document.querySelector('#pok')?.textContent || ''));
   ok('sigue después y guarda encima', S.g.length === 2 && S.g[1].base === 1 && S.g[1].lineas.length === 5 && /Sobra: ADAL 50 LOVE66 \(1\)/.test(await txt('#est')));
-  await pg.click('#atras'); await pg.waitForSelector('[data-po]'); ok('Atrás vuelve a la lista y dice Revisada', /5 de 5 revisados/.test(await txt('[data-po]')) && /Revisada/.test(await txt('[data-po]')) && /3 no vinieron/.test(await txt('[data-po]')), await txt('[data-po]'));
+  ok('con cambios guardados se puede imprimir', !(await pg.isDisabled('#pim')));
+  await pg.click('nav [data-t="lista"]'); await pg.click('[data-ir="tab:llegadas"]'); await pg.waitForSelector('[data-po]'); ok('La lista dice Revisada', /5 de 5 revisados/.test(await txt('[data-po]')) && /Revisada/.test(await txt('[data-po]')) && /3 no vinieron/.test(await txt('[data-po]')), await txt('[data-po]'));
   await pg.click('nav button:has-text("Buscar")'); await pg.fill('#q', '01392'); await pg.click('#b'); await pg.waitForSelector('#r [data-po]'); await pg.click('#r [data-po]'); await pg.waitForSelector('#pl'); ok('también abre desde Buscar', true);
   S.bill = true; await pg.click('nav button:has-text("Buscar")'); await pg.fill('#q', '2300'); await pg.click('#b'); await pg.waitForSelector('#porec .card'); const c = await txt('#porec');
   ok('con el Bill: enseña lo que no coincide', /CACTUS SPLASH: el Bill dice 5, vinieron 0/.test(c) && /250 LOVE66: el Bill dice 45, vinieron 43/.test(c) && /50 LOVE66: el Bill dice 15, vinieron 16/.test(c) && !/BLUE MLN|SERVICE/.test(c) && /caja rota/.test(c), c);
