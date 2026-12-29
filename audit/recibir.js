@@ -3,7 +3,7 @@
 const K = 'audit.po.';
 const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
 
-export function crearRecibir({ $, esc, nn, pl, when, rpc }) {
+export function crearRecibir({ $, esc, nn, pl, when, rpc, imprimir }) {
   const pide = (op, po, x = {}) => rpc('audit_po_recibo', { op, p:{ po, ...x } });
   const lee = po => { try { return JSON.parse(localStorage.getItem(K + po)); } catch { return null; } };
 
@@ -33,7 +33,7 @@ export function crearRecibir({ $, esc, nn, pl, when, rpc }) {
     const cambia = () => { sucio = true; req.id = null; try { localStorage.setItem(K + v.po, JSON.stringify(S)); } catch { /* sin espacio: sigue en pantalla */ } pie(); };
 
     m.innerHTML = `<div class="card"><div class="t">${esc(v.po)} · ${esc(v.vendor)}</div><div class="m">${esc(v.date)} · ${pl(L.length, 'producto', 'productos')} · ${nn(L.reduce((a, l) => a + Number(l.pedido), 0))} cajas pedidas</div>
-        <div class="m" id="est"></div></div>
+        <div class="m" id="est"></div><button class="go" id="pim" style="width:100%;margin-top:10px">🖨️ Imprimir la P.O. con las marcas</button></div>
       ${v.vieja || v.leyendo || v.error ? `<p class="err">No pude ver si el jefe cambió esta P.O. hoy. Esta es la última lista que tengo.</p>` : ''}
       ${perdido ? '<p class="err">Esta P.O. se guardó en otro teléfono. Aquí ves esa versión.</p>' : ''}
       <p class="help">Marca cada producto cuando revises sus cajas. Esto no suma al conteo ni cambia Zoho.</p>
@@ -59,6 +59,7 @@ export function crearRecibir({ $, esc, nn, pl, when, rpc }) {
       const r = L.filter(l => llego(l) != null), f = r.filter(l => llego(l) < Number(l.pedido)), s = r.filter(l => llego(l) > Number(l.pedido));
       $('#mn').textContent = `${r.length} de ${L.length} revisados`;
       $('#pok').disabled = guardando || !sucio; $('#pok').textContent = guardando ? 'Guardando…' : sucio ? 'Guardar' : base || v.marca ? 'Guardado ✓' : 'Guardar';
+      $('#pim').hidden = !v.marca; $('#pim').disabled = sucio || guardando;
       $('#est').innerHTML = `${r.length ? `Vinieron <b>${nn(r.reduce((a, l) => a + llego(l), 0))}</b> cajas de lo revisado.` : ''}${f.length ? `<br>Falta: ${f.map(l => `${esc(l.name)} (${nn(l.pedido - llego(l))})`).join(', ')}` : ''}${s.length ? `<br>Sobra: ${s.map(l => `${esc(l.name)} (${nn(llego(l) - l.pedido)})`).join(', ')}` : ''}
         ${sucio ? '<br><b>Hay cambios sin guardar.</b>' : v.marca ? `<br>Guardado ${when(v.marca.at)}` : ''}`;
     };
@@ -79,6 +80,7 @@ export function crearRecibir({ $, esc, nn, pl, when, rpc }) {
     });
     $('#pq').oninput = () => { const w = $('#pq').value.toUpperCase().split(/\s+/).filter(Boolean);
       document.querySelectorAll('#pl [data-l]').forEach(el => { const n = L[el.dataset.l].name.toUpperCase().split(/\s+/); el.hidden = !w.every(x => n.some(y => y.startsWith(x))); }); };
+    $('#pim').onclick = () => imprimir(v.po);
     $('#pnota').oninput = () => { S.nota = $('#pnota').value; cambia(); };
     $('#pok').onclick = async () => {
       if (guardando) return;

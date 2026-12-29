@@ -447,16 +447,31 @@ export function crear(D) {
     const pdf = new File([pdfDe(H)], `${o.customer || ''} ${number}${falta ? ' missing items' : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim(), { type:'application/pdf' });
     return { x:{ doc:{ number, party:o.customer || '' } }, H, pdf, enEspera:false };
   }
+  // P.O. sin Bill: la hoja original de Zoho con lo que él marcó al recibir la mercancía.
+  async function armarPo(number) {
+    const v = await rpc('audit_po_recibo', { op:'ver', p:{ po:number } });
+    if (!v?.marca) throw new Error('Primero marca lo que vino y toca Guardar.');
+    const r = await fetch(`${config.url}/functions/v1/audit-zoho-pdf`, { method:'POST', headers:{ apikey:config.key, 'Content-Type':'application/json', Authorization:`Bearer ${await tok()}` }, body:JSON.stringify({ po:v.po }), signal:AbortSignal.timeout(90000) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'Zoho no dio la P.O. Prueba en un minuto.'); }
+    const Z = JSON.parse(r.headers.get('x-lineas') || '[]'), P = new Map(), M = new Map();
+    if (!Z.length || Z.some(([id]) => !id) || v.marca.lineas.some(m => !m.item_id)) throw new Error('Esta P.O. tiene una línea que Audit no conoce. Imprímela desde Zoho y márcala a mano. Tu marca sí está guardada.');
+    Z.forEach(([id, q], i) => { const l = P.get(id); if (l) l.qty += q; else P.set(id, { item_id:id, pos:i + 1, qty:q }); });
+    for (const m of v.marca.lineas) { const y = M.get(m.item_id) || { item_id:m.item_id, name:m.name, facturado:0, salio:0 }; y.facturado += Number(m.pedido); y.salio += Number(m.llego || 0); if (m.llego == null) y.sinRevisar = true; M.set(m.item_id, y); }
+    const marca = [...M.values()], sin = marca.filter(m => m.sinRevisar).length;
+    const H = await hojasMarcadas(new Uint8Array(await r.arrayBuffer()), { lineas:[...P.values()], marca, number:v.po, recibo:true });
+    const pdf = new File([pdfDe(H)], `${v.vendor || ''} ${v.po}${marca.some(m => m.salio !== m.facturado) ? ' missing items' : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim(), { type:'application/pdf' });
+    return { x:{ doc:{ number:v.po, party:v.vendor || '' } }, H, pdf, enEspera:false, aviso:`${sin ? `<b>${pl(sin, 'producto sin revisar sale', 'productos sin revisar salen')} como NOT CHECKED.</b> ` : ''}${v.marca.nota ? 'Tu nota no sale en la hoja.' : ''}` };
+  }
   async function imprimir(number) {
-    const so = /^SO-/i.test(number), volver = so ? 'Volver a las órdenes' : 'Volver a la factura', atras = () => so ? ir('ordenes') : abrir(number);
-    $('#m').innerHTML = `<div class="noprint" id="r"><p class="help">Trayendo ${so ? 'la orden' : 'el invoice'} original de Zoho…</p></div><div id="hojas"></div>`;
+    const po = /^PO-/i.test(number), so = po || /^SO-/i.test(number), volver = po ? 'Volver a la P.O.' : so ? 'Volver a las órdenes' : 'Volver a la factura', atras = () => po ? ir('recibir', number) : so ? ir('ordenes') : abrir(number);
+    $('#m').innerHTML = `<div class="noprint" id="r"><p class="help">Trayendo ${po ? 'la P.O.' : so ? 'la orden' : 'el invoice'} original de Zoho…</p></div><div id="hojas"></div>`;
     try {
-      const { x, H, pdf, enEspera } = await (so ? armarOrden(number) : arma(number));
+      const { x, H, pdf, enEspera, aviso } = await (po ? armarPo(number) : so ? armarOrden(number) : arma(number));
       if (!enEspera && !so) D.copia.revisa({ ahora:true, lista:{ id:x.despacho.id, pdf } });
       if (!$('#hojas')) return;
       $('#hojas').replaceChildren(...H.map((c, i) => { const im = new Image(); im.alt = `${x.doc.number}, página ${i + 1}`; im.src = c.toDataURL('image/png'); return im; }));
       const bPr = `<button class="sb ${enEspera ? '' : 'go2 '}big" id="pr">Imprimir</button>`, bWa = `<button class="sb ${enEspera ? 'go2 ' : ''}big" id="ws">Mandar por WhatsApp</button>`;
-      pinta(`<div class="card"><div class="t">${esc(x.doc.number)} · ${esc(x.doc.party)}${lugar(x.doc.number)}</div><div class="m">${pl(H.length, 'página', 'páginas')}. ${enEspera ? '✓ = listo. Línea gris = falta o cambió. Dice que la orden está en espera.' : '✓ = salió. Línea gris = no salió completo.'}</div>${enEspera ? bWa + bPr : bPr + bWa}<div id="wst"></div>${enEspera || so ? '' : copiaDe(x)}<button class="sb big" id="vf">${volver}</button></div>`);
+      pinta(`<div class="card"><div class="t">${esc(x.doc.number)} · ${esc(x.doc.party)}${lugar(x.doc.number)}</div><div class="m">${pl(H.length, 'página', 'páginas')}. ${enEspera ? '✓ = listo. Línea gris = falta o cambió. Dice que la orden está en espera.' : po ? '✓ = vino. Línea gris = no vino completo.' : '✓ = salió. Línea gris = no salió completo.'} ${aviso || ''}</div>${enEspera ? bWa + bPr : bPr + bWa}<div id="wst"></div>${enEspera || so ? '' : copiaDe(x)}<button class="sb big" id="vf">${volver}</button></div>`);
       $('#pr').onclick = async () => { await Promise.all([...document.querySelectorAll('#hojas img')].map(i => i.decode().catch(() => {}))); print(); };
       // Abre la lista de compartir del teléfono: él elige WhatsApp, el contacto, y envía. Audit no manda nada solo.
       $('#ws').onclick = async () => {
@@ -469,7 +484,7 @@ export function crear(D) {
       $('#vf').onclick = atras;
     } catch (e) {
       if (!$('#r')) return;
-      pinta(`<div class="card bad"><div class="t">No pude preparar ${so ? 'la orden' : 'el invoice'}</div><div class="m">${esc(/fetch|network/i.test(e.message) ? 'Sin internet. Tu marca ya está guardada. Prueba cuando vuelva la señal.' : e.message)}</div><button class="sb go2 big" id="ot">Probar otra vez</button><button class="sb big" id="vf">${volver}</button></div>`);
+      pinta(`<div class="card bad"><div class="t">No pude preparar ${po ? 'la P.O.' : so ? 'la orden' : 'el invoice'}</div><div class="m">${esc(/fetch|network/i.test(e.message) ? 'Sin internet. Tu marca ya está guardada. Prueba cuando vuelva la señal.' : e.message)}</div><button class="sb go2 big" id="ot">Probar otra vez</button><button class="sb big" id="vf">${volver}</button></div>`);
       $('#ot').onclick = () => imprimir(number); $('#vf').onclick = atras;
     }
   }
