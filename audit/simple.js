@@ -187,6 +187,7 @@ export function crear(D) {
     } catch (e) { if ($('#r')) pinta(`<p class="err">${esc(errTxt(e))}</p>`); return; }
     const d = x.doc, L = x.lineas, K = BORR + d.doc_id, base = x.despacho?.id ?? null, por = Object.fromEntries(L.map(l => [l.item_id, l]));
     const enEspera = p?.pendiente === 'esperando';
+    const corrige = enEspera && !paso; // orden en espera: cambiar cuántas cajas hay preparadas y dejarla otra vez en espera
     if (!$('#r')) return;
     if (!L.length) { pinta('<p class="err">Audit todavía no leyó los productos. Prueba en unos minutos.</p>'); return; }
     // S.c[item] = { t:'no'|'cant'|'cambio'|'falta'|'bay', salio, ci, cn, cq, espera, bay }   bay = cajas que se trajeron de Bayonne
@@ -201,7 +202,9 @@ export function crear(D) {
     let nota = '';
     if (previo) for (const [i, s] of Object.entries(previo)) { if (por[i] && Number(s) !== Number(por[i].qty)) S.c[i] = { t:Number(s) === 0 ? 'no' : 'cant', salio:Number(s) }; }
     if (previo) { S.ex = (fuera || []).filter(f => f.qty > 0); deBayonne(); }
-    else if (borr && borr.v === d.zoho_modified && borr.base === base) { S = borr.S; nota = 'Seguimos donde te quedaste.'; }
+    else if (borr && borr.v === d.zoho_modified && borr.base === base) { S = borr.S; nota = corrige ? 'Aquí están tus cambios. Todavía no se guardaron.' : 'Seguimos donde te quedaste.';
+      // En espera, menos cajas de un producto que falta = falta más. Si no, esa falta se perdería al guardar.
+      if (corrige) for (const f of p.lineas || []) { const l = por[f.item_id], c = S.c[f.item_id]; if (l && ['no', 'cant'].includes(c?.t) && c.salio < Number(l.qty)) S.c[f.item_id] = { t:'falta', espera:+(Number(l.qty) - c.salio).toFixed(3), salio:c.salio }; } }
     else { deLineas(enEspera && p.preparado?.length ? p.preparado : x.despacho?.lineas);
       if (enEspera) for (const f of p.lineas || []) if (por[f.item_id]) { const q = Number(f.qty_pendiente); S.c[f.item_id] = { t:'falta', espera:q, salio:Number(por[f.item_id].qty) - q }; }
       deBayonne();
@@ -244,25 +247,25 @@ export function crear(D) {
     const cajas = L.reduce((a, l) => a + Number(l.qty), 0);
     const cab = `<div class="card"><div class="t" style="font-size:20px">${esc(d.party)}${lugar(d.number)}</div><div class="m">${esc(d.number)}${d.refs ? ` · ${esc(d.refs)}` : ''} · ${pl(L.length, 'producto', 'productos')} · ${nn(cajas)} cajas</div>${d.status === 'draft' ? '<span class="tg z">Draft en Zoho</span>' : ''}</div>`;
     const duda = so ? aviso : dudas?.length ? `<div class="warnbox" style="margin-bottom:12px">❓ Audit no está seguro de: <b>${dudas.map(esc).join(', ')}</b>. Mira el papel y corrige la cantidad si hace falta.</div>` : '';
-    const txt = (l, c) => c.t === 'cambio' ? `Salió <b>${nn(c.salio)}</b> · se mandó <b>${esc(c.cn)} ${nn(c.cq)}</b>` : c.t === 'falta' ? `Falta por llegar <b>${nn(c.espera)}</b>` : c.t === 'bay' ? `${c.salio === Number(l.qty) ? '' : `${LA} pide ${nn(l.qty)} · `}Salió <b>${nn(c.salio)}</b> · <b>${nn(c.bay)}</b> de Bayonne` : `${LA} pide ${nn(l.qty)} · Salió <b>${nn(c.salio)}</b>`;
+    const txt = (l, c) => c.t === 'cambio' ? `Salió <b>${nn(c.salio)}</b> · se mandó <b>${esc(c.cn)} ${nn(c.cq)}</b>` : c.t === 'falta' ? `${corrige ? `Preparado <b>${nn(c.salio)}</b> de ${nn(l.qty)} · falta` : 'Falta por llegar'} <b>${nn(c.espera)}</b>` : c.t === 'bay' ? `${c.salio === Number(l.qty) ? '' : `${LA} pide ${nn(l.qty)} · `}Salió <b>${nn(c.salio)}</b> · <b>${nn(c.bay)}</b> de Bayonne` : `${LA} pide ${nn(l.qty)} · Salió <b>${nn(c.salio)}</b>`;
     const cambios = () => L.filter(l => S.c[l.item_id]);
     const faltan = () => L.filter(l => S.c[l.item_id]?.t === 'falta');
 
     function pasoLista() {
       const n = cambios().length + S.ex.length;
-      pinta(`${cab}${duda}${nota ? `<p class="help pos">${nota}</p>` : ''}<p class="help" style="font-size:15px">Toca el <b>✓</b> cuando lo pongas en la pallet. Si algo es distinto, toca el nombre.</p><p class="help pos" id="cta">${usaP() ? cuenta() : ''}</p>
+      pinta(`${cab}${duda}${nota ? `<p class="help pos">${nota}</p>` : ''}<p class="help" style="font-size:15px">${corrige ? 'Toca el producto que cambió y escribe cuántas cajas tienes ahora. Después toca <b>Guardar</b>, abajo.' : 'Toca el <b>✓</b> cuando lo pongas en la pallet. Si algo es distinto, toca el nombre.'}</p><p class="help pos" id="cta">${usaP() ? cuenta() : ''}</p>
         ${L.length > 12 ? '<input id="mq" type="search" placeholder="Buscar producto o número" style="width:100%;margin-bottom:10px">' : ''}
         ${lista(L.map((l, i) => { const c = S.c[l.item_id]; return `<div class="ro ck ${c ? 'cam2' : listo(l) ? 'puesto' : ''}" data-b="${esc(`${l.pos ?? i + 1} ${l.name} ${l.sku || ''}`.toLowerCase())}"><button class="tick ${c || listo(l) ? 'si' : ''}" data-ok="${esc(l.item_id)}" aria-pressed="${!!c || listo(l)}" aria-label="Cantidad correcta: ${esc(l.name)}"><span>${c?.t === 'falta' ? '…' : '✓'}</span></button><button class="ab" data-it="${esc(l.item_id)}"><span class="g"><span class="t">${l.pos ?? i + 1} · ${esc(l.name)}</span>${c ? `<span class="m">${txt(l, c)}</span>` : so ? `<span class="m">Pidió ${nn(l.qty)}</span>` : ''}</span><b class="q">${nn(c ? c.salio : l.qty)}</b><span class="x">›</span></button></div>`; }).join(''))}
         ${S.ex.length ? `<h2 class="gt">También salió<em>${S.ex.length}</em></h2>${lista(S.ex.map((e, i) => `<div class="ro"><span class="g"><span class="t">${esc(e.name)}</span><span class="m">No está en ${la}</span></span><b class="q">${nn(e.qty)}</b><button class="link" data-xq="${i}">Quitar</button></div>`).join(''))}` : ''}
         <p style="margin:14px 2px"><button class="link" id="mas1">➕ Salió un producto que no está en ${la}</button></p>
-        <div style="height:80px"></div><button class="fijo" id="listo">${n ? `Seguir · ${pl(n, 'cambio', 'cambios')}` : 'Listo · todo salió como dice'}</button>`);
+        <div style="height:80px"></div><button class="fijo" id="listo">${corrige && faltan().length ? 'Guardar y dejar en espera' : n ? `Seguir · ${pl(n, 'cambio', 'cambios')}` : 'Listo · todo salió como dice'}</button>`);
       nota = '';
       const busca = $('#mq'); if (busca) busca.oninput = () => { const w = busca.value.toLowerCase().split(/\s+/).filter(Boolean); document.querySelectorAll('#r [data-b]').forEach(b => { b.hidden = !w.every(z => b.dataset.b.includes(z)); }); };
       document.querySelectorAll('[data-it]').forEach(b => b.onclick = () => hoja(por[b.dataset.it]));
       document.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { const l = por[b.dataset.ok]; if (S.c[l.item_id]) return hoja(l);
         const si = !listo(l); marcaP(l, si); b.classList.toggle('si', si); b.parentElement.classList.toggle('puesto', si); b.setAttribute('aria-pressed', si); $('#cta').innerHTML = usaP() ? cuenta() : ''; });
       document.querySelectorAll('[data-xq]').forEach(b => b.onclick = () => { S.ex.splice(+b.dataset.xq, 1); guarda(); pasoLista(); });
-      $('#mas1').onclick = () => agrega(); $('#listo').onclick = () => { pasoFinal(); scrollTo(0, 0); };
+      $('#mas1').onclick = () => agrega(); $('#listo').onclick = () => { pasoFinal(); scrollTo(0, 0); if (corrige) $('#espera')?.click(); };
     }
     // Hoja de abajo: qué pasó con ese producto.
     const cierra = () => { $('#velo')?.remove(); $('#hoja')?.remove(); };
@@ -274,10 +277,16 @@ export function crear(D) {
     const mal = t => { $('#hst').innerHTML = `<span class="err">${t}</span>`; };
     function hoja(l) {
       const c = S.c[l.item_id], tit = `<div class="t" style="font-size:19px;font-weight:750">${esc(l.name)}</div><div class="m">${LA} pide ${nn(l.qty)}</div>`;
-      abreHoja(`${tit}<button class="sb ok" id="h0">✓ Cantidad correcta</button><button class="sb" id="h1">No salió</button><button class="sb" id="h2">Salió otra cantidad</button><button class="sb" id="h3">Se mandó otro producto</button>${v.bayonne ? '<button class="sb" id="h5">Se trajo de Bayonne</button>' : ''}${p?.liberado_at ? '' : '<button class="sb" id="h4">Falta por llegar</button>'}`);
-      $('#h0').onclick = () => { marcaP(l, true); pon(l, null); };
-      $('#h1').onclick = () => pon(l, { t:'no', salio:0 });
-      $('#h2').onclick = () => { abreHoja(`${tit}<p class="m" style="margin-top:12px">¿Cuántas cajas salieron?</p>${numero('hq', c?.t === 'cant' ? c.salio : nn(l.qty))}<button class="sb go2" id="hok">Guardar</button>`); conNumero(); $('#hq').select();
+      if (corrige) {
+        abreHoja(`${tit}<p class="m" style="margin-top:12px">¿Cuántas cajas tienes preparadas ahora?</p>${numero('hq', nn(c ? c.salio : l.qty))}<p class="m">Lo demás queda como «falta por llegar».</p><button class="sb go2" id="hok">Aceptar</button><button class="sb" id="h3">Se mandó otro producto</button>${v.bayonne ? '<button class="sb" id="h5">Se trajo de Bayonne</button>' : ''}`); conNumero(); $('#hq').select();
+        $('#hok').onclick = () => { const n = lee('hq'), t = Number(l.qty); if (n == null) return mal('Escribe un número.');
+          if (c?.t === 'cambio') return n === c.salio ? cierra() : mal('Este producto se cambió por otro. Toca «Se mandó otro producto» para corregirlo.');
+          if (c?.t === 'bay' && n === c.salio) return cierra();
+          pon(l, n === t ? null : n > t ? { t:'cant', salio:n } : { t:'falta', espera:+(t - n).toFixed(3), salio:n }); };
+      } else abreHoja(`${tit}<button class="sb ok" id="h0">✓ Cantidad correcta</button><button class="sb" id="h1">No salió</button><button class="sb" id="h2">Salió otra cantidad</button><button class="sb" id="h3">Se mandó otro producto</button>${v.bayonne ? '<button class="sb" id="h5">Se trajo de Bayonne</button>' : ''}${p?.liberado_at ? '' : '<button class="sb" id="h4">Falta por llegar</button>'}`);
+      if ($('#h0')) $('#h0').onclick = () => { marcaP(l, true); pon(l, null); };
+      if ($('#h1')) $('#h1').onclick = () => pon(l, { t:'no', salio:0 });
+      if ($('#h2')) $('#h2').onclick = () => { abreHoja(`${tit}<p class="m" style="margin-top:12px">¿Cuántas cajas salieron?</p>${numero('hq', c?.t === 'cant' ? c.salio : nn(l.qty))}<button class="sb go2" id="hok">Guardar</button>`); conNumero(); $('#hq').select();
         $('#hok').onclick = () => { const n = lee('hq'); if (n == null) return mal('Escribe un número.'); pon(l, n === Number(l.qty) ? null : { t:n === 0 ? 'no' : 'cant', salio:n }); }; };
       if ($('#h5')) $('#h5').onclick = () => { abreHoja(`${tit}<p class="m" style="margin-top:12px">¿Cuántas cajas trajiste de <b>Bayonne</b>?</p>${numero('hq', c?.t === 'bay' ? c.bay : nn(l.qty))}<p class="m" style="margin-top:12px">¿Cuántas salieron en total para el cliente?</p>${numero('hs', c?.t === 'bay' ? c.salio : nn(l.qty))}<button class="sb go2" id="hok">Guardar</button>`); conNumero();
         $('#hok').onclick = () => { const b = lee('hq'), s = lee('hs'); if (!b || s == null) return mal('Escribe cuántas cajas.'); if (b > s) return mal(`No pueden ser más de Bayonne (${nn(b)}) que las que salieron (${nn(s)}).`); pon(l, { t:'bay', salio:s, bay:b }); }; };
@@ -373,17 +382,22 @@ export function crear(D) {
     const F = (p?.lineas || []).filter(f => nom[f.item_id] && (f.modo === 'espera' || (f.modo === 'despues' && !f.salio_at)));
     if (['void', 'deleted'].includes(d.status)) { el.innerHTML = '<div class="card bad"><div class="t">Esta factura ya no vale en Zoho</div><div class="m">El jefe la borró o la anuló. Busca la nueva.</div></div>'; return; }
     if (p?.pendiente === 'esperando') {
-      const cj = x.lineas.reduce((a, l) => a + Number(l.qty), 0) - F.reduce((a, f) => a + Number(f.qty_pendiente), 0);
+      const cj = p.preparado?.length ? p.preparado.reduce((a, y) => a + Number(y.salio || 0) + (y.cambio_item_id ? Number(y.cambio_qty || 0) : 0) + (y.extra ? Number(y.qty || 0) : 0), 0)
+        : x.lineas.reduce((a, l) => a + Number(l.qty), 0) - F.reduce((a, f) => a + Number(f.qty_pendiente), 0);
+      let sinG = null; try { sinG = JSON.parse(localStorage.getItem(BORR + d.doc_id)); } catch { /* sin borrador */ }
+      if (sinG && (sinG.v !== d.zoho_modified || sinG.base !== (x.despacho?.id ?? null))) sinG = null;
       el.innerHTML = `<div class="card"><span class="tg z">Esperando mercancía${p.espera_desde ? ` · desde ${when(p.espera_desde)}` : ''}</span>
-        ${F.length ? `<div class="m" style="margin-top:8px"><b>Falta por llegar:</b></div>${F.map(f => `<div class="ro" style="padding:8px 0"><span class="g t">${esc(nom[f.item_id].name)}</span><b class="q">${nn(f.qty_pendiente)}</b></div>`).join('')}`
+        ${sinG ? `<div class="warnbox" style="margin:10px 0">⚠️ <b>Tienes cambios sin guardar</b> en este teléfono.<button class="sb go2 big" id="sgv" style="margin-top:10px">Ver y guardar</button><button class="link" id="sgn" style="display:block;margin:10px auto 0">No los quiero</button></div>` : ''}
+        ${F.length ? `<div class="m" style="margin-top:8px"><b>Falta por llegar:</b></div>${F.map(f => `<div class="ro" style="padding:8px 0"><span class="g"><span class="t">${esc(nom[f.item_id].name)}</span><span class="m">Preparado ${nn(Math.max(0, Number(nom[f.item_id].qty) - Number(f.qty_pendiente)))} de ${nn(nom[f.item_id].qty)}</span></span><b class="q">${nn(f.qty_pendiente)}</b></div>`).join('')}`
           : '<div class="m" style="margin-top:8px">Todavía no anotaste qué producto falta.</div>'}
         ${bay}<div class="m">${F.length ? `Ya preparado: <b>${nn(cj)} cajas</b>. ` : ''}Siguen en el warehouse: en el conteo oficial <b>sí se cuentan</b>.</div>
         <button class="sb ok big" id="lleg">Ya llegó</button>${F.length ? '<button class="sb big" id="asi">Enviar así</button><button class="sb big" id="wa">Mandar por WhatsApp</button>' : ''}
-        <button class="link" id="cfa" style="display:block;margin:12px auto 0">${F.length ? 'Cambiar lo que falta' : 'Anotar lo que falta'}</button></div>`;
+        ${sinG ? '' : `<button class="sb big" id="cfa">${F.length ? 'Cambiar lo preparado' : 'Anotar lo que falta'}</button>`}</div>`;
       $('#lleg').onclick = () => ir('marcar', d.number, { paso:'llego' });
       if ($('#asi')) $('#asi').onclick = () => ir('marcar', d.number, { paso:'asi' });
       if ($('#wa')) $('#wa').onclick = () => ir('imprimir', d.number);
-      $('#cfa').onclick = () => ir('marcar', d.number);
+      for (const b of ['#cfa', '#sgv']) if ($(b)) $(b).onclick = () => ir('marcar', d.number);
+      if ($('#sgn')) $('#sgn').onclick = () => { localStorage.removeItem(BORR + d.doc_id); tarjeta(el, x); };
       return;
     }
     const m = x.despacho;
