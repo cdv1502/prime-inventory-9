@@ -93,7 +93,7 @@ export function crear(D) {
   }
 
   function mas() {
-    const L = [['clipboard-list', 'Reporte para el jefe', 'Casos y facturas para corregir', 'reporte'], ['book-open-text', 'Lo que Audit hizo solo', 'Con el porqué y Deshacer', 'hecho'],
+    const L = [['clipboard-list', 'Informe semanal', 'Lo que el jefe debe corregir en Zoho', 'reporte'], ['book-open-text', 'Lo que Audit hizo solo', 'Con el porqué y Deshacer', 'hecho'],
       ['package', 'Conteo oficial', 'Lo que se movió en Zoho mientras cuentas', 'conteo'], ['square-check', '¿Zoho quedó igual al conteo?', '', 'cuadre'],
       ['file-pen-line', 'Órdenes sin factura', 'Sales Orders y facturas en Draft', 'ordenes'], ['circle-plus', 'Agregados a mano', 'Falta que el jefe los ponga en Zoho', 'agregados'],
       ['package', 'Productos para contar', 'Los que no cuadraron al preparar una orden', 'contar'], ['folder-open', 'Casos', '', 'casos'], ['bell', 'Alertas de Zoho', 'Solo lo raro desde el conteo', 'alertas'],
