@@ -50,3 +50,6 @@ Sobre la copia local con `sql/2026-12-22_pruebas_estrictas_2.sql`. Comparan lo q
 2. `node tests/lab/sql/simulador.js <semilla> <n> <db>`: órdenes al azar, una por una (`DIF=4` agrega faltantes viejos). `silent` = la app se equivocó sin preguntar.
 3. `node tests/lab/sql/ensayo_conteo.js <semilla> <db>`: conteo completo, 24 órdenes cruzadas en 60 productos, y el jefe aplica el ajuste. `TARDE=1` = siguen llegando cambios después del ajuste. `VER=1` = detalle.
 Queda un caso que no se puede adivinar: que ya faltaran justo las mismas cajas que pide una orden sin preparar.
+
+## P.O. sin Bill («Por llegar»)
+Copia local + `sql/2026-12-29_audit_po_sin_bill.sql`, luego `tests/lab/sql/po_sin_bill.sql`: qué P.O. salen, y qué pasa con el conteo si la mercancía llega con el conteo abierto (Bill antes o después del ajuste).
