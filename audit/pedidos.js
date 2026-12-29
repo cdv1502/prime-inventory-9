@@ -54,7 +54,7 @@ export function hojasPedido(x) {
 const archivo = x => new File([pdfDe(hojasPedido(x))], `${x.cliente} order ${fecha(x.creado).split(',')[0]}${anterior(x) ? ' UPDATE' : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim(), { type:'application/pdf' });
 
 export function crearPedidos(D) {
-  const { $, esc, nn, pl, when, rpc, ir } = D;
+  const { $, esc, nn, pl, when, rpc, ir, fotos } = D;
   const llama = (op, p = {}) => rpc('audit_pedidos', { op, p });
   const lee = id => { try { return JSON.parse(localStorage.getItem(K + id)); } catch { return null; } };
   const guardaB = b => { try { localStorage.setItem(K + b.id, JSON.stringify(b)); } catch { /* sin espacio */ } };
@@ -129,8 +129,8 @@ export function crearPedidos(D) {
         <p style="margin:14px 2px"><button class="link" id="fuera">${b.rev ? 'No guardar estos cambios' : 'Borrar este pedido'}</button></p><div id="est"></div><div style="height:80px"></div><button class="fijo" id="fin">Terminar</button>`);
       const cambio = () => { guardaB(b); lineas(); };
       const lineas = () => {
-        $('#plin').innerHTML = b.lineas.length ? `<h2 class="gt">En el pedido<em>${b.lineas.length}</em></h2><div class="lst">${b.lineas.map((l, i) => `<button class="ro ${cant(l) ? 'cam2' : ''}" data-l="${i}"><span class="g"><span class="t">${esc(l.name)}</span><span class="m">${[cant(l), l.item_id ? '' : 'Escrito a mano'].filter(Boolean).join(' · ')}</span></span><b class="q">${nn(l.salio)}</b><span class="x">›</span></button>`).join('')}</div><p class="help">Toca un producto si se lleva menos, o para quitarlo.</p>` : '<p class="help" style="margin-top:14px">Todavía no hay productos.</p>';
-        document.querySelectorAll('[data-l]').forEach(o => { o.onclick = () => toca(b.lineas[+o.dataset.l]); });
+        $('#plin').innerHTML = b.lineas.length ? `<h2 class="gt">En el pedido<em>${b.lineas.length}</em></h2><div class="lst">${b.lineas.map((l, i) => `<button class="ro ${cant(l) ? 'cam2' : ''}" data-l="${i}">${fotos.hueco(l.item_id, l.name)}<span class="g"><span class="t">${esc(l.name)}</span><span class="m">${[cant(l), l.item_id ? '' : 'Escrito a mano'].filter(Boolean).join(' · ')}</span></span><b class="q">${nn(l.salio)}</b><span class="x">›</span></button>`).join('')}</div><p class="help">Toca un producto si se lleva menos, o para quitarlo.</p>` : '<p class="help" style="margin-top:14px">Todavía no hay productos.</p>';
+        fotos.pinta($('#plin')); document.querySelectorAll('[data-l]').forEach(o => { o.onclick = () => toca(b.lineas[+o.dataset.l]); });
       };
       const toca = l => hoja(l.name, [['¿Cuántas pidió?', l.pidio], ['¿Cuántas se lleva?', l.salio]], ([p, s]) => { if (!p && !s) return 'Si no va, toca «Quitar del pedido».'; l.pidio = p; l.salio = s; cierra(); cambio(); },
         () => { b.lineas.splice(b.lineas.indexOf(l), 1); cierra(); cambio(); });
@@ -141,8 +141,8 @@ export function crearPedidos(D) {
         const v = q.value.replace(/\s+/g, ' ').trim(); if (v.length < 2) return;
         let xs = [], er = ''; try { xs = await llama('buscar', { q:v }); } catch (e) { er = errTxt(e); }
         if (z !== k || !q.isConnected) return;
-        $('#pres').innerHTML = `${er ? `<p class="err">${esc(er)}</p>` : ''}${xs.length ? `<div class="lst" style="margin-top:8px">${xs.map((i, j) => `<button class="ro" data-o="${j}"><span class="g"><span class="t">${esc(i.name)}</span><span class="m">${i.stock == null ? '' : `Zoho dice que hay ${nn(i.stock)}`}</span></span><span class="x">›</span></button>`).join('')}</div>` : er ? '' : '<p class="help">No está en Zoho.</p>'}<p style="margin:10px 2px"><button class="link" id="txt">Agregar «${esc(v)}» escrito a mano</button></p>`;
-        $('#pres').querySelectorAll('[data-o]').forEach(o => { o.onclick = () => agrega(xs[+o.dataset.o]); }); $('#txt').onclick = () => agrega({ item_id:null, name:v.slice(0, 120) });
+        $('#pres').innerHTML = `${er ? `<p class="err">${esc(er)}</p>` : ''}${xs.length ? `<div class="lst" style="margin-top:8px">${xs.map((i, j) => `<button class="ro" data-o="${j}">${fotos.hueco(i.item_id, i.name)}<span class="g"><span class="t">${esc(i.name)}</span><span class="m">${i.stock == null ? '' : `Zoho dice que hay ${nn(i.stock)}`}</span></span><span class="x">›</span></button>`).join('')}</div>` : er ? '' : '<p class="help">No está en Zoho.</p>'}<p style="margin:10px 2px"><button class="link" id="txt">Agregar «${esc(v)}» escrito a mano</button></p>`;
+        fotos.pinta($('#pres')); $('#pres').querySelectorAll('[data-o]').forEach(o => { o.onclick = () => agrega(xs[+o.dataset.o]); }); $('#txt').onclick = () => agrega({ item_id:null, name:v.slice(0, 120) });
       }, 300); };
       $('#ccl').onclick = () => cliente(b);
       seguro($('#fuera'), () => { olvida(b.id); if (b.rev && S) ver(S); else ir('lista'); });

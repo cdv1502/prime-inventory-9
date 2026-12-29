@@ -265,6 +265,14 @@
   .fijo { position:fixed; left:16px; right:16px; bottom:calc(var(--navh) + 12px); z-index:9; min-height:54px; border:0; border-radius:18px; background:var(--grn); color:#fff; font:inherit; font-size:17px; font-weight:750; box-shadow:0 6px 18px rgba(14,42,71,.25); cursor:pointer; }
   #hojas img { display:block; width:100%; max-width:760px; margin:12px auto; border:1px solid var(--line); background:#fff; }
   @media (min-width:900px) { .stop { margin:-19px -28px 18px; padding:12px 30px 26px; border-radius:0 0 0 30px; } .fijo { left:240px; right:28px; } .hoja { left:50%; right:auto; bottom:auto; top:50%; width:460px; transform:translate(-50%,-50%); border-radius:26px; } :is(body[data-t=hoy], body[data-t=lista], body[data-t=marcar], body[data-t=hecho], body[data-t=imprimir], body[data-t=pedido]) #r > :not(.stop), body[data-t=hoy] #m > .cam, #drv, body[data-t=mas] #m { max-width:900px; } }
+  /* Nombre de la pantalla, fotos y grupos */
+  .tit { font-size:23px; font-weight:800; letter-spacing:-.01em; line-height:1.2; margin:6px 18px 0; overflow-wrap:anywhere; } @media (min-width:900px) { .tit { margin:14px 28px 0; font-size:26px; } } @media print { .tit { display:none; } }
+  .fo { flex:none; width:58px; height:58px; padding:2px; border:1px solid var(--line); border-radius:12px; background:#fff; display:grid; place-items:center; overflow:hidden; color:#A9B6C4; --is:24px; font:inherit; } button.fo { cursor:pointer; } .fo img { width:100%; height:100%; object-fit:contain; display:block; min-height:0; }
+  .ro.ck .fo { align-self:center; margin:8px 0; } .ro.ck .ab { padding-left:11px; } @media (max-width:560px) { .ro.ck .tick { width:50px; } .ro.ck .ab { padding:12px 14px 12px 10px; gap:8px; } .ro.ck .x { display:none; } .ro.ck .q { min-width:24px; } .ro.ck .fo { width:54px; height:54px; } } .ro > .fo { margin:-4px 0; }
+  .gh { display:flex; justify-content:space-between; gap:10px; background:var(--soft); padding:9px 16px; font-size:14px; font-weight:750; border-top:4px solid var(--ink); } .gh:first-child { border-top:0; } .gh[hidden] { display:none; } .gh span:last-child { color:var(--mut); font-weight:700; white-space:nowrap; } .gh.car { background:#0E2A47; color:#fff; } .gh.car span:last-child { color:#fff; }
+  .hti { display:flex; gap:14px; align-items:center; } .hti .fo { width:84px; height:84px; } .hti > div { min-width:0; } .opt.cf { display:flex; align-items:center; gap:10px; } .opt.cf .fo { width:46px; height:46px; }
+  .fogr { position:fixed; inset:0; z-index:40; background:rgba(14,34,56,.72); display:grid; place-items:center; padding:18px; } .foc { background:#fff; color:#0E2238; border-radius:22px; padding:16px; width:100%; max-width:460px; } .foi { aspect-ratio:1; display:grid; place-items:center; margin-top:10px; --is:60px; color:#A9B6C4; min-height:0; } .foi img { width:100%; height:100%; max-height:60vh; object-fit:contain; min-height:0; }
+  .alc { padding:13px 16px; border-bottom:1px solid var(--line); } .alc .t { font-weight:750; font-size:16px; } .alc .m { color:var(--mut); font-size:13.5px; } .alc .link { margin-top:4px; min-height:32px; } .otros2 > summary { list-style:none; } .al .ro { --is:24px; }
   @media print { @page { margin:0; } body[data-t=imprimir] main { padding:0; max-width:none; } body[data-t=imprimir] #app > p { display:none; } #hojas img { width:100vw; max-width:none; height:auto; max-height:100vh; object-fit:contain; margin:0; border:0; break-after:page; break-inside:avoid; } #hojas img:last-child { break-after:auto; } }
 </style>
 </head>
@@ -279,6 +287,8 @@ import { crear, corto } from './simple.js';
 import { crearPedidos } from './pedidos.js';
 import { crearRecibir } from './recibir.js';
 import { crearStock } from './stock.js';
+import { crearFotos } from './fotos.js';
+import { crearAlertas } from './alertas.js';
 import { crearCopia, entregar, esCopia } from './copia.js';
 const SESSION = 'audit.session'; // separada de Prime Inventory: en un teléfono prestado, cada app tiene su propia cuenta
 const $ = s => document.querySelector(s);
@@ -418,14 +428,6 @@ function traerDeDrive(onMsg) {
   })().finally(() => { setTimeout(() => { importando = null; }, 1000); });
   return importando;
 }
-const TIPOS = {
-  no_cuadra_con_despacho: 'Factura no cuadra con lo que salió',
-  cambio_sin_documento: 'Cambio sin documento',
-  documento_editado: 'Documento editado o anulado',
-  mismo_cliente_misma_cantidad_24h: 'Posible duplicado',
-  factura_draft_vieja: 'Factura en Draft vieja',
-  negativo: 'Saldo negativo',
-};
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
 let tab = 'hoy', arg = null, docKind = null, added = new Set(), listFilter = 'sin_marcar', inputsChanged = () => {};
 const EST = { completo:'✅ Salió completo', falto:'⚠️ Faltó algo', cambio:'🔄 Se cambió un producto' };
@@ -455,20 +457,24 @@ function atras(delNavegador) {
   volviendo = true; retorno = p.x || null; tab = p.tab; listFilter = p.f; docKind = p.k; shown = null; shell(); volviendo = false; retorno = null;
 }
 const NAVI = { hoy:'house', lista:'receipt-text', documento:'search', mas:'clipboard-list' };
-const SECCION = { despachos:'lista', llegadas:'lista', todas:'lista', marcar:'lista', imprimir:'lista', pedido:'lista', recibir:'lista', revisar:'hoy', clasico:'mas', hecho:'mas', casos:'mas', alertas:'mas', depurar:'mas', ocultos:'mas', producto:'mas', historia:'mas', reporte:'mas', contar:'mas', conteo:'mas', cuadre:'mas', ordenes:'mas', agregados:'mas' };
+const SECCION = { despachos:'lista', llegadas:'lista', todas:'lista', marcar:'lista', imprimir:'lista', pedido:'lista', recibir:'lista', hecho:'mas', casos:'mas', alertas:'mas', depurar:'mas', ocultos:'mas', producto:'documento', credito:'mas', reporte:'mas', contar:'mas', conteo:'mas', cuadre:'mas', ordenes:'mas', agregados:'mas' };
+// Nombre de cada pantalla, siempre arriba. Hoy no lleva: ya empieza con su cuadro grande.
+const TIT = { lista:'Órdenes', documento:'Buscar', mas:'Más', hecho:'Lo que Audit hizo solo', reporte:'Reporte para el jefe', conteo:'Conteo oficial', cuadre:'¿Zoho quedó igual al conteo?', ordenes:'Órdenes sin factura', agregados:'Agregados a mano', contar:'Productos para contar', casos:'Casos', alertas:'Alertas de Zoho', depurar:'Limpiar productos', ocultos:'Productos ocultos', credito:'Crédito de la IA',
+  producto:'Producto', marcar:'Preparar la orden', imprimir:'Imprimir', pedido:'Pedido', recibir:'Recibir una P.O.', llegadas:'Compras (P.O.)', todas:'Todas las facturas', despachos:'Marcar varias facturas' };
+const titulo = t => { const e = $('#tit'); if (e) e.textContent = t; };
 function shell() {
   document.body.dataset.t = tab; document.body.dataset.s = SECCION[tab] || tab;
   if (shown && !volviendo && !['marcar','imprimir','pedido','recibir'].includes(shown.tab) && (shown.tab !== tab || tab === 'documento')) { pila.push(shown); history.pushState({ n:pila.length }, ''); }
   shown = { tab, f:listFilter, k:docKind };
   document.body.style.overflow = '';
   $('#app').innerHTML = `<nav>${[['hoy','Hoy'],['lista','Órdenes'],['documento','Buscar'],['mas','Más']].map(([k,l]) =>
-    `<button data-t="${k}" class="${k===(SECCION[tab]||tab)?'on':''}"><i class="ic i-${NAVI[k]}"></i>${l}</button>`).join('')}</nav>${tab !== 'hoy' || pila.length ? '<button class="atras" id="atras">← Atrás</button>' : ''}<main id="m"></main>
+    `<button data-t="${k}" class="${k===(SECCION[tab]||tab)?'on':''}"><i class="ic i-${NAVI[k]}"></i>${l}</button>`).join('')}</nav>${tab !== 'hoy' || pila.length ? '<button class="atras" id="atras">← Atrás</button>' : ''}${TIT[tab] ? `<h2 class="tit" id="tit">${TIT[tab]}</h2>` : ''}<main id="m"></main>
     <p class="help" style="text-align:center;margin:18px 0 28px">${esc(sess()?.email || '')} · <button class="link" id="salir">Cerrar sesión</button></p>`;
   $('#salir').onclick = salir;
   if ($('#atras')) $('#atras').onclick = () => atras(false);
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => goTab(b.dataset.t, 'sin_marcar'));
   ({ hoy, lista:() => simple.ordenes(), mas:() => simple.mas(), hecho:() => simple.hecho(), marcar:() => simple.marcar(arg.n, arg.o), imprimir:() => simple.imprimir(arg.n), pedido:() => pedidos.pantalla(arg.n), recibir:() => recibir.pantalla(arg.n), contar:() => stock.contar(), todas:() => { listFilter = ''; lista('inv'); },
-    clasico, despachos, llegadas, casos, reporte, alertas, producto, documento, conteo, depurar, ocultos, ordenes, historia, agregados, cuadre, revisar })[tab]();
+    despachos, llegadas, casos, reporte, alertas:() => alertas(), producto, documento, conteo, depurar, ocultos, ordenes, agregados, cuadre, credito })[tab]();
 }
 // ---- A dónde va cada orden: ciudad y estado de entrega (Delivery To) de Zoho ----
 let LUG = {}, lugAt = 0;
@@ -482,10 +488,12 @@ const pintaCopia = () => { const el = $('#cop'); if (!el) return; const de = e =
   el.innerHTML = !palCfg() ? '<p class="help">Este equipo no está conectado a Drive: no guarda los invoices ahí. <a href="../pallet/">Conectar</a></p>' : F.length ? `<div class="warnbox">Falta guardar en Drive: <b>${s(F)}</b>. ${esc(F[0].msg)} <button class="link" data-cre>Probar otra vez</button></div>`
     : G.length ? `<p class="help">Preparando para Drive: ${s(G)}… No cierres Audit todavía.</p>` : E.length ? `<p class="help pos">Enviado a Drive: ${s(E)}. Tarda 1 o 2 minutos. Ya puedes cerrar Audit.</p>` : H.length ? `<p class="help pos">✓ Guardado en Drive: ${s(H)}</p>` : ''; };
 document.addEventListener('copia', pintaCopia);
-const pedidos = crearPedidos({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, ir:(t, n) => { if (n) arg = { n }; goTab(t, 'sin_marcar'); } });
+const fotos = crearFotos({ esc, rpc, tok, config:CONFIG });
+const alertas = crearAlertas({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, fotos, abrir:(n, k) => openDoc(n, k), producto:(i, n) => verProducto(i, n), ir:t => goTab(t) });
+const pedidos = crearPedidos({ fotos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, ir:(t, n) => { if (n) arg = { n }; goTab(t, 'sin_marcar'); } });
 const recibir = crearRecibir({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, imprimir:n => { arg = { n }; goTab('imprimir'); } });
 const stock = crearStock({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, write, recibirPo:n => { arg = { n }; goTab('recibir'); }, abrirBill:n => openDoc(n, 'bill') });
-const simple = crear({ stock, copia, pedidos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
+const simple = crear({ fotos, stock, copia, pedidos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
   abrir:n => openDoc(n, 'inv'),
   ir:(t, n, o) => { if (n) arg = { n, o }; goTab(t, 'sin_marcar'); },
   // Guardar una marca. resto = lo que sigue faltando de una orden en espera («Enviar así»).
@@ -508,32 +516,6 @@ async function avisosHoy() {
   for (let i = 0; i < 100 && !$('#avisos') && tab === 'hoy'; i++) await new Promise(r => setTimeout(r, 200)); // espera a que pinte Hoy
   const el = $('#avisos'); if (!el || tab !== 'hoy') return;
   el.innerHTML = h; el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => goTab(b.dataset.a.split(':')[0], '')); if (poco) conectarCredito();
-}
-async function alertas() {
-  $('#m').innerHTML = `<p class="help">Lo que puede descuadrar el inventario. "Cambio sin documento" significa que Zoho cambió la cantidad y no encontramos ninguna factura, Bill o ajuste que lo explique (por ejemplo, un documento borrado).</p>
-    <div class="bar"><button class="chip" id="dep">🧹 Limpiar productos</button><button class="chip" id="ocu">🙈 Ocultos</button></div>
-    <div class="bar"><select id="ti"><option value="">Todas</option>${Object.entries(TIPOS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
-    <input id="q" type="search" placeholder="Buscar producto o documento"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>`;
-  const go = async () => {
-    try {
-      const rows = await read('alertas', { q:$('#q').value, ...( $('#ti').value ? { tipo:$('#ti').value } : {}) });
-      $('#r').innerHTML = rows.length ? rows.map(a => `<div class="card"><span class="tag ${a.tipo}">${TIPOS[a.tipo]||a.tipo}</span>
-        <span class="m">${when(a.cuando)}</span><div class="t">${a.producto ? `<button class="link" data-p="${esc(a.producto)}">${esc(a.producto)}</button>` : ''}
-        ${a.cantidad!=null ? ` <span class="num ${a.cantidad<0?'neg':'pos'}">${fmt(a.cantidad)}</span>`:''}</div><div class="m">${esc(a.detalle)}</div>
-        ${a.item_id ? `<div style="margin-top:6px"><button class="link" data-h="${esc(a.item_id)}" data-n="${esc(a.producto||'')}">🙈 Ocultar este producto</button></div>` : ''}</div>`).join('')
-        : '<p class="help">No hay alertas con ese filtro.</p>';
-      document.querySelectorAll('[data-h]').forEach(b => b.onclick = () => {
-        const box = b.parentElement;
-        box.innerHTML = `<p class="help" style="margin:0 0 6px">¿Por qué ocultar <b>${esc(b.dataset.n)}</b>? Si lo van a volver a traer, no lo ocultes.</p>
-          <div class="bar"><button class="chip" data-m="administrativo">Administrativo</button><button class="chip" data-m="no_vuelve">Ya no vuelve</button><button class="link" data-x>Cancelar</button></div>`;
-        box.querySelector('[data-x]').onclick = go;
-        box.querySelectorAll('[data-m]').forEach(m => m.onclick = async () => { try { await write('ocultar', { items:[b.dataset.h], motivo:m.dataset.m }); go(); } catch (e) { alert(e.message); } });
-      });
-      document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { tab='producto'; shell(); $('#q').value=b.dataset.p; $('#b').click(); });
-    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
-  };
-  $('#dep').onclick = () => goTab('depurar'); $('#ocu').onclick = () => goTab('ocultos');
-  $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); }; $('#ti').onchange = go; go();
 }
 // ---- Limpiar alertas: ocultar productos administrativos o que ya no vuelven ----
 const MOTIVO = { administrativo:'Administrativo (no es físico)', no_vuelve:'Ya no vuelve' };
@@ -630,50 +612,6 @@ function revisaDrive() {
       sessionStorage.setItem(DRV_AV, JSON.stringify({ sueltos:r.sueltos, sinFactura:r.sinFactura })); pintaDrive(); })
     .catch(e => { const el = $('#drv'); if (el) el.innerHTML = `<p class="help err">No pude revisar Drive: ${esc(e.message)}</p>`; });
 }
-function clasico() {
-  $('#m').innerHTML = `<div id="drv"></div><div id="r">Cargando…</div>`;
-  pintaDrive();
-  revisaDrive();
-  (async () => {
-    try {
-      const s = await read('estado');
-      const tile = (n, label, sub, act, bad, ico) => `<button class="tile ${bad && n ? 'bad' : ''}" data-a="${act}"><i class="ic i-${ico}"></i><span class="big">${n ?? 0}</span><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</button>`;
-      const cc = await rpc('audit_conteo', { op:'estado', p:{} }).catch(() => null);
-      const conteoBox = cc?.campana && cc.campana.status !== 'closed' ? `<button class="card ${cc.pendientes ? 'bad' : ''}" data-a="conteo:" style="width:100%;text-align:left;font:inherit;cursor:pointer">
-          <div class="t">📦 Conteo «${esc(cc.campana.name)}» abierto</div>
-          <div class="m">${cc.productos.length ? `${cc.productos.length} producto${cc.productos.length>1?'s':''} se movieron en Zoho después del corte${cc.pendientes ? ` · <b>${cc.pendientes} por decidir</b>` : ''}.` : '✅ Nada se movió en Zoho desde el corte.'} Toca para ver.</div></button>` : '';
-      const cu = await rpc('audit_cuadre', { op:'resumen', p:{} }).catch(() => null);
-      const cr = await rpc('audit_credito', { op:'estado', p:{} }).catch(() => null);
-      const so = await rpc('audit_ordenes', { op:'estado', p:{} }).catch(() => null);
-      const soBox = !so ? '' : `<button class="card ${so.conectado && so.ordenes ? 'bad' : ''}" data-a="ordenes:" style="width:100%;text-align:left;font:inherit;cursor:pointer">
-          <div class="t">📝 Órdenes sin factura${so.conectado ? `: <b>${so.ordenes}</b>` : ''}</div>
-          <div class="m">${so.conectado ? (so.ordenes ? 'Sales Orders o facturas en Draft. Zoho todavía NO bajó ese stock. Toca para ver.' : '✅ Todas las Sales Orders ya son factura.') : 'Falta un paso para que Audit pueda leerlas. Toca para hacerlo.'}</div></button>`;
-      const ex = await rpc('audit_extras', { op:'pendientes', p:{} }).catch(() => null);
-      const exBox = ex?.n ? `<button class="card bad" data-a="agregados:" style="width:100%;text-align:left;font:inherit;cursor:pointer">
-          <div class="t">➕ Agregados a mano sin poner en Zoho: <b>${ex.n}</b></div><div class="m">Salieron escritos a mano y el jefe todavía no los puso en la factura. Toca para ver.</div></button>` : '';
-      const rv = await rpc('audit_revisar', { op:'lista', p:{} }).catch(() => null);
-      const rvBox = rv?.length ? `<button class="card bad" data-a="revisar:" style="width:100%;text-align:left;font:inherit;cursor:pointer">
-          <div class="t">🔁 Facturas para revisar: <b>${rv.length}</b></div><div class="m">No cuadran con lo que ya sabemos (tu marca, el papel o lo agregado a mano). Toca para ver solo las diferencias.</div></button>` : '';
-      const zs = await rpc('audit_revisar', { op:'zoho', p:{} }).catch(() => null);
-      $('#r').innerHTML = `${zohoBox(zs)}<div class="tiles">
-          ${tile(s.sin_marcar, 'Invoices sin marcar', 'últimos 14 días', 'despachos:sin_marcar', false, 'receipt-text')}
-          ${tile(s.no_cuadra, 'No cuadran con Zoho', 'lo que salió o llegó ≠ Zoho', 'despachos:no_cuadra', true, 'triangle-alert')}
-          ${tile(s.casos_abiertos, 'Casos abiertos', s.casos_corregidos_zoho ? `${s.casos_corregidos_zoho} ya cuadran en Zoho` : 'para avisar al jefe', 'casos:', false, 'folder-open')}
-          ${tile(s.llegadas_sin_marcar, 'P.O. sin marcar', s.po_por_recibir ? `${s.po_por_recibir} sin recibir en Zoho` : 'Purchase orders últimos 30 días', 'llegadas:sin_marcar', false, 'package-check')}
-        </div>
-        <div class="avisos">${cuadreBox(cu)}${rvBox}${conteoBox}${soBox}${exBox}${creditoBox(cr)}</div>
-        <div class="chips tools">
-          <button class="chip" data-a="alertas:">🔔 Alertas: ${s.alertas_7d ?? 0} cambios esta semana · ${s.negativos ?? 0} en negativo</button>
-          <button class="chip" data-a="producto:">📦 Buscar producto</button>
-          <button class="chip" data-a="historia:">📒 Historia de un producto (llegó vs vendido)</button>
-          <button class="chip" data-a="reporte:">📄 Reporte para el jefe</button>
-          <button class="chip" data-a="conteo:">📦 Movimientos durante el conteo</button>
-        </div>`;
-      document.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const [t, f] = b.dataset.a.split(':'); goTab(t, f || ''); });
-      conectarCredito();
-    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
-  })();
-}
 // Límite diario de Zoho: aviso claro en Hoy.
 function zohoBox(z) {
   if (!z) return '';
@@ -683,18 +621,6 @@ function zohoBox(z) {
   return '';
 }
 // Facturas que el jefe cambió (o borró y rehízo) y no cuadran con lo que ya sabemos.
-async function revisar() {
-  $('#m').innerHTML = `<p class="help">Audit compara cada factura nueva o corregida con tu marca, el papel ya leído y lo agregado a mano. Las que cuadran se marcan solas. Aquí quedan solo las que tienen diferencias.</p><div id="r">Cargando…</div>`;
-  try {
-    const L = await rpc('audit_revisar', { op:'lista', p:{} });
-    $('#r').innerHTML = L.length ? L.map(x => `<button class="card" data-d="${esc(x.number)}" style="width:100%;text-align:left;font:inherit;cursor:pointer">
-        <div class="t">${esc(x.number)} · ${esc(x.party)}</div>
-        <div class="m">${x.reemplaza?.length ? '🔁 El jefe la borró y la hizo de nuevo · ' : ''}${pl(x.diffs.length, 'diferencia', 'diferencias')} · ${pl(x.iguales, 'producto cuadra', 'productos cuadran')}</div>
-        <div class="m">${x.diffs.slice(0, 4).map(v => `• ${esc(v.name)}: Zoho <b>${nn(v.zoho)}</b>, salió <b>${v.salio == null ? '?' : nn(v.salio)}</b>${v.dudoso ? ' ❓' : ''}`).join('<br>')}${x.diffs.length > 4 ? '<br>…' : ''}</div></button>`).join('')
-      : '<p class="help">✅ Nada para revisar. Todas las facturas cuadran con lo que ya sabemos.</p>';
-    document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => openDoc(b.dataset.d, 'inv'));
-  } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
-}
 // Tarjeta dentro de la factura: solo las diferencias, con Aceptar o Modificar.
 async function revisarCard(d) {
   const el = $('#rev'); if (!el) return;
@@ -797,6 +723,11 @@ function conectarCredito() {
   };
   $('#crya').onclick = () => pedir('recarga', '¿Cuánto recargaste?', 'Escribe los dólares que agregaste.');
   $('#craj').onclick = () => pedir('ajuste', '¿Cuánto saldo dice la página de Recargar?', 'Escribe el número que ves ahí, y la app se pone igual.');
+}
+async function credito() {
+  $('#m').innerHTML = '<div id="r">Cargando…</div>';
+  try { const c = await rpc('audit_credito', { op:'estado', p:{} }); if (!$('#r')) return; $('#r').innerHTML = creditoBox(c) || '<p class="help">No hay datos todavía.</p>'; conectarCredito(); }
+  catch (e) { if ($('#r')) $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
 // ¿Zoho quedó igual al conteo? Se revisa solo después de cada lectura de Zoho (cada 30 min, lunes a viernes).
 const pl = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
@@ -1046,24 +977,40 @@ function reporte() {
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   })();
 }
+// ---- Un producto: foto, cuánto hay, órdenes sin factura, llegó vs vendido y cada cambio en Zoho. Se abre desde Buscar o desde una alerta. ----
+let prod = {};
+const verProducto = (it, name) => { prod = { it, name }; goTab('producto'); };
 function producto() {
-  $('#m').innerHTML = `<p class="help">Cada cambio de cantidad en Zoho de un producto y el documento que lo explica.</p>
-    <div class="bar"><input id="q" type="search" placeholder="Nombre o SKU, ej. STARLIGHT SMALL"><button class="go" id="b">Buscar</button></div><div id="r"></div>`;
-  const go = async () => {
-    if (!$('#q').value.trim()) return;
-    $('#r').textContent = 'Cargando…';
-    try {
-      const rows = await read('movimientos', { q:$('#q').value });
-      const pend = await rpc('audit_ordenes', { op:'producto', p:{ q:$('#q').value } }).catch(() => []);
-      $('#r').innerHTML = soProductos(pend || []) + (rows.length ? `<table><tr><th>Cuándo</th><th>Producto</th><th class="hide">Zoho</th><th>Cambio</th><th>Sin explicar</th><th>Documentos</th></tr>${rows.map(m => `<tr>
-        <td>${when(m.observed_at)}</td><td>${esc(m.name)}</td><td class="n hide">${m.antes} → ${m.despues}</td>
+  if (volviendo && retorno?.it) prod = retorno;
+  const { it, name } = prod; if (!it) return goTab('documento');
+  shown.x = { it, name };
+  $('#m').innerHTML = `<div class="card hti">${fotos.hueco(it, name, true)}<div><div class="t" style="font-size:18px">${esc(name)}</div><div class="m" id="pst"></div></div></div><div id="pso"></div><div id="r">Cargando…</div><div id="mov"></div>`;
+  fotos.pinta($('#m')); const aqui = () => prod.it === it && document.body.dataset.t === 'producto' && $('#mov');
+  stock.lee('', [it]).then(z => { const x = z[it], ap = (x?.apartado || []).reduce((a, y) => a + Number(y.qty), 0); if (aqui() && x) $('#pst').innerHTML = `Según Audit hay <b>${nn(Math.max(0, x.hay))}</b>${ap ? `, con ${nn(ap)} apartadas para una orden en espera` : ''}`; });
+  rpc('audit_ordenes', { op:'producto', p:{ q:name } }).then(P => { if (aqui()) $('#pso').innerHTML = soProductos((P || []).filter(x => x.name === name)); }).catch(() => {});
+  historia(it).catch(e => { if (aqui()) $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+  read('movimientos', { q:name }).then(R => { if (!aqui()) return; const M = (R || []).filter(m => m.item_id ? m.item_id === it : m.name === name);
+    $('#mov').innerHTML = `<details class="mas"><summary>Cada cambio en Zoho (${M.length})</summary>${M.length ? `<table><tr><th>Cuándo</th><th class="hide">Zoho</th><th>Cambio</th><th>Sin explicar</th><th>Documentos</th></tr>${M.map(m => `<tr>
+        <td>${when(m.observed_at)}</td><td class="n hide">${m.antes} → ${m.despues}</td>
         <td class="n">${fmt(m.cambio)}</td><td class="n ${Number(m.sin_explicar)?'neg':''}">${Number(m.sin_explicar)?fmt(m.sin_explicar):'✓'}</td>
-        <td>${(m.documentos||'').split('; ').filter(Boolean).map(d => `<button class="link" data-d="${esc(d.split(' ')[0])}">${esc(d)}</button>`).join('<br>')}</td></tr>`).join('')}</table>`
-        : '<p class="help">Sin cambios registrados para ese producto desde el 4 de diciembre.</p>');
-      document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { openDoc(b.dataset.d); });
-    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
-  };
-  $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
+        <td>${(m.documentos||'').split('; ').filter(Boolean).map(d => `<button class="link" data-d="${esc(d.split(' ')[0])}">${esc(d)}</button>`).join('<br>')}</td></tr>`).join('')}</table>` : '<p class="help">Sin cambios desde el 4 de diciembre.</p>'}</details>`;
+    $('#mov').querySelectorAll('[data-d]').forEach(b => b.onclick = () => openDoc(b.dataset.d)); }).catch(() => {});
+}
+// Buscar por nombre: productos, y facturas de ese cliente.
+async function buscaNombre(q) {
+  const [A, F] = await Promise.all([rpc('audit_pedidos', { op:'buscar', p:{ q } }).catch(() => []), q.length < 3 ? [] : read('despachos', { kind:'inv', q, dias:60, filtro:'' }).catch(() => [])]);
+  let P = (A || []).map(x => ({ item_id:x.item_id, name:x.name, saldo:x.stock }));
+  if (!P.length) P = await rpc('audit_historia', { op:'buscar', p:{ q } }).catch(() => []) || [];
+  return { P, F:F || [] };
+}
+function pintaNombre(q, { P, F }) {
+  const n0 = 12, fp = x => `<button class="ro" data-i="${esc(x.item_id)}" data-pn="${esc(x.name)}">${fotos.hueco(x.item_id, x.name)}<span class="g"><span class="t">${esc(x.name)}</span><span class="m">Zoho dice ${nn(x.saldo)}</span></span><span class="x">›</span></button>`;
+  const ff = d => `<button class="ro" data-fa="${esc(d.number)}"><span class="g"><span class="t">${esc(corto(d.number))} · ${esc(d.party)}</span><span class="m">${esc(d.doc_date)}</span></span><span class="x">›</span></button>`;
+  const mas = (L, f) => L.slice(0, n0).map(f).join('') + (L.length > n0 ? `<details class="otros2"><summary class="ro"><span class="g t">Ver ${L.length - n0} más</span><span class="x">›</span></summary>${L.slice(n0).map(f).join('')}</details>` : '');
+  $('#r').innerHTML = P.length || F.length ? `${P.length ? `<h2 class="gt">Productos<em>${P.length}</em></h2><div class="lst">${mas(P, fp)}</div>` : ''}${F.length ? `<h2 class="gt">Facturas de ese cliente<em>${F.length}</em></h2><div class="lst">${mas(F, ff)}</div>` : ''}`
+    : `<p class="help">No encontré «${esc(q)}». Prueba con el número de la factura, una parte del nombre del producto o el cliente. Las facturas se leen desde el 1 de diciembre.</p>`;
+  $('#r').querySelectorAll('[data-i]').forEach(b => b.onclick = () => verProducto(b.dataset.i, b.dataset.pn));
+  $('#r').querySelectorAll('[data-fa]').forEach(b => b.onclick = () => openDoc(b.dataset.fa, 'inv')); fotos.pinta($('#r'));
 }
 // Sales Orders sin factura: Zoho todavía no bajó ese stock (solo la factura lo baja).
 const nn = x => String(+Number(x || 0).toFixed(2));
@@ -1252,18 +1199,17 @@ function soPapel(el, o) {
 }
 // Historia completa de un producto en Zoho: lo que llegó (P.O. / Bills) vs lo que se vendió (facturas), devoluciones y ajustes.
 const TXK = { po:'P.O.', bill:'Bill (llegó)', inv:'Factura (vendido)', cn:'Devolución', adj:'Ajuste', to:'Traslado' };
-function historia() {
-  $('#m').innerHTML = `<p class="help">Todo lo que Zoho tiene de un producto: lo que <b>llegó</b> y lo que se <b>vendió</b>. Solo lee Zoho.</p>
-    <div class="bar"><input id="q" type="search" placeholder="Nombre o SKU, ej. RAQASA"><button class="go" id="b">Buscar</button></div><div id="r"></div>`;
+// Llegó vs vendido, dentro de la pantalla del producto. Solo lee Zoho, y solo cuando él lo pide.
+async function historia(it0) {
   const ver = async (it, leyendo) => {
-    const x = await rpc('audit_historia', { op:'ver', p:{ item_id:it } });
+    const x = await rpc('audit_historia', { op:'ver', p:{ item_id:it } }) || {}; if (prod.it !== it || document.body.dataset.t !== 'producto' || !$('#r')) return;
     const I = x.item || {}, T = x.totales || {}, J = x.job, D = x.docs || [];
     const corriendo = J && !J.finished_at;
     const entra = Number(T.llego_bills) + Number(T.devuelto) + Math.max(Number(T.ajustes), 0);
     const sale = Number(T.vendido) + Math.max(-Number(T.ajustes), 0);
     const debe = entra - sale;
     const fila = (l, v, cls = '') => `<tr><td>${l}</td><td class="n ${cls}">${nn(v)}</td></tr>`;
-    $('#r').innerHTML = `<div class="card"><div class="t">${esc(I.name || '')} ${I.sku ? `· ${esc(I.sku)}` : ''}</div>
+    $('#r').innerHTML = `<div class="card"><div class="t">Lo que llegó y lo que se vendió</div>
       ${corriendo ? '<p class="help">⏳ Leyendo Zoho… (puede tardar 1–2 minutos la primera vez)</p>' : ''}
       ${J?.error && !corriendo ? `<p class="help">Aviso: ${esc(J.error)}</p>` : ''}
       ${D.length ? `<table>
@@ -1290,25 +1236,7 @@ function historia() {
     $('#rl').onclick = async () => { $('#rl').disabled = true; try { await rpc('audit_historia', { op:'leer', p:{ item_id:it } }); ver(it, true); } catch (e) { alert(e.message); } };
     if (corriendo || (leyendo && !J)) setTimeout(() => { if ($('#rl')) ver(it).catch(() => {}); }, 5000);
   };
-  const go = async () => {
-    const q = $('#q').value.trim(); if (!q) return;
-    $('#r').textContent = 'Cargando…';
-    try {
-      const L = await rpc('audit_historia', { op:'buscar', p:{ q } });
-      if (!L.length) { $('#r').innerHTML = '<p class="help">No encontré ese producto.</p>'; return; }
-      $('#r').innerHTML = L.map(x => `<button class="card row" data-i="${esc(x.item_id)}" style="width:100%;text-align:left;font:inherit;cursor:pointer"><span class="t">${esc(x.name)}</span><span class="m"> · Zoho dice ${nn(x.saldo)}</span></button>`).join('');
-      document.querySelectorAll('[data-i]').forEach(b => b.onclick = async () => {
-        $('#r').textContent = 'Cargando…';
-        if (shown) shown.x = { q, it:b.dataset.i };
-        try { const x = await rpc('audit_historia', { op:'ver', p:{ item_id:b.dataset.i } });
-          if (!x.docs?.length && !x.job) await rpc('audit_historia', { op:'leer', p:{ item_id:b.dataset.i } });
-          await ver(b.dataset.i, true);
-        } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
-      });
-    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
-  };
-  $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
-  if (volviendo && retorno?.it) { $('#q').value = retorno.q || ''; $('#r').textContent = 'Cargando…'; ver(retorno.it).catch(e => { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }); }
+  await ver(it0);
 }
 // "🔍 Buscar el error": una pregunta (¿cuántas hay en el estante?), una respuesta (faltan / sobran N) y máximo 3 sospechosos
 // con lo que hay que hacer. Lo demás queda en "Ver todo". La IA (leer papeles) solo cuando se toca, con el costo antes.
@@ -1478,23 +1406,24 @@ async function pistas(it, saldo) {
   };
 }
 function documento() {
-  $('#m').innerHTML = `<p class="help" data-busca>Busca una factura, Bill, ajuste o recepción por su número y mira cada versión que vimos.</p>
-    <div class="bar" data-busca><input id="q" type="text" placeholder="Ej. INV-18809, SO-08927 o PO-01392"><button class="go" id="b">Buscar</button></div><div id="r"></div>`;
+  $('#m').innerHTML = `<p class="help" data-busca>Todo se busca aquí: el número de una factura, SO o P.O., un producto, o un cliente.</p>
+    <div class="bar" data-busca><input id="q" type="search" placeholder="Número, producto o cliente"><button class="go" id="b">Buscar</button></div><div id="r"></div>`;
   const go = async () => {
     if (!$('#q').value.trim()) return;
     $('#r').textContent = 'Cargando…';
     try {
       const q0 = $('#q').value.trim();
       if (shown) shown.x = { q:q0, k:docKind };
-      let x = await read('documento', { q:q0, kind:docKind });
+      let x = docKind || /\d/.test(q0) ? await read('documento', { q:q0, kind:docKind }) : null; // sin números no es un documento
       // Solo el número (ej. 18846): prueba como factura y como SO.
       if (!x && /^\d{3,}$/.test(q0)) x = await read('documento', { q:'INV-' + q0, kind:'inv' }) || await read('documento', { q:'SO-' + q0.padStart(5, '0'), kind:'inv' });
       const porLl = !x && /^(po-?)?\d{4,6}$/i.test(q0) ? await poPorLlegar(q0.replace(/^po-?/i, '').padStart(5, '0')).catch(() => []) : [];
       if (porLl.length) { $('#r').innerHTML = porLl.map(poCard).join('') + '<p class="help">El jefe hizo esta P.O., pero todavía no hay Bill. Tócala para marcar lo que vino.</p>'; abrePo(); return; }
-      if (!x) { $('#r').innerHTML = '<p class="help">No lo tenemos. Solo se leen documentos modificados desde el 1 de diciembre.</p>'; return; }
+      if (!x && docKind) { $('#r').innerHTML = '<p class="help">No lo tenemos. Solo se leen documentos modificados desde el 1 de diciembre.</p>'; return; }
+      if (!x) { const h = await buscaNombre(q0); if ($('#q')?.value.trim() === q0 && tab === 'documento') pintaNombre(q0, h); return; }
       await lugares();
       const d = x.doc, K = { inv:'Invoice', bill:'P.O. · Bill', adj:'Ajuste', pr:'Recepción' }, rc = x.recibo;
-      const ev = x.evidencias || []; docKind = d.kind;
+      const ev = x.evidencias || []; docKind = d.kind; titulo(`${{ inv:'Factura', bill:'Bill', adj:'Ajuste', pr:'Recepción' }[d.kind] || ''} ${corto(d.number)}`);
       const edits = (x.eventos || []).filter(e => ['linea_agregada','linea_quitada','editado'].includes(e.change)), lastEdit = edits.map(e => e.zoho_modified).sort().pop();
       added = new Set(edits.filter(e => e.change === 'linea_agregada').map(e => e.item_id));
       const bill = d.kind === 'bill', V = bill ? 'llegó' : 'salió', nc = x.no_cuadra || [], caso = x.caso && x.caso.estado !== 'cerrado' ? x.caso : null;
@@ -1679,7 +1608,7 @@ function documento() {
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
-  $('#q').oninput = () => { docKind = null; };
+  $('#q').oninput = () => { docKind = null; titulo(TIT.documento); };
   if (volviendo && retorno?.q) { docKind = retorno.k || null; $('#q').value = retorno.q; go(); }
 }
 async function start() {
@@ -1689,7 +1618,7 @@ async function start() {
   const pc = palCfg(); if (pc && localStorage.getItem('pallet.reg') !== pc.u) rpc('audit_pallet_registrar', { u:pc.u }).then(() => localStorage.setItem('pallet.reg', pc.u)).catch(() => {});
   try {
     const s = await read('estado');
-    $('#st').textContent = `${s.documentos} documentos · ${s.alertas} alertas · actualizado ${when(s.ultima?.fin)}`;
+    $('#st').textContent = `Zoho leído ${when(s.ultima?.fin)}`;
     shell();
   } catch (e) { if (/SIN_SESION|JWT|refresh/i.test(e.message)) { localStorage.removeItem(SESSION); login(); } else { $('#app').innerHTML = `<main><p class="err">${/due|owner|ACCESO|permission|denied/i.test(e.message) ? 'Esta cuenta no tiene acceso a Prime Audit.' : esc(e.message)}</p><button class="go" id="salir">Cerrar sesión</button></main>`; $('#salir').onclick = salir; } }
 }

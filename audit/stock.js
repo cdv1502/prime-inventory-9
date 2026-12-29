@@ -64,7 +64,7 @@ export function crearStock({ $, esc, nn, pl, when, rpc, write, recibirPo, abrirB
     const aqui = () => m.isConnected && document.body.dataset.t === 'contar';
     let X; try { X = await pide('por_contar'); } catch (e) { if (aqui()) m.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
     if (!aqui()) return;
-    m.innerHTML = `<h2 class="gt">Productos para contar<em>${X.length}</em></h2>${X.length ? `<p class="help">No cuadraron cuando preparaste una orden. Cuenta todas las cajas que hay ahora en el warehouse, también las apartadas. No cambia Zoho.</p>` : '<p class="help">✅ Nada para contar.</p>'}
+    m.innerHTML = `<h2 class="gt">Por contar<em>${X.length}</em></h2>${X.length ? `<p class="help">No cuadraron cuando preparaste una orden. Cuenta todas las cajas que hay ahora en el warehouse, también las apartadas. No cambia Zoho.</p>` : '<p class="help">✅ Nada para contar.</p>'}
       ${X.map((x, i) => `<div class="card" data-pc="${i}"><div class="t">${esc(x.name)}</div>${x.casos.map(c => `<div class="m">${esc(String(c.number).replace(/^INV-/, ''))} · ${when(c.at)}: ${c.tipo === 'hay' ? `salieron ${nn(c.salio)} de ${nn(c.pedido)}, y según Audit había ${nn(c.nuestro)}` : `salieron ${nn(c.salio)}, y según Audit había ${nn(c.nuestro)}`}</div>`).join('')}
         <div class="m">Según Audit ahora hay <b>${x.hay == null ? '?' : nn(Math.max(0, x.hay))}</b>${Number(x.apartado) ? `, con ${nn(x.apartado)} apartadas para una orden en espera` : ''}.</div>
         <div class="row" style="margin-top:10px;gap:8px"><input type="number" inputmode="decimal" min="0" step="any" placeholder="¿Cuántas hay?" aria-label="Cajas de ${esc(x.name)}" style="flex:1;min-width:0"><button class="go">Guardar</button></div><div data-e></div></div>`).join('')}`;

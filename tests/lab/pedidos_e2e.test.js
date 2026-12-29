@@ -5,7 +5,7 @@ const db = new Pool({ host:'localhost', user:'postgres', password:process.env.PG
 const UID = '00000000-0000-0000-0000-000000000001', SB = 'https://atjrwishikmvbjnvwnrs.supabase.co';
 let mal = 0; const ok = (n, c, i = '') => { if (!c) mal++; console.log(c ? 'PASS' : 'FAIL', n, c ? '' : i); };
 async function rpc(fn, a) { const c = await db.connect(); try { await c.query('begin'); await c.query('select set_config($1,$2,true)', ['lab.uid', UID]); await c.query('set local role authenticated'); const k = Object.keys(a);
-  const r = await c.query(`select public.${fn}(${k.map((x, i) => `${x} => $${i + 1}`).join(',')}) r`, k.map(x => typeof a[x] === 'object' && a[x] ? JSON.stringify(a[x]) : a[x])); await c.query('commit'); return [200, r.rows[0].r]; } catch (e) { await c.query('rollback'); return [400, { message:e.message }]; } finally { c.release(); } }
+  const r = await c.query(`select public.${fn}(${k.map((x, i) => `${x} => $${i + 1}`).join(',')}) r`, k.map(x => typeof a[x] === 'object' && a[x] && x !== 'items' ? JSON.stringify(a[x]) : a[x])); await c.query('commit'); return [200, r.rows[0].r]; } catch (e) { await c.query('rollback'); return [400, { message:e.message }]; } finally { c.release(); } }
 (async () => {
   const br = await chromium.launch(), errs = []; let red = true, pierde = false;
   const tel = async dev => { const cx = await br.newContext({ ...devices[dev || 'Galaxy S9+'] }), pg = await cx.newPage(); pg.setDefaultTimeout(8000); pg.on('pageerror', e => { errs.push(e.message); console.log('ERROR EN LA PÁGINA', e.stack); });

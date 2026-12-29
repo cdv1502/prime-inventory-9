@@ -2,7 +2,7 @@
 // Nunca usa Supabase ni Zoho. Prepara la base "e2e" (ver README) y luego:
 //   node tests/lab/serve.js "$PWD" 8099 &   NODE_PATH=<carpeta con pg y pdfjs-dist> node tests/lab/simple_e2e.test.js
 const { chromium, devices } = require('playwright'); const fs = require('fs'), path = require('path');
-const { Pool } = require('pg'); const db = new Pool({ host:'localhost', user:'postgres', password:process.env.PGPASSWORD || 'lab', database:process.env.LAB_DB || 'e2e' });
+const { Pool } = require('pg'); const db = new Pool({ host:'localhost', user:'postgres', password:process.env.PGPASSWORD || 'lab', database:process.env.LAB_DB || 'e2e' }); db.on('connect', c => c.query("select set_config('lab.uid','00000000-0000-0000-0000-000000000001',false)")); // cada conexión nueva es del titular
 const PJ = path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'build'), OUT = process.env.FOTOS || '';
 const UID = '00000000-0000-0000-0000-000000000001', URLS = 'https://atjrwishikmvbjnvwnrs.supabase.co';
 let mal = 0; const ok = (n, c, i = '') => { if (!c) mal++; console.log(c ? 'PASS' : 'FAIL', n, c ? '' : i); };
@@ -11,7 +11,7 @@ const q = async (s, v) => (await db.query(s, v)).rows, uno = async (s, v) => { c
 async function rpc(fn, args) {
   const c = await db.connect();
   try { await c.query('begin'); await c.query('select set_config($1,$2,true)', ['lab.uid', UID]); await c.query('set local role authenticated');
-    const k = Object.keys(args), r = await c.query(`select public.${fn}(${k.map((x, i) => `${x} => $${i + 1}`).join(',')}) r`, k.map(x => typeof args[x] === 'object' && args[x] !== null ? JSON.stringify(args[x]) : args[x]));
+    const k = Object.keys(args), r = await c.query(`select public.${fn}(${k.map((x, i) => `${x} => $${i + 1}`).join(',')}) r`, k.map(x => typeof args[x] === 'object' && args[x] !== null && x !== 'items' ? JSON.stringify(args[x]) : args[x]));
     await c.query('commit'); return [200, r.rows[0].r]; } catch (e) { await c.query('rollback'); return [400, { message:e.message }]; } finally { c.release(); }
 }
 const fact = async (id, num, lin, o = {}) => { const c = await db.connect(); try { await c.query('select set_config($1,$2,false)', ['lab.uid', UID]);
@@ -60,6 +60,8 @@ const ult = d => uno('select public.ult($1)', [d]), marcas = d => uno('select co
   const conteo0 = JSON.stringify(await q('select * from pi9.lines order by 1')), zoho0 = JSON.stringify(await q('select zoho_id,stock_on_hand from public.pwc_items order by 1'));
 
   await db.query("insert into audit.entrega(kind,doc_id,number,city,state) values ('inv','8001','INV-101','BRONX','New York'),('inv','8002','INV-102','',''),('inv','8003','INV-103','Memphis','Tennessee')");
+  // Varios son charcoal: en la pantalla van arriba, pero lo guardado, el papel, WhatsApp y Drive deben quedar en el orden de la factura.
+  await db.query("insert into audit.carbon(item_id,name) values ('1002','ITEM 2'),('1003','ITEM 3'),('1006','ITEM 6') on conflict do nothing");
   const pg = await tel(); pg.setDefaultTimeout(8000); globalThis.PG = pg; let t = await T(pg);
   ok('Hoy: menú de 4 y por preparar', (await pg.$$('nav [data-t]')).length === 4 && /Por preparar/.test(t) && /TIENDA UNO/.test(t), t.slice(0, 300)); await foto(pg, '1_hoy');
   ok('Hoy: no se sale de la pantalla a los lados', await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -69,6 +71,7 @@ const ult = d => uno('select public.ult($1)', [d]), marcas = d => uno('select co
   // 1. Completa
   await orden(pg, 'INV-101'); await foto(pg, '2_factura'); await pg.click('#mar'); await fin(pg); ok('Completa: antes de terminar enseña lo que no tocó', /2 productos completos/.test(await T(pg))); await pg.click('#fs'); await hecho(pg);
   ok('Completa guardada', await ult('8001') === 'completo 1=5,2=3', await ult('8001'));
+  ok('Charcoal arriba en la pantalla: se guarda en el mismo orden de siempre', await uno("select string_agg(x->>'item_id',',' order by n) from audit.dispatch, jsonb_array_elements(lineas) with ordinality z(x,n) where doc_id='8001'") === '1001,1002');
   // 2. Faltante, otra cantidad, cambio, agregado
   await orden(pg, 'INV-102'); await pg.click('#mar'); await toca(pg, 'ITEM 1'); await foto(pg, '3_opciones'); await pg.click('#h1');
   await toca(pg, 'ITEM 2'); await pg.click('#h2'); await pg.fill('#hq', '2'); await pg.click('#hok');
@@ -172,7 +175,7 @@ const ult = d => uno('select public.ult($1)', [d]), marcas = d => uno('select co
   await pg.click('#volver'); ok('✓: todo revisado', /Los 3 productos están listos/.test(await T(pg, '#cta')) && await nCk() === 3, await T(pg, '#cta')); await fin(pg); await pg.click('#fs'); await hecho(pg);
   ok('✓: no cambia lo que se guarda', await ult('8012') === 'completo 17=2,18=3,19=4', await ult('8012')); await pg.click('#mar'); await pg.waitForSelector('.tick'); ok('✓: al terminar se limpia', await nCk() === 0);
   // 12. Pantallas de antes
-  for (const a of ['reporte', 'conteo', 'cuadre', 'ordenes', 'agregados', 'casos', 'alertas', 'producto', 'historia', 'ocultos', 'clasico']) { await pg.click('nav [data-t="mas"]'); await pg.click(`[data-ir="tab:${a}"]`); await pg.waitForFunction(() => !/Cargando/.test(document.querySelector('#m')?.textContent || 'Cargando'), null, { timeout:8000 }).catch(() => {}); await pg.waitForTimeout(150); const x = await T(pg); ok(`Más → ${a} abre`, x.length > 20 && !/undefined|NaN/.test(x), x.slice(0, 150)); const ancho = await pg.evaluate(() => [...document.querySelectorAll('#app *')].filter(e => e.getBoundingClientRect().right > screen.width + 1 && getComputedStyle(e).position !== 'fixed').slice(0, 3).map(e => e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 40)).join(' | ')); ok(`Más → ${a} cabe en el teléfono`, await pg.evaluate(() => document.documentElement.scrollWidth <= screen.width), ancho); }
+  for (const a of ['reporte', 'conteo', 'cuadre', 'ordenes', 'agregados', 'casos', 'alertas', 'ocultos', 'credito']) { await pg.click('nav [data-t="mas"]'); await pg.click(`[data-ir="tab:${a}"]`); await pg.waitForFunction(() => !/Cargando/.test(document.querySelector('#m')?.textContent || 'Cargando'), null, { timeout:8000 }).catch(() => {}); await pg.waitForTimeout(150); const x = await T(pg); ok(`Más → ${a} abre`, x.length > 20 && !/undefined|NaN/.test(x), x.slice(0, 150)); const ancho = await pg.evaluate(() => [...document.querySelectorAll('#app *')].filter(e => e.getBoundingClientRect().right > screen.width + 1 && getComputedStyle(e).position !== 'fixed').slice(0, 3).map(e => e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 40)).join(' | ')); ok(`Más → ${a} cabe en el teléfono`, await pg.evaluate(() => document.documentElement.scrollWidth <= screen.width), ancho); }
   await pg.goBack(); await pg.waitForSelector('#m .lst'); ok('Atrás del teléfono vuelve a Más', true);
   await pg.click('nav [data-t="lista"]'); await pg.click('[data-ir="tab:llegadas"]'); await pg.waitForTimeout(500); ok('Compras (P.O.) abre', await pg.evaluate(() => document.body.dataset.t === 'llegadas'));
   const lap = await tel('Desktop Chrome'); await lap.waitForTimeout(500); await foto(lap, '12_laptop'); await lap.click('nav [data-t="lista"]'); await lap.waitForSelector('.gt'); await orden(lap, 'INV-102'); await foto(lap, '13_laptop_factura'); ok('Laptop: nada se sale', await lap.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -220,7 +223,7 @@ const ult = d => uno('select public.ult($1)', [d]), marcas = d => uno('select co
     const sm = () => uno("select (select string_agg((l->>'item_id')::int-1000||'='||(l->>'salio')||'/'||(l->>'pedido'),',' order by l->>'item_id') from jsonb_array_elements(lineas) l) from audit.so_marca where number=$1 order by id desc limit 1", [SO]), nm = () => uno('select count(*)::int from audit.so_marca where number=$1', [SO]);
     const ex = () => uno("select coalesce(string_agg(name||'='||qty::float,',' order by name),'') from audit.extras where number=$1 and removed_at is null", [SO]);
     const pone = async L => db.query("update audit.so_orders set lines=$1,zoho_modified=now(),lines_modified=now() where so_id='99901'", [JSON.stringify(L.map(l => ({ item_id:l[0], name:l[1], sku:'', qty:l[2], qty_inv:0 })))]);
-    await prep(); await foto(so, 'so_0'); { const t = await T(so, '#r'); ok('SO: dice lo que pidió y en el orden del papel', /1 · ITEM 1Pidió 1.*ITEM 2Pidió 5.*ITEM 3.*Pidió 1.*ITEM 4Pidió 1/.test(t), t.slice(0, 300)); }
+    await prep(); await foto(so, 'so_0'); { const t = await T(so, '#r'); ok('SO: dice lo que pidió, charcoal primero y con el número del papel', /CHARCOAL.*2 · ITEM 2Pidió 5.*3 · ITEM 3.*Pidió 1.*1 · ITEM 1Pidió 1.*4 · ITEM 4Pidió 1/.test(t), t.slice(0, 300)); }
     await so.click('[data-ok="1001"]'); await cant('ITEM 3', 0); await cant('ITEM 2', 4); await mas('ITEM 19', 33); await foto(so, 'so_1');
     await so.reload(); await so.waitForSelector('.stop'); await abre(); await prep(); ok('SO: si se cierra la app, sigue donde iba', /Seguimos donde te quedaste/.test(await T(so)) && /Salió 4/.test(await T(so)) && /ITEM 19/.test(await T(so)) && !!(await so.$('.tick.si[data-ok="1001"]')));
     await so.click('#listo'); await foto(so, 'so_1b'); ok('SO: antes de terminar avisa lo que no tiene ✓', /Sin ✓: ITEM 4\. Si sigues, cuenta/.test(await T(so)), (await T(so)).slice(-400));

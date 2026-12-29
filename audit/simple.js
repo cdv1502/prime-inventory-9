@@ -3,6 +3,7 @@
 // tocar dos veces, o repetir después de quedarse sin internet, guarda una sola marca.
 import { hojasMarcadas, pdfDe } from './papel.js';
 import { leToca } from './copia.js';
+import { agrupa } from './fotos.js';
 
 const BORR = 'audit.borrador.', LISTO = 'audit.listo.';
 const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
@@ -11,7 +12,7 @@ const RED = 'Sin internet. Lo que marcaste está guardado en este teléfono: cua
 export const errTxt = e => /failed to fetch|networkerror|load failed|network/i.test(e?.message || '') ? RED : (e?.message || String(e));
 
 export function crear(D) {
-  const { $, esc, nn, pl, when, read, rpc, tok, config, abrir, ir, hayIA, lugares, lugar, stock } = D;
+  const { $, esc, nn, pl, when, read, rpc, tok, config, abrir, ir, hayIA, lugares, lugar, stock, fotos } = D;
   // Primer ✓ verde de una orden → a Anibal le sale en Pallet como botón. Solo guarda número y hora; no cambia marcas ni conteos.
   const avisadas = new Set();
   const avisaPallet = n => { if (!n || avisadas.has(n)) return; avisadas.add(n); Promise.resolve().then(() => rpc('audit_pallet', { op:'empezar', p:{ number:n } })).catch(() => avisadas.delete(n)); };
@@ -95,10 +96,15 @@ export function crear(D) {
     const L = [['clipboard-list', 'Reporte para el jefe', 'Casos y facturas para corregir', 'reporte'], ['book-open-text', 'Lo que Audit hizo solo', 'Con el porqué y Deshacer', 'hecho'],
       ['package', 'Conteo oficial', 'Lo que se movió en Zoho mientras cuentas', 'conteo'], ['square-check', '¿Zoho quedó igual al conteo?', '', 'cuadre'],
       ['file-pen-line', 'Órdenes sin factura', 'Sales Orders y facturas en Draft', 'ordenes'], ['circle-plus', 'Agregados a mano', 'Falta que el jefe los ponga en Zoho', 'agregados'],
-      ['package', 'Productos para contar', 'Los que no cuadraron al preparar una orden', 'contar'], ['folder-open', 'Casos', '', 'casos'], ['bell', 'Alertas de Zoho', 'Para investigar, no para cada día', 'alertas'], ['search', 'Buscar un producto', '', 'producto'],
-      ['book-open-text', 'Historia de un producto', 'Llegó vs vendido', 'historia'], ['eye-off', 'Productos ocultos', '', 'ocultos'], ['house', 'Inicio de antes', 'Números, crédito de la IA y avisos', 'clasico']];
-    $('#m').innerHTML = `<h2 class="gt">Más</h2>${lista(L.map(([i, t, m, a]) => fila(t, m, { i, a:'tab:' + a })).join(''))}`;
+      ['package', 'Productos para contar', 'Los que no cuadraron al preparar una orden', 'contar'], ['folder-open', 'Casos', '', 'casos'], ['bell', 'Alertas de Zoho', 'Solo lo raro desde el conteo', 'alertas'],
+      ['eye-off', 'Productos ocultos', '', 'ocultos'], ['credit-card', 'Crédito de la IA', 'Cuánto queda y recargar', 'credito']];
+    $('#m').innerHTML = `${lista(L.map(([i, t, m, a]) => fila(t, m, { i, a:'tab:' + a, r:`<b class="q" data-cu="${a}"></b><span class="x">›</span>` })).join(''))}`;
     enlaza($('#m'));
+    // Cuántos hay pendientes en cada una. Si no se puede leer, no sale el número.
+    const cu = (a, n) => { const e = $(`[data-cu="${a}"]`); if (e && Number(n)) e.textContent = n; };
+    rpc('audit_extras', { op:'pendientes', p:{} }).then(x => cu('agregados', x?.n)).catch(() => {});
+    rpc('audit_ordenes', { op:'estado', p:{} }).then(x => cu('ordenes', x?.ordenes)).catch(() => {});
+    read('estado').then(x => cu('casos', x?.casos_abiertos)).catch(() => {});
   }
 
   // ---- Lo que Audit hizo solo (y tus marcas), con Deshacer ----
@@ -266,16 +272,20 @@ export function crear(D) {
     const cambios = () => L.filter(l => S.c[l.item_id]);
     const faltan = () => L.filter(l => S.c[l.item_id]?.t === 'falta');
 
+    // Charcoal primero y grupos con línea. Se decide una vez al abrir, para que la lista no se mueva mientras prepara.
+    let GR = null;
     function pasoLista() {
+      GR ||= agrupa(L, fotos.esCarbon);
       const n = cambios().length + S.ex.length;
       pinta(`${cab}${duda}${nota ? `<p class="help pos">${nota}</p>` : ''}<p class="help" style="font-size:15px">${corrige ? 'Toca el producto que cambió y escribe cuántas cajas tienes ahora. Después toca <b>Guardar</b>, abajo.' : 'Toca el <b>✓</b> cuando lo pongas en la pallet. Si algo es distinto, toca el nombre.'}</p><p class="help pos" id="cta">${usaP() ? cuenta() : ''}</p>
         ${L.length > 12 ? '<input id="mq" type="search" placeholder="Buscar producto o número" style="width:100%;margin-bottom:10px">' : ''}
-        ${lista(L.map((l, i) => { const c = S.c[l.item_id]; return `<div class="ro ck ${c ? 'cam2' : listo(l) ? 'puesto' : ''}" data-b="${esc(`${l.pos ?? i + 1} ${l.name} ${l.sku || ''}`.toLowerCase())}"><button class="tick ${c || listo(l) ? 'si' : ''}" data-ok="${esc(l.item_id)}" aria-pressed="${!!c || listo(l)}" aria-label="Cantidad correcta: ${esc(l.name)}"><span>${c?.t === 'falta' ? '…' : '✓'}</span></button><button class="ab" data-it="${esc(l.item_id)}"><span class="g"><span class="t">${l.pos ?? i + 1} · ${esc(l.name)}</span>${c ? `<span class="m">${txt(l, c)}</span>` : so ? `<span class="m">Pidió ${nn(l.qty)}</span>` : ''}<span data-st="${esc(l.item_id)}">${avisoL(l)}</span></span><b class="q">${nn(c ? c.salio : l.qty)}</b><span class="x">›</span></button></div>`; }).join(''))}
-        ${S.ex.length ? `<h2 class="gt">También salió<em>${S.ex.length}</em></h2>${lista(S.ex.map((e, i) => `<div class="ro"><span class="g"><span class="t">${esc(e.name)}</span><span class="m">No está en ${la}</span>${por[e.item_id] ? '' : linea(casoEx(e.item_id, e.name, Number(e.qty)))}</span><b class="q">${nn(e.qty)}</b><button class="link" data-xq="${i}">Quitar</button></div>`).join(''))}` : ''}
+        ${lista(GR.map(g => `<div class="gh${g.carbon ? ' car' : ''}"><span>${g.carbon ? 'CHARCOAL · va primero' : esc(g.k)}</span><span>${pl(+g.L.reduce((a, { l }) => a + Number(l.qty), 0).toFixed(2), 'caja', 'cajas')}</span></div>` + g.L.map(({ l, n:num }) => { const c = S.c[l.item_id]; return `<div class="ro ck ${c ? 'cam2' : listo(l) ? 'puesto' : ''}" data-b="${esc(`${num} ${l.name} ${l.sku || ''}`.toLowerCase())}"><button class="tick ${c || listo(l) ? 'si' : ''}" data-ok="${esc(l.item_id)}" aria-pressed="${!!c || listo(l)}" aria-label="Cantidad correcta: ${esc(l.name)}"><span>${c?.t === 'falta' ? '…' : '✓'}</span></button>${fotos.hueco(l.item_id, l.name, true)}<button class="ab" data-it="${esc(l.item_id)}"><span class="g"><span class="t">${num} · ${esc(l.name)}</span>${c ? `<span class="m">${txt(l, c)}</span>` : so ? `<span class="m">Pidió ${nn(l.qty)}</span>` : ''}<span data-st="${esc(l.item_id)}">${avisoL(l)}</span></span><b class="q">${nn(c ? c.salio : l.qty)}</b><span class="x">›</span></button></div>`; }).join('')).join(''))}
+        ${S.ex.length ? `<h2 class="gt">También salió<em>${S.ex.length}</em></h2>${lista(S.ex.map((e, i) => `<div class="ro">${fotos.hueco(e.item_id, e.name, true)}<span class="g"><span class="t">${esc(e.name)}</span><span class="m">No está en ${la}</span>${por[e.item_id] ? '' : linea(casoEx(e.item_id, e.name, Number(e.qty)))}</span><b class="q">${nn(e.qty)}</b><button class="link" data-xq="${i}">Quitar</button></div>`).join(''))}` : ''}
         <p style="margin:14px 2px"><button class="link" id="mas1">➕ Salió un producto que no está en ${la}</button></p>
         <div style="height:80px"></div><button class="fijo" id="listo">${corrige && faltan().length ? 'Guardar y dejar en espera' : n ? `Seguir · ${pl(n, 'cambio', 'cambios')}` : 'Listo · todo salió como dice'}</button>`);
-      nota = '';
-      const busca = $('#mq'); if (busca) busca.oninput = () => { const w = busca.value.toLowerCase().split(/\s+/).filter(Boolean); document.querySelectorAll('#r [data-b]').forEach(b => { b.hidden = !w.every(z => b.dataset.b.includes(z)); }); };
+      nota = ''; fotos.pinta($('#r'));
+      const busca = $('#mq'); if (busca) busca.oninput = () => { const w = busca.value.toLowerCase().split(/\s+/).filter(Boolean); document.querySelectorAll('#r [data-b]').forEach(b => { b.hidden = !w.every(z => b.dataset.b.includes(z)); });
+        document.querySelectorAll('#r .gh').forEach(h => { let e = h.nextElementSibling, hay = false; while (e && !e.classList.contains('gh')) { hay ||= !e.hidden; e = e.nextElementSibling; } h.hidden = !hay; }); };
       document.querySelectorAll('[data-it]').forEach(b => b.onclick = () => hoja(por[b.dataset.it]));
       document.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { const l = por[b.dataset.ok]; if (S.c[l.item_id]) return hoja(l);
         const si = !listo(l); marcaP(l, si); b.classList.toggle('si', si); b.parentElement.classList.toggle('puesto', si); b.setAttribute('aria-pressed', si); const e = b.parentElement.querySelector('[data-st]'); e.innerHTML = avisoL(l); $('#cta').innerHTML = usaP() ? cuenta() : ''; });
@@ -284,14 +294,14 @@ export function crear(D) {
     }
     // Hoja de abajo: qué pasó con ese producto.
     const cierra = () => { $('#velo')?.remove(); $('#hoja')?.remove(); };
-    const abreHoja = h => { cierra(); $('#m').insertAdjacentHTML('beforeend', `<div class="velo" id="velo"></div><div class="hoja" id="hoja" role="dialog" aria-modal="true">${h}<div class="m" id="hst"></div><button class="link" id="hno" style="display:block;margin:14px auto 0">Cancelar</button></div>`); $('#velo').onclick = $('#hno').onclick = cierra; };
+    const abreHoja = h => { cierra(); $('#m').insertAdjacentHTML('beforeend', `<div class="velo" id="velo"></div><div class="hoja" id="hoja" role="dialog" aria-modal="true">${h}<div class="m" id="hst"></div><button class="link" id="hno" style="display:block;margin:14px auto 0">Cancelar</button></div>`); $('#velo').onclick = $('#hno').onclick = cierra; fotos.pinta($('#hoja')); };
     const pon = (l, c) => { const y = document.scrollingElement.scrollTop; if (c) S.c[l.item_id] = c; else delete S.c[l.item_id]; delete S.dir[l.item_id]; S.bien = false; guarda(); cierra(); pasoLista(); scrollTo(0, y); if (c?.ci) mide([c.ci]).then(pintaSt); };
     const numero = (id, val, max) => `<div class="qty"><button class="sb" data-q="-1">−</button><input id="${id}" type="number" inputmode="decimal" min="0" ${max != null ? `max="${max}"` : ''} step="any" value="${val}" aria-label="Cajas"><button class="sb" data-q="1">+</button></div>`;
     const conNumero = () => document.querySelectorAll('#hoja .qty').forEach(q => { const i = q.querySelector('input'); q.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { i.value = Math.max(0, +(Number(i.value || 0) + Number(b.dataset.q)).toFixed(3)); i.dispatchEvent(new Event('input')); }); });
     const lee = id => { const s = $('#' + id).value; const n = Number(s); return s === '' || !Number.isFinite(n) || n < 0 ? null : n; };
     const mal = t => { $('#hst').innerHTML = `<span class="err">${t}</span>`; };
     function hoja(l) {
-      const c = S.c[l.item_id], tit = `<div class="t" style="font-size:19px;font-weight:750">${esc(l.name)}</div><div class="m">${LA} pide ${nn(l.qty)}</div>`;
+      const c = S.c[l.item_id], tit = `<div class="hti">${fotos.hueco(l.item_id, l.name, true)}<div><div class="t" style="font-size:19px;font-weight:750">${esc(l.name)}</div><div class="m">${LA} pide ${nn(l.qty)}</div></div></div>`;
       if (corrige) {
         abreHoja(`${tit}<p class="m" style="margin-top:12px">¿Cuántas cajas tienes preparadas ahora?</p>${numero('hq', nn(c ? c.salio : l.qty))}<p class="m">Lo demás queda como «falta por llegar».</p><button class="sb go2" id="hok">Aceptar</button><button class="sb" id="h3">Se mandó otro producto</button>${v.bayonne ? '<button class="sb" id="h5">Se trajo de Bayonne</button>' : ''}`); conNumero(); $('#hq').select();
         $('#hok').onclick = () => { const n = lee('hq'), t = Number(l.qty); if (n == null) return mal('Escribe un número.');
@@ -316,7 +326,7 @@ export function crear(D) {
       abreHoja(`${tit}<input id="hb" type="search" placeholder="Busca el producto" style="width:100%;margin-top:8px"><div class="res" id="hres"></div>`); $('#hb').focus();
       let t, turno = 0; $('#hb').oninput = () => { clearTimeout(t); t = setTimeout(async () => { const q = $('#hb')?.value.trim() || '', k = ++turno; if (q.length < 2) return;
         try { const xs = (await rpc('audit_items', { q })).filter(i => i.item_id !== menos); if (k !== turno || !$('#hres')) return;
-          $('#hres').innerHTML = xs.length ? xs.map((i, z) => `<button class="opt" data-o="${z}">${esc(i.name)}</button>`).join('') : '<div class="m">No encontrado</div>';
+          $('#hres').innerHTML = xs.length ? xs.map((i, z) => `<button class="opt cf" data-o="${z}">${fotos.hueco(i.item_id, i.name)}<span>${esc(i.name)}</span></button>`).join('') : '<div class="m">No encontrado</div>'; fotos.pinta($('#hres'));
           $('#hres').querySelectorAll('[data-o]').forEach(b => b.onclick = () => fn(xs[+b.dataset.o])); } catch (e) { if ($('#hst')) mal(esc(errTxt(e))); } }, 300); };
     }
     function agrega() {
@@ -379,7 +389,7 @@ export function crear(D) {
         faltan:F.map(l => ({ item_id:l.item_id, qty_pendiente:S.c[l.item_id].espera })), lineas:lineas((l, c) => c.salio) }), () => abrir(d.number));
     }
     // Se espera poco: si la señal está lenta, la lista sale ya y los avisos se ponen al llegar.
-    await Promise.race([mide([...L.map(l => l.item_id), ...otrosEx().map(e => e[0])]).then(pintaSt), new Promise(z => setTimeout(z, 1500))]);
+    await Promise.race([Promise.all([mide([...L.map(l => l.item_id), ...otrosEx().map(e => e[0])]).then(pintaSt), fotos.lee([...L, ...S.ex].map(l => l.item_id))]), new Promise(z => setTimeout(z, 1500))]);
     if (!$('#r')) return;
     if (paso === 'llego') { for (const l of faltan()) { delete S.c[l.item_id]; if (usaP()) marcaP(l, true); } S.req = uuid(); pasoFinal(); }
     else if (paso === 'asi') pasoFinal();
