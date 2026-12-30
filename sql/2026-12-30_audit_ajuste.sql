@@ -28,7 +28,7 @@ create or replace function public.audit_ajuste(op text, p jsonb default '{}'::js
  returns jsonb
  language plpgsql security definer set search_path to 'audit', 'pg_temp'
 as $function$
-declare v_stock timestamptz; v_docs timestamptz; fresco boolean; corto boolean := coalesce((p->>'corto')::boolean, false); hoy text := to_char(now() at time zone 'America/New_York', 'YYYYMMDD'); inf jsonb; ve jsonb; lin jsonb; malo text; v_ref text; a record; n int;
+declare v_stock timestamptz; v_docs timestamptz; fresco boolean; corto boolean := coalesce((p->>'corto')::boolean, false); hoy text := to_char(now() at time zone 'America/New_York', 'YYYYMMDD'); inf jsonb; ve jsonb; lin jsonb; malo text; v_ref text; v_desc text; a record; n int;
 begin
   if not public.audit_is_owner() then raise exception 'Solo el titular puede ver la auditoría'; end if;
   select max(synced_at) into v_stock from public.pwc_items; select max(finished_at) into v_docs from runs where fetched is not null;
@@ -37,7 +37,7 @@ begin
 
   if op = 'ver' then
     return jsonb_build_object('stock_at', v_stock, 'docs_at', v_docs, 'fresco', fresco,
-      'abiertos', (select coalesce(jsonb_agg(to_jsonb(x) order by x.at), '[]') from ajuste_abiertos() x),
+      'abiertos', (select coalesce(jsonb_agg(to_jsonb(x) || jsonb_build_object('descripcion', (select f.descripcion from ajuste_archivo f where x.nuestro and f.ref = x.ref)) order by x.at), '[]') from ajuste_abiertos() x),
       'apagados', (select coalesce(jsonb_agg(i.zoho_id), '[]') from public.pwc_items i where not corto and i.zoho_status = 'inactive' and i.zoho_id in (select s.item_id from stock() s where s.hay <> 0)),
       -- Contados en el warehouse y todavía sin crear en Zoho.
       'nuevos', (select coalesce(jsonb_agg(jsonb_build_object('ref', c.item_ref, 'name', c.name, 'unit', c.unit, 'qty', c.debe_haber) order by c.name), '[]')
@@ -73,8 +73,13 @@ begin
         when rara and bill then name || ' se arregla en el Bill, no con un ajuste.' when iguales > 1 then 'Zoho tiene dos productos iguales: ' || name || '.' end)
       into lin, malo from l;
     if lin is null then raise exception 'No escogiste ningún producto.'; end if; if malo is not null then raise exception '%', malo; end if;
+    -- La descripción dice por qué factura es cada cambio, para que el jefe lo vea en Zoho. Zoho no publica cuántas letras acepta: si pasa de 250, van solo las facturas.
+    with e as (select l->>'name' name, (l->>'qty')::numeric q, coalesce(y->>'motivo', 'contado') m, y->>'number' num, y->>'contado' ct from jsonb_array_elements(lin) l left join jsonb_array_elements(inf->'stock') y on y->>'item_id' = l->>'item_id'),
+    g as (select case m when 'bayonne' then num || ' (goods came from Bayonne)' when 'factura' then num || ' (shipped different)' else 'Warehouse count' end t, m = 'contado' c, string_agg(distinct name || ' ' || case when q > 0 then '+' else '' end || trim_scale(q), ', ') prods from e group by 1, 2)
+    select case when length(largo) <= 250 then largo when length(corta) <= 250 then corta else left(corta, 247) || '...' end into v_desc
+    from (select string_agg(t || ': ' || prods, '; ' order by c, t) largo, string_agg(t, '; ' order by c, t) corta from g) z;
     select count(*) + 1 into n from ajuste_archivo where ref like 'PI9-AJUSTE-' || hoy || '-%'; v_ref := 'PI9-AJUSTE-' || hoy || '-' || n;
-    insert into ajuste_archivo(ref, descripcion, lineas) values (v_ref, 'Stock correction from the warehouse', lin);
+    insert into ajuste_archivo(ref, descripcion, lineas) values (v_ref, v_desc, lin);
 
   -- El mismo archivo otra vez, solo si todavía es lo que falta y no está en Zoho.
   elsif op = 'bajar' then

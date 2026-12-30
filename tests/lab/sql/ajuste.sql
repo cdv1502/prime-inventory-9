@@ -26,9 +26,11 @@ select lab('falla uno: no se guarda nada', ab(),'nada');
 select lab('lo que se arregla en el Bill no entra', crea('["10019"]'),'ITEM 19 ya cambió. Abre el informe otra vez.');
 select lab('hace el archivo con lo que falta', crea('["1006","1007"]'),'6:2,7:3');
 select lab('queda en camino', ab(),r1(1)||' bajado 6:2,7:3');
+select lab('la descripción dice qué facturas', (select descripcion from audit.ajuste_archivo where ref=r1(1)),'INV-S4 (shipped different): ITEM 6 +2; INV-S5 (goods came from Bayonne): ITEM 7 +3');
 select lab('no entra dos veces', crea('["1006","10018"]'),'ITEM 6 ya va en el ajuste '||r1(1)||'.');
 select lab('otro producto va en otro archivo', crea('["10018"]')||' '||ab(),'18:1 '||r1(1)||' bajado 6:2,7:3 | '||r1(2)||' bajado 18:1');
 
+select lab('…y si fue por conteo, lo dice', (select descripcion from audit.ajuste_archivo where ref=r1(2)),'Warehouse count: ITEM 18 +1');
 \echo == 3. Del archivo a Zoho
 select lab('bajarlo otra vez: el mismo', pide('bajar',r1(1)),'ok');
 select z(6,1) \g /dev/null
@@ -63,6 +65,9 @@ insert into public.pwc_items(zoho_id,sku,name,zoho_unit,stock_on_hand,synced_at,
 select lab('dos productos iguales en Zoho: no se adivina', crea('["10026"]'),'Zoho tiene dos productos iguales: ITEM 26.');
 select lab('si él lo escoge, entra; también para quitar', crea('["10027"]'),'27:-2');
 
+update public.pwc_items set stock_on_hand=stock_on_hand-1, name='PRODUCT WITH A VERY LONG NAME 12BOX X CS NUMBER '||zoho_id where zoho_id in (select '100'||g from generate_series(28,40) g);
+select crea((select jsonb_agg('100'||g)::text from generate_series(28,40) g)) \g /dev/null
+select lab('muchos productos: descripción corta', (select jsonb_array_length(lineas)||' '||descripcion from audit.ajuste_archivo order by at desc limit 1),'13 Warehouse count');
 \echo == 6. No toca nada más
 select lab('conteo, facturas y marcas iguales', ((select l from antes_a)=(select md5(string_agg(l::text,'' order by l::text)) from pi9.lines l) and (select m from antes_a)=(select count(*) from audit.dispatch))::text,'true');
 set role authenticated;

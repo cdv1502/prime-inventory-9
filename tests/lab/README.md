@@ -94,5 +94,5 @@ Con otro conteo oficial se cambia la fecha de `audit.guardian_desde()`.
 ## Ajuste para Zoho desde el informe
 En Audit → Más → Informe semanal, el botón «Bajar ajuste para Zoho» hace el archivo de importación (mismo formato que `logic.js`). Las cantidades las pone la central y solo con el stock al día. Lo que ya va en un archivo no entra en otro (`audit.ajuste_archivo`), y lo que se arregla en una factura o un Bill no entra.
 1. Primero `sql/2026-12-30_audit_ajuste.sql` en la copia local, al final (en producción: antes de publicar la página).
-2. Reglas: lo mismo que `bayonne_informe.sql` y luego `tests/lab/sql/ajuste.sql`, en la misma sesión de psql (29 reglas).
+2. Reglas: lo mismo que `bayonne_informe.sql` y luego `tests/lab/sql/ajuste.sql`, en la misma sesión de psql (32 reglas).
 3. Pantalla: está en `bayonne_informe_e2e.test.js`.
