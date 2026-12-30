@@ -34,10 +34,10 @@ const shot = async (pg, n) => { if (process.env.SHOTS) await pg.screenshot({ pat
   ok('lista en inglés para el jefe', /CLASSIC KILO MINT \(SKU SKU1\): Zoho 85, should be 46 \(adjust -39\)/.test(cl) && /ZEBRA RESIN TIP.*should be 115 \(adjust \+15\)/.test(cl) && !/TANYA/.test(cl), cl);
   await pg.click('[data-g="surplus"]'); await pg.waitForSelector('text=ZEBRA RESIN TIP'); ok('Surplus: dice lo que el jefe ajustó', /El jefe ajustó \+73 \(PI9-2026\) y la diferencia del conteo era \+88/.test(await t('#r')));
   await pg.click('[data-g="sin_zoho"]'); await pg.waitForSelector('text=MIRAGE <2013>'); ok('nuevo que no está en Zoho', true);
-  await pg.click('[data-g="decidir"]'); await pg.waitForSelector('[data-ev]'); await shot(pg, 'audit_cuadre_decidir');
-  ok('una sola pregunta por factura, con sus 2 productos', await pg.$$eval('[data-ev]', b => b.length) === 2 && /TANYA A \(20\) · TANYA B \(2\)/.test(await t('#r')));
-  await pg.click('[data-c="despues"]'); await pg.waitForSelector('#cudes'); ok('respuesta guardada para los 2', JSON.stringify(A.resp[0]) === '{"event_ids":[1,2],"cuando":"despues"}');
-  await pg.click('#cudes'); await pg.waitForSelector('[data-ev]'); ok('deshacer la borra', A.resp[1].cuando === null);
+  await pg.click('[data-g="decidir"]'); await pg.waitForSelector('[data-r]'); await shot(pg, 'audit_cuadre_decidir');
+  ok('una sola pregunta por factura, con sus 2 productos', await pg.$$eval('[data-r]', b => b.length) === 2 && /¿estas cajas ya se habían ido\?.*TANYA A.*Contaste 40.*20.*TANYA B.*2/.test(await t('#r')), await t('#r'));
+  await pg.click('[data-r="despues"]'); await pg.waitForSelector('#cudes'); ok('respuesta guardada para los 2', JSON.stringify(A.resp[0]) === '{"event_ids":[1,2],"cuando":"despues"}');
+  await pg.click('#cudes'); await pg.waitForSelector('[data-r]'); ok('deshacer la borra', A.resp[1].cuando === null);
   A.cu = CUADRA; x = await hoy(); ok('Hoy: todo cuadra, en verde', /Todo cuadra/.test(x) && /1400 productos revisados/.test(x) && /2 productos sin contar/.test(x), x); await shot(pg, 'audit_hoy_cuadra');
   await pg.goto('about:blank'); await pg.goto('http://localhost:8099/audit/#cuadre'); await pg.waitForSelector('.cuadre'); ok('enlace desde PI9 abre la pantalla directo', await pg.$('#atras') !== null && /Todo cuadra/.test(await t('#r')));
   await pg.click('#atras'); await pg.waitForSelector('.stop'); ok('← Atrás vuelve a Hoy', true);

@@ -15,6 +15,7 @@ node tests/lab/credito.test.js            # Audit: cuadro de crédito de la IA (
 node tests/lab/ordenes.test.js            # Audit: órdenes sin factura (conectar Zoho, por orden, por producto)
 node tests/lab/historia.test.js           # Audit: historia de un producto (llegó vs vendido)
 node tests/lab/cuadre.test.js             # Audit + PI9: aviso de si Zoho quedó igual al conteo oficial
+node tests/lab/conteo.test.js             # Audit: Conteo oficial (una pregunta por factura o Bill, dejar para después, deshacer, buscar)
 node tests/lab/buscar_error.test.js       # Audit: Buscar el error (pistas + leer papeles de Drive con IA al tocar)
 node tests/lab/estricta.test.js           # PI9 + Pallet: doble toque, foto al producto correcto, conteos que no subieron, reanudar subida
 node tests/lab/ceros.test.js             # PI9: Ceros por lote enseña solo lo que sigue sin contar
@@ -78,3 +79,7 @@ Solo cambia lo que se ve: lo guardado, el conteo y la hoja impresa quedan igual.
 Antes de cada prueba de pantalla corre `analyze` en la copia: sin eso las consultas tardan segundos y la prueba se detiene en «.stop».
 
 Productos nuevos del conteo creados en Zoho con otro nombre: `sql/2026-12-30_audit_nuevos_zoho.sql` en la copia (después de `audit_fue_directo.sql`). Reglas: igual que `fue_directo.sql`, con `tests/lab/sql/nuevos_zoho.sql` al final.
+
+## Menos preguntas del conteo
+`sql/2026-12-30_audit_menos_preguntas.sql` va al final. No pregunta por facturas que él marcó como salidas un día después de contar, ni por el ajuste con el que el jefe aplica el conteo. Si se vuelve a aplicar `2026-12-30_audit_nuevos_zoho.sql`, esta se aplica otra vez después.
+La página funciona igual sin ese archivo: solo pregunta un poco más. Reglas: la primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `tests/lab/sql/menos_preguntas.sql`, en la misma sesión de psql.

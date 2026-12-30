@@ -291,6 +291,7 @@ import { crearFotos } from './fotos.js';
 import { crearAlertas } from './alertas.js';
 import { crearCopia, entregar, esCopia } from './copia.js';
 import { crearInforme } from './informe.js';
+import { crearConteo } from './conteo.js';
 const SESSION = 'audit.session'; // separada de Prime Inventory: en un teléfono prestado, cada app tiene su propia cuenta
 const $ = s => document.querySelector(s);
 // Los emojis se ven como iconos de línea. El texto no cambia: el emoji queda dentro del <span>.
@@ -491,6 +492,7 @@ const pintaCopia = () => { const el = $('#cop'); if (!el) return; const de = e =
     : G.length ? `<p class="help">Preparando para Drive: ${s(G)}… No cierres Audit todavía.</p>` : E.length ? `<p class="help pos">Enviado a Drive: ${s(E)}. Tarda 1 o 2 minutos. Ya puedes cerrar Audit.</p>` : H.length ? `<p class="help pos">✓ Guardado en Drive: ${s(H)}</p>` : ''; };
 document.addEventListener('copia', pintaCopia);
 const fotos = crearFotos({ esc, rpc, tok, config:CONFIG });
+const conteoOf = crearConteo({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc });
 const reporte = crearInforme({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc });
 const alertas = crearAlertas({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, fotos, abrir:(n, k) => openDoc(n, k), producto:(i, n) => verProducto(i, n), ir:t => goTab(t) });
 const pedidos = crearPedidos({ fotos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, ir:(t, n) => { if (n) arg = { n }; goTab(t, 'sin_marcar'); } });
@@ -515,7 +517,7 @@ function hoy() {
 async function avisosHoy() {
   const [zs, cc, cu, cr] = await Promise.all([rpc('audit_revisar', { op:'zoho', p:{} }), rpc('audit_conteo', { op:'estado', p:{} }), rpc('audit_cuadre', { op:'resumen', p:{} }), rpc('audit_credito', { op:'estado', p:{} })].map(p => p.catch(() => null)));
   const poco = cr && (cr.error_saldo || Number(cr.queda) < 1.5);
-  const h = `${zohoBox(zs)}${cc?.campana && cc.campana.status !== 'closed' && cc.pendientes ? `<button class="card bad" data-a="conteo:" style="width:100%;text-align:left;font:inherit;cursor:pointer"><div class="t">📦 Conteo: ${pl(cc.pendientes, 'movimiento', 'movimientos')} por decidir</div><div class="m">Zoho movió productos que ya contaste. Toca para contestar.</div></button>` : ''}${cu && ['cuadra', 'faltan', 'leyendo'].includes(cu.estado) ? cuadreBox(cu) : ''}${poco ? creditoBox(cr) : ''}`;
+  const h = `${zohoBox(zs)}${conteoOf.aviso(cc)}${cu && ['cuadra', 'faltan', 'leyendo'].includes(cu.estado) ? cuadreBox(cu) : ''}${poco ? creditoBox(cr) : ''}`;
   for (let i = 0; i < 100 && !$('#avisos') && tab === 'hoy'; i++) await new Promise(r => setTimeout(r, 200)); // espera a que pinte Hoy
   const el = $('#avisos'); if (!el || tab !== 'hoy') return;
   el.innerHTML = h; el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => goTab(b.dataset.a.split(':')[0], '')); if (poco) conectarCredito();
@@ -780,26 +782,18 @@ async function cuadre() {
           <div class="m">Zoho dice <b>${n(x.zoho)}</b> · debe decir <b>${n(x.debe_haber)}</b></div>
           <div class="m">Contaste ${n(x.contado)} el ${when(x.contado_at)}${mov(x)}.</div>
           <div class="m">${x.ajustes ? `El jefe ajustó ${fmt(x.ajustado)} (${esc(x.ajustes)})${x.dif_conteo ? ` y la diferencia del conteo era ${fmt(x.dif_conteo)}` : ''}.` : c.aprobado_at ? 'El jefe no ajustó este producto.' : 'Todavía sin ajuste del jefe.'}</div></div>`;
-      // "Por decidir": se pregunta una sola vez por documento, no por producto.
-      const docs = {};
-      for (const x of P) if (x.estado === 'decidir') for (const q of x.preguntas) { const d = docs[q.kind + q.doc_id] ||= { ...q, ev:[], it:[] }; d.ev.push(q.event_id); d.it.push(`${x.name} (${n(Math.abs(q.delta))})`); }
-      const pregunta = d => { const sale = d.delta < 0; return `<div class="card bad"><div class="t">${d.kind === 'inv' ? 'Factura' : 'Bill'} ${esc(d.number)} ${esc(d.party || '')}</div>
-          <div class="m">${when(d.t)} · ${d.it.map(esc).join(' · ')}</div>
-          <div class="m">Zoho la registró después del conteo. ¿Cuándo ${sale ? 'salió' : 'llegó'} la mercancía?</div>
-          <div class="btns3" style="grid-template-columns:1fr 1fr"><button data-ev="${d.ev.join(',')}" data-c="antes">${sale ? 'Ya había salido cuando conté' : 'Ya había llegado cuando conté'}</button><button data-ev="${d.ev.join(',')}" data-c="despues">${sale ? 'Salió después de contar' : 'Llegó después de contar'}</button></div></div>`; };
+      // "Por decidir": se pregunta una sola vez por documento, con las mismas palabras que en «Conteo oficial».
+      const dudas = P.filter(x => x.estado === 'decidir').flatMap(x => x.preguntas.map(q => ({ ...q, name:x.name, contado:x.contado, contado_at:x.contado_at })));
       $('#r').innerHTML = `<div class="card cuadre ${c.estado}" style="cursor:default"><div class="t">${t}</div><div class="m">${m}</div>
           <div class="m">${c.aprobado_at ? `Ajuste del jefe: ${esc(c.ajustes || '')} · ${when(c.aprobado_at)}<br>` : ''}Zoho leído: ${when(c.zoho_at)}</div></div>
         ${deshacer ? `<p class="help">Guardado. <button class="link" id="cudes">↩ Deshacer</button></p>` : ''}
         <div class="chips">${G.map(([k, l]) => `<button class="chip ${k === cuFiltro ? 'on' : ''}" data-g="${k}">${l} (${c[k]})</button>`).join('')}</div>
         ${c.aprobado_at && c.shortage + c.surplus ? '<p><button class="go" id="cucopia">📋 Copiar lista para el jefe (inglés)</button> <span class="m" id="cucst"></span></p>' : ''}
-        ${cuFiltro === 'decidir' ? Object.values(docs).map(pregunta).join('') : orden.map(fila).join('')}`;
+        ${cuFiltro === 'decidir' ? '<div id="cupq"></div>' : orden.map(fila).join('')}`;
       document.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { cuFiltro = b.dataset.g; pinta(); });
       const responder = async (ids, cuando) => { await rpc('audit_cuadre', { op:'responder', p:{ event_ids:ids, cuando } }); };
       const falla = e => $('#r').insertAdjacentHTML('afterbegin', `<p class="err">${esc(e.message)}</p>`);
-      document.querySelectorAll('[data-ev]').forEach(b => b.onclick = async () => {
-        b.disabled = true; const ids = b.dataset.ev.split(',').map(Number);
-        try { await responder(ids, b.dataset.c); deshacer = ids; await pinta(); } catch (e) { b.disabled = false; falla(e); }
-      });
+      if ($('#cupq')) conteoOf.preguntas($('#cupq'), dudas, responder, async ids => { deshacer = ids; await pinta(); });
       if ($('#cudes')) $('#cudes').onclick = async () => { try { await responder(deshacer, null); deshacer = null; cuFiltro = 'decidir'; await pinta(); } catch (e) { falla(e); } };
       if ($('#cucopia')) $('#cucopia').onclick = async () => {
         const L = (k, title) => { const r = P.filter(x => x.estado === k).sort((a, b) => a.name.localeCompare(b.name)); return r.length ? `\n${title}\n${r.map(x => `- ${x.name}${x.sku && x.sku !== x.name ? ` (SKU ${x.sku})` : ''}: Zoho ${x.zoho}, should be ${x.debe_haber} (adjust ${x.dif > 0 ? '+' : ''}${x.dif})`).join('\n')}\n` : ''; };
@@ -811,37 +805,7 @@ async function cuadre() {
   };
   pinta();
 }
-async function conteo() {
-  $('#m').innerHTML = `<div id="r">Cargando…</div>`;
-  const pinta = async () => {
-    try {
-      const x = await rpc('audit_conteo', { op:'estado', p:{} });
-      if (!x?.campana) { $('#r').innerHTML = '<p class="help">Todavía no hay ningún conteo en Prime Inventory.</p>'; return; }
-      const c = x.campana, P = x.productos;
-      const verbo = d => d < 0 ? ['salió', 'Ya había salido cuando lo conté', 'Salió después de contarlo'] : ['entró', 'Ya había entrado cuando lo conté', 'Entró después de contarlo'];
-      $('#r').innerHTML = `<p class="help"><b>Conteo «${esc(c.name)}»</b> · ${c.status === 'closed' ? 'cerrado' : 'abierto'} · foto de Zoho tomada ${when(c.corte)}<br>
-        Si Zoho mueve un producto mientras cuentas, aquí lo ves. Dime si lo contaste antes o después del movimiento, y la app ajusta la comparación sola.</p>
-        ${P.length ? `<div class="cnt" style="margin:8px 0">${P.length} producto${P.length>1?'s':''} se movieron${x.pendientes ? ` · <span class="neg">${x.pendientes} por decidir</span>` : ''}</div>` : '<div class="card"><div class="t">✅ Nada se movió en Zoho desde la foto.</div><div class="m">Tu conteo se compara limpio contra Zoho.</div></div>'}
-        ${(x.por_facturar || []).length ? `<div class="card bad"><div class="t">⏳ Faltan en el conteo y están en una orden sin factura</div><div class="m">Si ya salieron, pide al jefe que facture la orden <b>antes</b> de aplicar el ajuste. Si no, Zoho las resta dos veces.</div>
-          ${x.por_facturar.map(p => `<div class="m">• ${esc(p.name)}: faltan <b>${nn(Math.abs(p.diferencia))}</b> · ${nn(p.pendiente)} sin facturar en ${esc(p.ordenes)}</div>`).join('')}</div>` : ''}
-        ${P.map(p => `<div class="card ${p.sin_decidir ? 'bad' : ''}"><div class="t">${esc(p.name)}</div>
-          <div class="m">Zoho en la foto: <b>${p.zoho_corte ?? '–'}</b> · Contado: <b>${p.contado ?? 'todavía no'}</b></div>
-          ${p.movs.map(m => { const [v, a, d] = verbo(m.delta); if (m.bayonne) return `<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px"><div class="m">Factura <b>${esc(m.number)}</b> ${esc(m.party || '')}: <b>${nn(Math.abs(m.delta))}</b> de <b>Bayonne</b>. ${m.delta < 0 ? 'Zoho las restó, pero no salieron de tu estante. El ajuste del conteo lo corrige solo.' : 'Zoho las devolvió. No tocaron tu estante.'}</div></div>`; return `<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px">
-            <div class="m">${m.kind === 'inv' ? 'Factura' : m.kind === 'bill' ? 'Bill' : m.kind === 'adj' ? 'Ajuste' : 'Recepción'} <b>${esc(m.number)}</b> ${esc(m.party || '')}: ${v} <b>${Math.abs(m.delta)}</b> · ${when(m.t)}</div>
-            <div class="m">${m.contado_desde ? `Lo contaste ${when(m.contado_desde)}${m.contado_hasta && m.contado_hasta !== m.contado_desde ? ` a ${when(m.contado_hasta)}` : ''}` : 'Todavía no lo cuentas: cuando lo cuentes, ya habrá ' + v + '.'}
-              ${m.respuesta ? '' : m.sugerido === 'dudoso' ? (m.contado_hasta && m.t > m.contado_hasta ? ` <b class="neg">Cuando lo contaste ya ${m.delta < 0 ? 'faltaban' : 'sobraban'} estas cajas. ¿Ya ${m.delta < 0 ? 'habían salido' : 'habían entrado'}?</b>` : ' <b class="neg">No se sabe: dime tú.</b>') : m.marcada ? ' La app lo sabe: <i>la marcaste en la orden antes de contarlo</i>.' : ` La app cree: <i>${m.sugerido === 'antes' ? a : d}</i>.`}</div>
-            <div class="btns3" style="grid-template-columns:1fr 1fr"><button data-ev="${m.event_id}" data-c="antes" class="${m.final === 'antes' ? 'sel' : ''}">${a}</button><button data-ev="${m.event_id}" data-c="despues" class="${m.final === 'despues' ? 'sel' : ''}">${d}</button></div></div>`; }).join('')}
-          <div class="m" style="margin-top:8px">Compara tu conteo con: <b>${p.zoho_comparable}</b>${p.contado != null ? ` → diferencia <b class="${p.diferencia ? 'neg' : 'pos'}">${p.diferencia > 0 ? '+' : ''}${p.diferencia}</b>${p.diferencia ? '' : ' ✓'}` : ''}</div></div>`).join('')}`;
-      document.querySelectorAll('[data-ev]').forEach(b => b.onclick = async () => {
-        b.disabled = true;
-        try { await rpc('audit_conteo', { op:'responder', p:{ event_id:Number(b.dataset.ev), cuando:b.dataset.c } }); await pinta(); }
-        catch (e) { b.disabled = false; alert2(e.message); }
-      });
-    } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
-  };
-  const alert2 = m => { const r = $('#r'); r.insertAdjacentHTML('afterbegin', `<p class="err">${esc(m)}</p>`); };
-  pinta();
-}
+const conteo = () => conteoOf.pantalla();
 function despachos() { lista('inv'); }
 function llegadas() { lista('bill'); }
 // P.O. que todavía no tienen Bill en Zoho: la mercancía viene en camino. Al tocarla se abre para marcar lo que vino (recibir.js).
