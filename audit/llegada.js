@@ -90,6 +90,7 @@ export function crearLlegada({ $, esc, nn, pl, when, rpc, fotos, ir }) {
     ver(x);
 
     function editar(b) {
+      let aparte = false;
       const guarda = () => { try { localStorage.setItem(K + b.k, JSON.stringify(b)); } catch { /* sin espacio: sigue en pantalla */ } };
       r.innerHTML = `<div class="card"><label class="t" for="lq0">¿Quién lo trajo?</label><input id="lq0" type="text" maxlength="80" autocomplete="off" placeholder="Nombre" value="${esc(b.quien)}" style="width:100%;margin-top:8px"></div>
         <input id="pq" type="search" placeholder="Busca un producto para agregarlo" autocomplete="off" style="width:100%"><div id="pres"></div><div id="plin"></div>
@@ -115,6 +116,9 @@ export function crearLlegada({ $, esc, nn, pl, when, rpc, fotos, ir }) {
         const f = $('#fin'), no = t => { mal($('#est'), t); $('#est').scrollIntoView({ block:'center' }); }; if (f.disabled) return;
         if (!b.quien.trim()) { no('Escribe quién lo trajo.'); return; } if (!b.lineas.length) { no('Agrega al menos un producto.'); return; }
         const s = b.lineas.find(l => !(Number(l.qty) > 0)); if (s) { no(`Escribe cuántas cajas de ${s.name}.`); return; }
+        // Ya dijo que esto regresó con un crédito: se pregunta una vez, para no sumarlo dos veces.
+        if (!b.id && !aparte) { f.disabled = true; const ya = await rpc('audit_devolucion', { op:'choca', p:{ items:b.lineas.map(l => l.item_id).filter(Boolean) } }).catch(() => []); if (!f.isConnected) return; f.disabled = false;
+          if (ya?.length) { aparte = true; no(`Ya dijiste que regresaron ${ya.map(x => `${nn(x.vuelve)} ${x.name} (crédito ${x.number})`).join(', ')}. Si son las mismas cajas, no las anotes aquí. Si son otras, toca Guardar otra vez.`); return; } }
         f.disabled = true; f.textContent = 'Guardando…'; const mando = JSON.stringify(b);
         try { const x = (await pide('guardar', { req:b.req, id:b.id, rev:b.rev, quien:b.quien, nota:b.nota, lineas:b.lineas })).llegadas[0];
           if (JSON.stringify(b) === mando) olvida(b.k); else { olvida(b.k); Object.assign(b, { k:x.id, id:x.id, rev:x.rev }); guarda(); if (r.isConnected) editar(b); return; }

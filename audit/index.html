@@ -535,7 +535,7 @@ async function avisosHoy() {
   for (let i = 0; i < 100 && !$('#avisos') && tab === 'hoy'; i++) await new Promise(r => setTimeout(r, 200)); // espera a que pinte Hoy
   const el = $('#avisos'); if (!el || tab !== 'hoy') return;
   const toca = e => e.querySelectorAll('[data-a]').forEach(b => b.onclick = () => goTab(b.dataset.a.split(':')[0], ''));
-  el.innerHTML = `${zohoBox(zs)}<div data-cont></div>${gu || ''}${cu && ['cuadra', 'faltan', 'leyendo'].includes(cu.estado) ? cuadreBox(cu) : ''}${poco ? creditoBox(cr) : ''}`; toca(el); if (poco) conectarCredito();
+  el.innerHTML = `${zohoBox(zs)}<div data-cont></div>${gu || ''}${cu && ['cuadra', 'faltan', 'leyendo'].includes(cu.estado) ? cuadreBox(cu) : ''}${poco ? creditoBox(cr) : ''}`; toca(el); if (gu) guardian.conectaHoy(el); if (poco) conectarCredito();
   // Las preguntas del conteo son la otra cuenta larga: van al final, para no frenar lo demás.
   const cc = await pide(rpc('audit_conteo', { op:'estado', p:{} })), c = el.querySelector('[data-cont]');
   if (c && el.isConnected) { c.innerHTML = conteoOf.aviso(cc); toca(c); }
@@ -1396,6 +1396,7 @@ function documento() {
       if (porLl.length) { $('#r').innerHTML = porLl.map(x => poCard(x)).join('') + '<p class="help">El jefe hizo esta P.O., pero todavía no hay Bill. Tócala para marcar lo que vino.</p>'; abrePo(); return; }
       if (!x && docKind) { $('#r').innerHTML = '<p class="help">No lo tenemos. Solo se leen documentos modificados desde el 1 de diciembre.</p>'; return; }
       if (!x) { const h = await buscaNombre(q0); if ($('#q')?.value.trim() === q0 && tab === 'documento') pintaNombre(q0, h); return; }
+      if (x.doc.kind === 'cn') { docKind = 'cn'; titulo(`Crédito ${x.doc.number}`); $('#r').innerHTML = `<div class="card"><div class="t">${esc(x.doc.number)} · ${esc(x.doc.party || '')}</div><div class="m">Crédito que hizo el jefe${x.doc.zoho_created ? ' · ' + when(x.doc.zoho_created) : ''}${['void', 'deleted'].includes(x.doc.status) ? ' · borrado' : ''}</div>${x.lineas.map(l => `<div class="ro" style="padding:8px 0"><span class="g t">${esc(l.name)}</span><b class="q">${nn(l.qty)}</b></div>`).join('') || '<p class="help">No trae productos.</p>'}<button class="sb" id="vgu" style="margin-top:8px">Ver en el Guardián de Zoho</button></div>`; $('#vgu').onclick = () => goTab('guardian'); return; }
       await lugares();
       const d = x.doc, K = { inv:'Invoice', bill:'P.O. · Bill', adj:'Ajuste', pr:'Recepción' }, rc = x.recibo;
       const ev = x.evidencias || []; docKind = d.kind; titulo(`${{ inv:'Factura', bill:'Bill', adj:'Ajuste', pr:'Recepción' }[d.kind] || ''} ${corto(d.number)}`);
