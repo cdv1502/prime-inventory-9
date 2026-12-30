@@ -117,6 +117,12 @@ En Órdenes → Compras (P.O.), el botón «Llegó sin P.O.» anota lo que algui
 2. Reglas: la primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `tests/lab/sql/llegada_sin_po.sql`, en la misma sesión de psql.
 3. Pantalla: lo mismo en una copia `lle`, con `llegada_sin_po.sql` solo hasta «== 1. Anotar», y `node tests/lab/llegada_e2e.test.js`.
 
+## Bills que el jefe borra en Zoho
+Zoho no avisa. Cada lectura compara la lista de Bills que ya pedía con los que Audit tiene; por el que falta pregunta una vez, y solo si Zoho contesta «no existe» deja de contar. Lo que él marcó como llegado sigue contando.
+1. Primero `sql/2026-12-30_audit_bills_borrados.sql` (solo crea una función; el orden con los demás no importa) y después publicar `audit-sync` v23.
+2. Reglas: la primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `tests/lab/sql/bills_borrados.sql`, en la misma sesión de psql.
+3. Lectura: `node tests/lab/audit_sync_bills.test.mjs` (Zoho simulado).
+
 ## Audit más rápida
 `sql/2026-12-30_audit_mas_rapida.sql` va al final y completo en una transacción (`psql -1`). Solo cambia la forma de buscar: calcula stock, llegadas, reservado, diferencias con Zoho y preguntas del conteo antes y después, y si algo cambia da error y no instala nada. La página y el SQL no dependen uno del otro.
 1. Reglas: todas las de arriba dan lo mismo con y sin este archivo. También se puede aplicar sobre las bases que dejan `simulador.js` y `ensayo_conteo.js`.
