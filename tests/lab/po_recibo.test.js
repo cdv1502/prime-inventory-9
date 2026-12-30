@@ -17,12 +17,12 @@ const HOJA = f => `<style>body{font:9px Arial;margin:0}td,th{padding:6px 5px;ver
     if (u.endsWith('audit-zoho-pdf')) { S.pdf.push(b); return r.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'X-Lineas', 'x-lineas': JSON.stringify((S.cambio || L).map(l => [l.item_id, l.pedido, 0])) }, body: PDF }); }
     if (u.endsWith('audit_po_por_llegar')) return j([{ po: 'PO-01392', vendor: 'ADALYA INC', date: '2026-12-27', borrador: false, cajas: 70, faltan: 70, marca: S.marca && { productos: 5, revisados: S.marca.lineas.filter(l => l.llego != null).length, distintos: S.marca.lineas.filter(l => l.llego != null && l.llego !== l.pedido).length } }]);
     if (u.endsWith('audit_po_recibo')) {
-      const v = { po: 'PO-01392', vendor: 'ADALYA INC', date: '2026-12-27', lineas: L, leyendo: false, error: null, vieja: false, marca: S.marca };
+      const v = { po: 'PO-01392', vendor: 'ADALYA INC', date: '2026-12-27', lineas: L, leyendo: false, error: null, vieja: false, marca: S.marca, ahora: b.op === 'ver' ? S.ahora : null };
       if (b.op === 'guardar') { if (S.falla) return j({ message: 'Sin señal.' }, 500); S.g.push(b.p); S.marca = { id: S.g.length, at: new Date().toISOString(), nota: b.p.nota, lineas: L.map(l => ({ ...l, llego: b.p.lineas.find(x => x.k === l.k)?.llego ?? null })) }; return j({ ok: true, id: S.g.length }); }
       return j(S.polls++ < 2 ? { ...v, lineas: null, leyendo: true } : v);
     }
     if (u.endsWith('audit_read')) { if (b.op === 'estado') return j({ ultima: { fin: new Date() }, documentos: 1, alertas: 1, llegadas_sin_marcar: 0, po_por_recibir: 0 });
-      if (b.op === 'documento') return j(S.bill ? { doc: { kind: 'bill', doc_id: 'b1', number: '2300', party: 'ADALYA INC', refs: 'PO-01392', doc_date: '2026-12-29', status: 'open' }, recibo: { po: 'PO-01392', zoho_rec: 'pendiente' }, lineas: [...L.map(l => ({ item_id: l.item_id, name: l.name, qty: l.pedido })), { item_id: 's', name: 'SERVICE  AD 250G', qty: 54 }], eventos: [], historia: [], evidencias: [], no_cuadra: [] } : null); }
+      if (b.op === 'documento') return j(S.bill ? { doc: { kind: 'bill', doc_id: 'b1', number: '2300', party: 'ADALYA INC', refs: 'PO-01392', doc_date: '2026-12-29', status: 'open' }, recibo: { po: 'PO-01392', zoho_rec: 'pendiente' }, despacho: S.desp, lineas: [...L.filter(l => l.item_id !== S.fuera).map(l => ({ item_id: l.item_id, name: l.name, qty: l.pedido })), { item_id: 's', name: 'SERVICE  AD 250G', qty: 54 }], eventos: [], historia: [], evidencias: [], no_cuadra: [] } : null); }
     else if (!/audit_(prep|revisar|conteo|cuadre|credito|entrega|simple|ordenes|pedidos|pallet)/.test(u)) S.otras.push(u + ':' + (b.op || ''));
     return j([]);
   });
@@ -59,6 +59,19 @@ const HOJA = f => `<style>body{font:9px Arial;margin:0}td,th{padding:6px 5px;ver
   await pg.click('nav button:has-text("Buscar")'); await pg.fill('#q', '01392'); await pg.click('#b'); await pg.waitForSelector('#r [data-po]'); await pg.click('#r [data-po]'); await pg.waitForSelector('#pl'); ok('también abre desde Buscar', true);
   S.bill = true; await pg.click('nav button:has-text("Buscar")'); await pg.fill('#q', '2300'); await pg.click('#b'); await pg.waitForSelector('#porec .card'); const c = await txt('#porec');
   ok('con el Bill: enseña lo que no coincide', /CACTUS SPLASH: el Bill dice 5, vinieron 0/.test(c) && /250 LOVE66: el Bill dice 45, vinieron 43/.test(c) && /50 LOVE66: el Bill dice 15, vinieron 16/.test(c) && !/BLUE MLN|SERVICE/.test(c) && /caja rota/.test(c), c);
+  // Corregir desde el Bill.
+  const bill = async () => { await pg.waitForSelector('#porec .card'); return txt('#porec'); };
+  ok('Bill: botón para corregir', await pg.isVisible('#pcor')); await pg.click('#pcor'); await pg.waitForSelector('#pl'); ok('abre con lo guardado, sin cambios pendientes', await pg.isDisabled('#pok') && /Vinieron 43/.test(await card('250 LOVE66').textContent()));
+  await card('250 LOVE66').locator('[data-c="todo"]').click(); await pg.click('#pok'); await pg.waitForFunction(() => /Guardado ✓/.test(document.querySelector('#pok')?.textContent || ''));
+  const g = S.g[S.g.length - 1]; ok('guarda la corrección y lo demás queda igual', g.lineas.map(l => l.llego).join() === '4,0,45,16,1' && g.base === 2, JSON.stringify(g)); await pg.screenshot({ path: T + '/po_corrige.png' });
+  await pg.goBack(); const c2 = await bill(); ok('vuelve al Bill y ya no sale ese', !/250 LOVE66/.test(c2) && /CACTUS SPLASH/.test(c2), c2); await pg.locator('#porec').screenshot({ path: T + '/po_bill.png' });
+  // El Bill ya se marcó completo, y KILO GUM MINT no está en el Bill: es lo único que se enseña.
+  S.fuera = '4'; S.desp = { estado: 'completo', marked_at: new Date(Date.now() + 1000).toISOString() }; S.ahora = { 0: 4, 1: 5, 2: 45, 3: 15 };
+  const otra = async () => { await pg.click('nav button:has-text("Buscar")'); await pg.fill('#q', '2300'); await pg.click('#b'); }; await otra(); const c3 = await bill();
+  ok('Bill ya marcado: solo lo que el Bill no trae', /KILO GUM MINT: el Bill dice 0, vinieron 1/.test(c3) && !/CACTUS|LOVE66/.test(c3), c3);
+  await pg.click('#pcor'); await pg.waitForSelector('#pl'); ok('empieza con lo que vale hoy', /Completo/.test(await card('CACTUS').locator('[data-e]').textContent()) && /Completo/.test(await card('ADAL 50 LOVE66').locator('[data-e]').textContent()));
+  await card('KILO GUM').locator('[data-c="no"]').click(); await pg.click('#pok'); await pg.waitForFunction(() => /Guardado ✓/.test(document.querySelector('#pok')?.textContent || '')); ok('corrige ese y no pierde lo que llegó después', S.g[S.g.length - 1].lineas.map(l => l.llego).join() === '4,5,45,15,0', JSON.stringify(S.g[S.g.length - 1]));
+  S.marca.at = new Date(Date.now() - 5000).toISOString(); S.ahora = null; await otra(); await pg.waitForSelector('#dl', { state: 'attached' }); await pg.waitForTimeout(500); ok('Bill marcado y todo igual: no molesta', !(await pg.isVisible('#porec .card')));
   ok('no llama a ninguna función que cambie conteo o marcas', !S.otras.some(x => /pi9|audit_write/.test(x)), S.otras.join());
   ok('sin errores JS', !errs.length, errs.join(' | ')); await br.close(); console.log(bad ? `${bad} FALLAS` : 'TODO BIEN'); process.exit(bad ? 1 : 0);
 })().catch(e => { console.error('CRASH', e.message); process.exit(1); });
