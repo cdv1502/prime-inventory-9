@@ -1,5 +1,5 @@
 // Prime Audit · abrir una P.O. que todavía no tiene Bill y marcar lo que vino y lo que no.
-// Va aparte: no suma al conteo de PI9, no cambia Zoho. Lo que no se ha guardado queda en este teléfono.
+// No suma al conteo de PI9 ni cambia Zoho; el inventario de Audit sí usa estas marcas. Lo que no se ha guardado queda en este teléfono.
 const K = 'audit.po.';
 const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
 
@@ -7,13 +7,23 @@ export function crearRecibir({ $, esc, nn, pl, when, rpc, imprimir }) {
   const pide = (op, po, x = {}) => rpc('audit_po_recibo', { op, p:{ po, ...x } });
   const lee = po => { try { return JSON.parse(localStorage.getItem(K + po)); } catch { return null; } };
 
+  // Si el Bill se marcó después que la P.O., vale lo del Bill (v.ahora, por producto). Un producto en dos líneas se reparte de arriba a abajo.
+  const vale = v => {
+    const L = (v.marca?.lineas || []).map(l => ({ ...l, llego:l.llego == null ? null : Number(l.llego) }));
+    for (const [id, q] of Object.entries(v.ahora || {})) {
+      const mias = L.filter(l => l.item_id === id); if (!mias.length || mias.reduce((a, l) => a + (l.llego || 0), 0) === Number(q) && mias.every(l => l.llego != null)) continue;
+      let queda = Number(q); mias.forEach((l, i) => { l.llego = i === mias.length - 1 ? queda : Math.min(queda, Number(l.pedido)); queda -= l.llego; });
+    }
+    return L;
+  };
+
   async function pantalla(po) {
     const m = $('#m'); m.innerHTML = '<p class="help">Abriendo…</p>';
     const aqui = () => document.body.contains(m) && document.body.dataset.t === 'recibir';
     let v;
     const error = t => { m.innerHTML = `<p class="err">${esc(t)}</p><button class="go" id="otra">Probar otra vez</button>`; $('#otra').onclick = () => pantalla(po); };
     try {
-      v = await pide('leer', po);
+      v = await pide('leer', po); if (v?.marca && !v.leyendo) v = await pide('ver', po); // «ver» trae lo que vale hoy
       for (let i = 0; v?.leyendo && i < (v.lineas ? 8 : 45); i++) {
         if (!aqui()) return;
         m.innerHTML = '<p class="help">Leyendo los productos en Zoho…</p>';
@@ -24,7 +34,7 @@ export function crearRecibir({ $, esc, nn, pl, when, rpc, imprimir }) {
     if (!v?.lineas) { error(v?.error || 'No pude leer los productos de esta P.O.'); return; }
 
     const base = v.marca?.id || 0, L = v.lineas;
-    const guardado = () => ({ base, nota:v.marca?.nota || '', llego:Object.fromEntries((v.marca?.lineas || []).filter(l => l.llego != null).map(l => [l.k, Number(l.llego)])) });
+    const guardado = () => ({ base, nota:v.marca?.nota || '', llego:Object.fromEntries(vale(v).filter(l => l.llego != null).map(l => [l.k, l.llego])) });
     // Lo que quedó sin guardar en este teléfono, si nadie guardó otra cosa después.
     const b = lee(v.po), S = b && b.base === base ? b : guardado();
     let sucio = !!(b && b.base === base), guardando = false;
@@ -36,7 +46,7 @@ export function crearRecibir({ $, esc, nn, pl, when, rpc, imprimir }) {
         <div class="m" id="est"></div><button class="go" id="pim" style="width:100%;margin-top:10px">🖨️ Imprimir la P.O. con las marcas</button></div>
       ${v.vieja || v.leyendo || v.error ? `<p class="err">No pude ver si el jefe cambió esta P.O. hoy. Esta es la última lista que tengo.</p>` : ''}
       ${perdido ? '<p class="err">Esta P.O. se guardó en otro teléfono. Aquí ves esa versión.</p>' : ''}
-      <p class="help">Marca cada producto cuando revises sus cajas. Esto no suma al conteo ni cambia Zoho.</p>
+      <p class="help">Marca cada producto cuando revises sus cajas. Esto cambia el inventario de Audit. No suma al conteo de PI9 ni cambia Zoho.</p>
       <div class="bar"><input id="pq" type="search" placeholder="Buscar producto"></div>
       <div id="pl">${L.map((l, i) => `<div class="card" data-l="${i}"><div class="row"><div style="flex:1"><div class="t">${esc(l.name)}</div><div class="m">Pedido: <b>${nn(l.pedido)}</b></div></div><span class="est" data-e></span></div>
         <div class="btns3"><button data-c="todo">✅ Vino todo</button><button data-c="otra">⚠️ Otra cantidad</button><button data-c="no">❌ No vino</button></div>
@@ -98,16 +108,21 @@ export function crearRecibir({ $, esc, nn, pl, when, rpc, imprimir }) {
   }
 
   // Cuando ya hay Bill: lo que se marcó al recibir contra lo que dice el Bill.
-  async function contraBill(el, po, lineas, despues) {
+  async function contraBill(el, po, lineas, despues, corregir) {
     let v; try { v = await pide('ver', po); } catch { return; }
     if (!v?.marca || !document.body.contains(el)) return;
-    if (despues && Date.parse(despues) > Date.parse(v.marca.at)) return; // ya marcó el Bill después (llegó lo que faltaba)
+    // Si ya marcó el Bill después (llegó lo que faltaba), esa marca manda: aquí solo sale lo que él recibió y el Bill no trae.
+    const luego = !!despues && Date.parse(despues) > Date.parse(v.marca.at), marcas = vale(v);
     const suma = (xs, q) => xs.reduce((a, l) => { const k = l.item_id || l.name; const z = a.get(k) || { name:l.name, q:0 }; z.q += Number(q(l)); return a.set(k, z); }, new Map());
-    const rev = v.marca.lineas.filter(l => l.llego != null), vino = suma(rev, l => l.llego), sin = new Set(v.marca.lineas.filter(l => l.llego == null).map(l => l.item_id || l.name)), bill = suma(lineas, l => l.qty);
-    const dif = [...new Set([...vino.keys(), ...bill.keys()])].filter(k => !sin.has(k) && (vino.has(k) || !/^SERVICE/i.test(bill.get(k).name))).map(k => ({ name:(vino.get(k) || bill.get(k)).name, v:vino.get(k)?.q || 0, b:bill.get(k)?.q || 0 })).filter(d => d.v !== d.b);
+    const rev = marcas.filter(l => l.llego != null), vino = suma(rev, l => l.llego), sin = new Set(marcas.filter(l => l.llego == null).map(l => l.item_id || l.name)), bill = suma(lineas, l => l.qty);
+    const dif = [...new Set([...vino.keys(), ...bill.keys()])].filter(k => !sin.has(k) && (vino.has(k) || !/^SERVICE/i.test(bill.get(k).name))).map(k => ({ name:(vino.get(k) || bill.get(k)).name, v:vino.get(k)?.q || 0, b:bill.get(k)?.q || 0 })).filter(d => luego ? !d.b && d.v : d.v !== d.b);
+    if (luego && !dif.length) return;
     el.innerHTML = `<div class="card ${dif.length ? 'bad' : ''}"><div class="t">Lo que marcaste al recibir</div><div class="m">${when(v.marca.at)} · ${rev.length} de ${v.marca.lineas.length} revisados</div>
       ${dif.length ? dif.map(d => `<div class="m">• ${esc(d.name)}: el Bill dice <b>${nn(d.b)}</b>, vinieron <b>${nn(d.v)}</b></div>`).join('') : '<div class="m">✓ Lo revisado es igual al Bill.</div>'}
-      ${v.marca.nota ? `<div class="m">Nota: ${esc(v.marca.nota)}</div>` : ''}</div>`;
+      ${v.marca.nota ? `<div class="m">Nota: ${esc(v.marca.nota)}</div>` : ''}
+      ${dif.length ? '<p class="help" style="margin:8px 0 0">¿Lo marcaste mal? Corrígelo aquí. Si marcaste bien, lo que está mal es el Bill.</p>' : ''}
+      <button class="go" id="pcor" style="width:100%;margin-top:8px">✏️ Corregir lo que marqué</button></div>`;
+    el.querySelector('#pcor').onclick = () => corregir(v.po);
   }
   return { pantalla, contraBill };
 }

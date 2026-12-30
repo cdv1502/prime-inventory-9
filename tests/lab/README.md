@@ -105,3 +105,8 @@ Buscar abre con la lista completa: nuestro número manda y Zoho va al lado. Nada
 1. Primero `sql/2026-12-30_audit_inventario.sql` en la copia local, al final (en producción: antes de publicar la página). Cambia `audit.stock`, `audit.compras_estado` y `audit.revisar_auto`; si se vuelve a aplicar un archivo anterior que las tenga, este va otra vez después.
 2. Reglas: la primera parte de `simple.sql`, `stock.sql` completo, `tests/lab/sql/jefe_no_mueve.sql` (14 cosas que puede hacer el jefe, sobre cada factura y compra) y `tests/lab/sql/inventario.sql`, en la misma sesión de psql.
 3. Pantalla: la primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `tests/lab/sql/inventario_pantalla.sql` en una copia `inv`, y `node tests/lab/inventario_e2e.test.js`.
+
+## Corregir lo que se marcó al recibir una P.O.
+En la página del Bill, «Corregir lo que marqué» abre la misma pantalla de recibir. Bajar una marca vale desde el día en que se marcó de más: si el producto se contó después, no se resta otra vez.
+1. Primero `sql/2026-12-30_audit_corregir_recibido.sql` en la copia local, al final, después de `audit_inventario.sql` (en producción: antes de publicar la página). Cambia `audit.stock` y `audit_po_recibo`.
+2. Reglas: la primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `tests/lab/sql/corregir_recibido.sql`, en la misma sesión de psql (10 reglas). La pantalla está en `po_recibo.test.js`.

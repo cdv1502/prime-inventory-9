@@ -1423,7 +1423,7 @@ function documento() {
         <table><tr><th>Visto</th><th>Producto</th><th>Cambio</th><th class="n">Cantidad</th><th class="n">Efecto</th></tr>${x.eventos.map(e => `<tr><td>${when(e.observed_at)}</td><td>${esc(e.name)}</td>
         <td>${esc(e.change)} ${e.old_status?esc(e.old_status)+'→':''}${esc(e.new_status||'')}</td><td class="n">${e.old_qty??'–'} → ${e.new_qty??'–'}</td><td class="n">${fmt(e.delta)}</td></tr>`).join('')}</table>
         </details>`;
-      if ($('#porec')) recibir.contraBill($('#porec'), rc.po, x.lineas, x.despacho?.marked_at);
+      if ($('#porec')) recibir.contraBill($('#porec'), rc.po, x.lineas, x.despacho?.marked_at, n => { arg = { n }; goTab('recibir'); });
       const setDv = on => async () => { try { await write('delivery', { kind:'inv', doc_id:d.doc_id, on }); await go(); } catch (e) { const el = $('#dst') || $('#pal'); if (el) el.insertAdjacentHTML('beforeend', `<p class="err">${esc(e.message)}</p>`); } };
       if ($('#dvy')) $('#dvy').onclick = setDv(true);
       if ($('#dvx')) $('#dvx').onclick = setDv(false);
