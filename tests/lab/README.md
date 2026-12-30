@@ -116,3 +116,8 @@ En Órdenes → Compras (P.O.), el botón «Llegó sin P.O.» anota lo que algui
 1. Primero `sql/2026-12-30_audit_llegada_sin_po.sql` en la copia local, al final (en producción: antes de publicar la página). Cambia `audit.compras_estado` (lo de antes queda en `audit.compras_marcas`) y una línea de `audit_po_recibo`. Si se vuelve a aplicar `audit_inventario.sql`, este va otra vez al final.
 2. Reglas: la primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `tests/lab/sql/llegada_sin_po.sql`, en la misma sesión de psql.
 3. Pantalla: lo mismo en una copia `lle`, con `llegada_sin_po.sql` solo hasta «== 1. Anotar», y `node tests/lab/llegada_e2e.test.js`.
+
+## Audit más rápida
+`sql/2026-12-30_audit_mas_rapida.sql` va al final y completo en una transacción (`psql -1`). Solo cambia la forma de buscar: calcula stock, llegadas, reservado, diferencias con Zoho y preguntas del conteo antes y después, y si algo cambia da error y no instala nada. La página y el SQL no dependen uno del otro.
+1. Reglas: todas las de arriba dan lo mismo con y sin este archivo. También se puede aplicar sobre las bases que dejan `simulador.js` y `ensayo_conteo.js`.
+2. Pantalla: `node tests/lab/rapida.test.js` (central simulada con las cuentas largas a 3 segundos: Hoy y Órdenes no las esperan).

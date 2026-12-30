@@ -527,12 +527,16 @@ function hoy() {
 }
 // Solo lo que no puede esperar: límite de Zoho, conteo por decidir, el Guardián de Zoho (o Zoho contra el conteo, si no contesta), y poco crédito de la IA.
 async function avisosHoy() {
-  const [zs, cc, cu, cr, gu] = await Promise.all([rpc('audit_revisar', { op:'zoho', p:{} }), rpc('audit_conteo', { op:'estado', p:{} }), rpc('audit_cuadre', { op:'resumen', p:{} }), rpc('audit_credito', { op:'estado', p:{} }), guardian.aviso()].map(p => p.catch(() => null)));
+  const pide = p => p.catch(() => null), [zs, cr, gu] = await Promise.all([rpc('audit_revisar', { op:'zoho', p:{} }), rpc('audit_credito', { op:'estado', p:{} }), guardian.aviso()].map(pide));
+  const cu = gu ? null : await pide(rpc('audit_cuadre', { op:'resumen', p:{} }));   // cuenta larga: solo si el Guardián no contesta
   const poco = cr && (cr.error_saldo || Number(cr.queda) < 1.5);
-  const h = `${zohoBox(zs)}${conteoOf.aviso(cc)}${gu || ''}${!gu && cu && ['cuadra', 'faltan', 'leyendo'].includes(cu.estado) ? cuadreBox(cu) : ''}${poco ? creditoBox(cr) : ''}`;
   for (let i = 0; i < 100 && !$('#avisos') && tab === 'hoy'; i++) await new Promise(r => setTimeout(r, 200)); // espera a que pinte Hoy
   const el = $('#avisos'); if (!el || tab !== 'hoy') return;
-  el.innerHTML = h; el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => goTab(b.dataset.a.split(':')[0], '')); if (poco) conectarCredito();
+  const toca = e => e.querySelectorAll('[data-a]').forEach(b => b.onclick = () => goTab(b.dataset.a.split(':')[0], ''));
+  el.innerHTML = `${zohoBox(zs)}<div data-cont></div>${gu || ''}${cu && ['cuadra', 'faltan', 'leyendo'].includes(cu.estado) ? cuadreBox(cu) : ''}${poco ? creditoBox(cr) : ''}`; toca(el); if (poco) conectarCredito();
+  // Las preguntas del conteo son la otra cuenta larga: van al final, para no frenar lo demás.
+  const cc = await pide(rpc('audit_conteo', { op:'estado', p:{} })), c = el.querySelector('[data-cont]');
+  if (c && el.isConnected) { c.innerHTML = conteoOf.aviso(cc); toca(c); }
 }
 // ---- Limpiar alertas: ocultar productos administrativos o que ya no vuelven ----
 const MOTIVO = { administrativo:'Administrativo (no es físico)', no_vuelve:'Ya no vuelve' };

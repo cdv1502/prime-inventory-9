@@ -29,16 +29,16 @@ export function crear(D) {
   const difTxt = v => `${esc(v.name)}: Zoho dice <b>${nn(v.zoho)}</b>, salió <b>${v.salio == null ? '?' : nn(v.salio)}</b>${v.dudoso ? ' ❓' : ''}`;
 
   async function datos() {
-    const [rev, prep, sin, hecho, st] = await Promise.all([
+    const [rev, prep, sin, hecho] = await Promise.all([
       rpc('audit_revisar', { op:'lista', p:{} }), rpc('audit_prep', { op:'lista', p:{} }),
-      read('despachos', { filtro:'sin_marcar', kind:'inv', q:'' }), rpc('audit_simple', { op:'hecho', p:{ dias:7 } }), rpc('audit_stock', { op:'resumen', p:{} }), lugares(),
+      read('despachos', { filtro:'sin_marcar', kind:'inv', q:'' }), rpc('audit_simple', { op:'hecho', p:{ dias:7 } }), lugares(),
     ].map(p => p.then(r => r ?? { error:new Error('sin respuesta') }).catch(e => ({ error:e }))));
     for (const [o, ks] of [[prep, ['por_preparar', 'esperando', 'sin_papel']], [hecho, ['hechas', 'deshechas']]]) if (!o.error) for (const k of ks) o[k] ??= [];
     const hoyEs = t => new Date(t).toLocaleDateString('sv-SE', { timeZone:'America/New_York' }) === new Date().toLocaleDateString('sv-SE', { timeZone:'America/New_York' });
     const nums = new Set((rev.error ? [] : rev).map(x => x.number));
     const conPapel = sin.error ? [] : sin.filter(x => x.fotos && !nums.has(x.number));
     const solas = hecho.error ? [] : hecho.hechas.filter(x => x.sola && x.ultima);
-    return { rev, prep, sin, hecho, st, conPapel, solas, solasHoy:solas.filter(x => hoyEs(x.marked_at)) };
+    return { rev, prep, sin, hecho, conPapel, solas, solasHoy:solas.filter(x => hoyEs(x.marked_at)) };
   }
   const filaPrep = x => fila(`${esc(x.party)}${lugar(x.number)}`, `${esc(corto(x.number))} · ${pl(x.lineas, 'producto', 'productos')}${x.cajas != null ? ` · ${nn(x.cajas)} cajas` : ''}`, { a:'doc:' + x.number, tag:x.status === 'draft' ? '<span class="tg z">Draft en Zoho</span>' : '' });
   const filaEspera = x => fila(esc(x.party) + lugar(x.number), `${esc(corto(x.number))} · desde ${when(x.desde)}${x.pendientes?.length ? ` · ${x.parcial ? 'se manda después' : 'falta'}: ${x.pendientes.map(f => esc(f.name)).join(', ')}` : ' · anota qué producto esperas'}`, { a:'doc:' + x.number });
@@ -62,15 +62,21 @@ export function crear(D) {
       if (d.conPapel.length) r.push(fila('<span class="pt p4"></span>Con papel, sin marcar', '', { a:'tab:lista', r:`<b class="q">${d.conPapel.length}</b><span class="x">›</span>` }));
       if (d.prep.sin_papel.length) r.push(fila('<span class="pt p4"></span>Falta el papel', '', { a:'tab:lista', r:`<b class="q">${d.prep.sin_papel.length}</b><span class="x">›</span>` }));
       if (!d.hecho.error) r.push(fila('<span class="pt p5"></span>Hecho solo hoy', '', { a:'tab:hecho', r:`<b class="q">${d.solasHoy.length}</b><span class="x">›</span>` }));
-      if (d.st.no_llego) r.push(fila('<span class="pt p3"></span>En Zoho pero no ha llegado', d.st.dias >= 3 ? `La más vieja lleva ${d.st.dias} días` : '', { a:'tab:llegadas', r:`<b class="q">${d.st.no_llego}</b><span class="x">›</span>` }));
-      if (d.st.por_contar) r.push(fila('<span class="pt p4"></span>Productos para contar', '', { a:'tab:contar', r:`<b class="q">${d.st.por_contar}</b><span class="x">›</span>` }));
-      g.push(`<div style="height:12px"></div>${lista(r.join(''))}`);
+      g.push(`<div style="height:12px"></div><div class="lst" id="pasos">${r.join('')}</div>`);
     }
     if (d.hecho.error) g.push(falla('lo que Audit hizo solo'));
     if (d.sin.error) g.push(falla('facturas sin marcar'));
     pinta(`<div class="stop"><b>${n}</b><div><div class="a">${n === 1 ? 'factura te necesita' : 'facturas te necesitan'}</div><div class="s">${n === 0 ? 'Nada por decidir.' : n === '?' ? 'No pude leerlas.' : 'Lo demás se hace solo.'}</div></div></div>
       <div id="avisos">${extra || ''}</div>${g.join('')}`);
-    enlaza($('#r'));
+    enlaza($('#r')); faltaStock($('#pasos'));
+  }
+
+  // Es la cuenta más larga: se pide cuando Hoy ya está en la pantalla, y sus dos filas entran al final de la lista.
+  async function faltaStock(el) {
+    const st = el && await rpc('audit_stock', { op:'resumen', p:{} }).catch(() => null); if (!st || !el.isConnected) return;
+    const h = [st.no_llego && fila('<span class="pt p3"></span>En Zoho pero no ha llegado', st.dias >= 3 ? `La más vieja lleva ${st.dias} días` : '', { a:'tab:llegadas', r:`<b class="q">${st.no_llego}</b><span class="x">›</span>` }),
+      st.por_contar && fila('<span class="pt p4"></span>Productos para contar', '', { a:'tab:contar', r:`<b class="q">${st.por_contar}</b><span class="x">›</span>` })].filter(Boolean).join('');
+    if (h) { el.insertAdjacentHTML('beforeend', h); enlaza(el); }
   }
 
   async function ordenes() {
