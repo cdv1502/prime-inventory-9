@@ -2,7 +2,7 @@
 -- En cada lectura audit-sync ya pide la lista de los Bills cambiados hace menos (1 consulta, la de siempre). Si uno que debería venir ahí no viene,
 -- pregunta por él; solo si Zoho contesta «no existe» queda como 'deleted' y deja de contar, igual que una factura borrada.
 -- Nada nuevo decide el stock: lo que él marcó como llegado sigue contando. No escribe en Zoho. Solo crea esta función: no cambia ninguna otra.
--- Va ANTES de publicar audit-sync v21. El orden con los demás archivos no importa. Para quitarla: volver a audit-sync v20 y drop function public.audit_gone_bill(text, jsonb).
+-- Va ANTES de publicar audit-sync v23. El orden con los demás archivos no importa. Para quitarla: quitar de audit-sync lo de faltanBills y drop function public.audit_gone_bill(text, jsonb).
 create or replace function public.audit_gone_bill(op text, p jsonb) returns jsonb
 language plpgsql security definer set search_path to 'audit', 'pg_temp' as $$
 declare d record; res jsonb; t timestamptz; n int;

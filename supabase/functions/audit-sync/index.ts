@@ -1,4 +1,4 @@
-// Prime Audit | audit-sync v21: deleted Bills. The Bill list of each run (no extra call) is compared with audit.docs; one that should be there
+// Prime Audit | audit-sync v23: deleted Bills. The Bill list of each run (no extra call) is compared with audit.docs; one that should be there
 // and is not gets asked once (GET bills/{id}); only a 404 marks it deleted (audit_gone_bill).
 // Prime Audit | audit-sync v20: saves city/state of each invoice's shipping address (audit_entrega). The invoice list already brings it: no extra calls.
 // Sales Orders: taken from the detail; pending ones without it are opened once (max 3 per run).

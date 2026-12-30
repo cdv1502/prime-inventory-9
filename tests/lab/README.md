@@ -119,7 +119,7 @@ En Órdenes → Compras (P.O.), el botón «Llegó sin P.O.» anota lo que algui
 
 ## Bills que el jefe borra en Zoho
 Zoho no avisa. Cada lectura compara la lista de Bills que ya pedía con los que Audit tiene; por el que falta pregunta una vez, y solo si Zoho contesta «no existe» deja de contar. Lo que él marcó como llegado sigue contando.
-1. Primero `sql/2026-12-30_audit_bills_borrados.sql` (solo crea una función; el orden con los demás no importa) y después publicar `audit-sync` v21.
+1. Primero `sql/2026-12-30_audit_bills_borrados.sql` (solo crea una función; el orden con los demás no importa) y después publicar `audit-sync` v23.
 2. Reglas: la primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `tests/lab/sql/bills_borrados.sql`, en la misma sesión de psql.
 3. Lectura: `node tests/lab/audit_sync_bills.test.mjs` (Zoho simulado).
 
