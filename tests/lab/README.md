@@ -76,3 +76,5 @@ Solo cambia lo que se ve: lo guardado, el conteo y la hoja impresa quedan igual.
 2. Reglas: `createdb -T base t`, la primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `tests/lab/sql/bayonne_informe.sql` (39 reglas; prueba una por una las tablas y funciones que el manager NO puede leer).
 3. Pantalla: `createdb -T t bay` y `node tests/lab/bayonne_informe_e2e.test.js` (necesita `pg` en `NODE_PATH`; `FOTOS=<carpeta>` guarda imágenes).
 Antes de cada prueba de pantalla corre `analyze` en la copia: sin eso las consultas tardan segundos y la prueba se detiene en «.stop».
+
+Productos nuevos del conteo creados en Zoho con otro nombre: `sql/2026-12-30_audit_nuevos_zoho.sql` en la copia (después de `audit_fue_directo.sql`). Reglas: igual que `fue_directo.sql`, con `tests/lab/sql/nuevos_zoho.sql` al final.
