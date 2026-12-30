@@ -97,6 +97,9 @@ En Audit → Más → Informe semanal, el botón «Bajar ajuste para Zoho» hace
 2. Reglas: lo mismo que `bayonne_informe.sql` y luego `tests/lab/sql/ajuste.sql`, en la misma sesión de psql (32 reglas).
 3. Pantalla: está en `bayonne_informe_e2e.test.js`.
 
+## Factura en Draft de una orden ya marcada
+Las cajas se restan una sola vez: `audit.marca_fija.ordenes` guarda qué órdenes reemplaza cada marca de factura. `sql/2026-12-30_audit_draft_doble.sql` va después de `2026-12-30_audit_inventario.sql`. Reglas: la primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `tests/lab/sql/draft_doble.sql`.
+
 ## Inventario en Buscar, y el candado de nuestro stock
 Buscar abre con la lista completa: nuestro número manda y Zoho va al lado. Nada de lo que el jefe haga en Zoho mueve ese número: `audit.marca_fija` guarda la orden o la P.O. que tenía cada marca al hacerla, así que borrar, anular, rehacer o cambiar la referencia ya no cuenta.
 1. Primero `sql/2026-12-30_audit_inventario.sql` en la copia local, al final (en producción: antes de publicar la página). Cambia `audit.stock`, `audit.compras_estado` y `audit.revisar_auto`; si se vuelve a aplicar un archivo anterior que las tenga, este va otra vez después.

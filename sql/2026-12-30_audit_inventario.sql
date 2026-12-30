@@ -1,6 +1,6 @@
 -- Audit · Inventario: la lista completa con NUESTRO número, y un candado para que nada de lo que el jefe haga en Zoho lo mueva.
 -- Cambia 3 funciones (audit.stock, audit.compras_estado, audit.revisar_auto). Con lo que hay hoy, todos los números quedan iguales. No cambia conteos, marcas ni facturas, y no escribe en Zoho.
--- Se aplica al final (después de 2026-12-30_audit_ajuste.sql) y ANTES de publicar la página. Si se vuelve a aplicar audit_stock, audit_fue_directo o audit_nuevos_zoho, esta se aplica otra vez después.
+-- Se aplica al final (después de 2026-12-30_audit_ajuste.sql) y ANTES de publicar la página. Después va 2026-12-30_audit_draft_doble.sql. Si se vuelve a aplicar audit_stock, audit_fue_directo o audit_nuevos_zoho, esta se aplica otra vez después.
 -- Para quitarlo: volver a aplicar 2026-12-30_audit_nuevos_zoho.sql y las versiones viejas de pi9.fn_versions (why = 'antes de 2026-12-30_audit_inventario'); drop trigger marca_fija_t on audit.dispatch.
 insert into pi9.fn_versions(fn, def, why)
   select p.oid::regprocedure::text, pg_get_functiondef(p.oid), 'antes de 2026-12-30_audit_inventario' from pg_proc p join pg_namespace n on n.oid = p.pronamespace
