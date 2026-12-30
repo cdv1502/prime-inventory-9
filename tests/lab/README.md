@@ -63,7 +63,7 @@ Nuestro stock = lo contado + lo que se marcó que llegó − lo que se marcó qu
 2. Reglas: `createdb -T base t`, la primera parte de `simple.sql` (hasta «== A. Marcar») y luego `tests/lab/sql/stock.sql` (46 reglas).
 3. Pantalla: `createdb -T base est`, la misma primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `node tests/lab/stock_e2e.test.js` (necesita `pg` en `NODE_PATH`).
 
-## Pantallas: fotos, charcoal primero, «Alertas de Zoho» y un solo buscador
+## Pantallas: fotos, charcoal primero, alertas viejas y un solo buscador
 Solo cambia lo que se ve: lo guardado, el conteo y la hoja impresa quedan igual. Si la central no contesta, sale un dibujo en lugar de la foto y la orden se prepara igual.
 1. Primero `sql/2026-12-29_audit_pantallas.sql` en la copia local, después de `2026-12-29_audit_stock.sql` (en producción: antes de publicar la página).
 2. Reglas: `createdb -T base t`, la primera parte de `simple.sql` (hasta «== A. Marcar») y luego `tests/lab/sql/pantallas.sql` (21 reglas).
@@ -83,3 +83,10 @@ Productos nuevos del conteo creados en Zoho con otro nombre: `sql/2026-12-30_aud
 ## Menos preguntas del conteo
 `sql/2026-12-30_audit_menos_preguntas.sql` va al final. No pregunta por facturas que él marcó como salidas un día después de contar, ni por el ajuste con el que el jefe aplica el conteo. Si se vuelve a aplicar `2026-12-30_audit_nuevos_zoho.sql`, esta se aplica otra vez después.
 La página funciona igual sin ese archivo: solo pregunta un poco más. Reglas: la primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `tests/lab/sql/menos_preguntas.sql`, en la misma sesión de psql.
+
+## Guardián de Zoho, resumen del día y foto de cada noche
+Revisa todo lo que el jefe mueve en Zoho y avisa solo lo raro: una compra que vuelve a sumar lo que acaba de salir, una factura o Bill distinto a lo marcado, un ajuste desconocido, un nombre cambiado, un producto que no cuadra. Solo lee: no cambia Zoho, marcas ni conteos. «Lo de antes del conteo» es la pantalla vieja de alertas.
+1. Primero `sql/2026-12-30_audit_guardian.sql` en la copia local, al final (en producción: antes de publicar la página). Crea 3 tareas: lectura extra del stock a las 10:02 PM (19 llamadas a Zoho), foto a las 10:25 PM y revisión después de cada lectura de documentos.
+2. Reglas: la primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `tests/lab/sql/guardian.sql`, en la misma sesión de psql (50 reglas).
+3. Pantalla: lo mismo en una copia `gua`, con `tests/lab/sql/guardian_pantalla.sql` en lugar de `guardian.sql`, y `node tests/lab/guardian_e2e.test.js`.
+Con otro conteo oficial se cambia la fecha de `audit.guardian_desde()`.
