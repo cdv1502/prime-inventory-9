@@ -1084,7 +1084,7 @@ async function extras(el, kind, number) {
           <input class="xnota" type="text" placeholder="Nota (opcional)" style="width:100%;margin-top:6px">
           <div style="display:flex;gap:8px;margin-top:6px"><button class="go xok">Agregar</button><button class="ghost xno">Cancelar</button></div></div><div class="m xst"></div></div>`}`;
     if (fijo) return;
-    el.querySelectorAll('[data-xq]').forEach(b => b.onclick = async () => { b.disabled = true; try { await rpc('audit_extras', { op:'quitar', p:{ id:b.dataset.xq } }); pinta(); } catch (e) { b.disabled = false; alert(e.message); } });
+    el.querySelectorAll('[data-xq]').forEach(b => b.onclick = async () => { b.disabled = true; try { await rpc('audit_extras', { op:'quitar', p:{ id:b.dataset.xq } }); pinta(); copia.revisa({ ahora:true }); } catch (e) { b.disabled = false; alert(e.message); } });
     const f = el.querySelector('.xform'), q = el.querySelector('.xq'), res = el.querySelector('.xres'), pick = el.querySelector('.xpick');
     let item = null, t;
     el.querySelector('[data-xa]').onclick = () => { f.hidden = false; q.focus(); };
@@ -1100,7 +1100,7 @@ async function extras(el, kind, number) {
     el.querySelector('.xok').onclick = async () => {
       const c = Number(el.querySelector('.xc').value || 0);
       if (!item || !(c > 0)) { el.querySelector('.xst').textContent = 'Elige el producto y escribe cuántas cajas.'; return; }
-      try { await rpc('audit_extras', { op:'agregar', p:{ kind, number, item_id:item, qty:c, nota:el.querySelector('.xnota').value } }); pinta(); }
+      try { await rpc('audit_extras', { op:'agregar', p:{ kind, number, item_id:item, qty:c, nota:el.querySelector('.xnota').value } }); pinta(); copia.revisa({ ahora:true }); }
       catch (e) { el.querySelector('.xst').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
     };
   };

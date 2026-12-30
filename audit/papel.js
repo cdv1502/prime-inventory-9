@@ -129,6 +129,14 @@ export async function hojasMarcadas(data, { lineas, marca, extras = [], directo 
   if (!R) throw new Error(`No pude ubicar cada producto con seguridad en ${recibo ? 'esta P.O.' : orden ? 'esta orden' : 'este invoice'}, así que no puse marcas. Tu marca sí está guardada en Audit. Imprímelo desde Zoho y márcalo a mano.`);
   if (lineas.some(l => !M[l.item_id] || !igual(M[l.item_id].facturado, l.qty)) || (marca || []).some(m => !lineas.some(l => l.item_id === m.item_id)))
     throw new Error(`El jefe cambió esta ${recibo ? 'P.O.' : orden ? 'orden' : 'factura'} después de tu marca. Revísala primero y luego imprime.`);
+  // Línea que el jefe escribió a mano en Zoho, sin elegir el producto: Audit no la recibe y Christian la agrega aparte. Si es la misma y con la misma
+  // cantidad, lleva su ✓ en su línea y no se pide agregarla otra vez.
+  const suelta = P.flatMap(p => p.F).filter(f => !R.get(f)), pal = s => String(s).toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean).map(w => w.replace(/^(\d+)G$/, '$1'));
+  extras = extras.filter(e => {
+    const f = M[e.item_id] || recibo ? [] : suelta.filter(o => igual(o.qty, e.qty) && pal(e.name).every(w => pal(o.desc).includes(w)));
+    if (f.length !== 1 || extras.filter(o => o.item_id === e.item_id).length > 1) return true;
+    suelta.splice(suelta.indexOf(f[0]), 1); R.set(f[0], { l:e }); M[e.item_id] = { salio:e.qty, facturado:e.qty }; lineas = [...lineas, e]; return false;
+  });
   // Si un producto está en dos líneas, lo que salió se reparte de arriba a abajo.
   const queda = Object.fromEntries(lineas.map(l => [l.item_id, Number(M[l.item_id].salio)])), ult = {};
   for (const p of P) for (const f of p.F) if (R.get(f)) ult[R.get(f).l.item_id] = f;

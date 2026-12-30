@@ -121,3 +121,8 @@ En Órdenes → Compras (P.O.), el botón «Llegó sin P.O.» anota lo que algui
 `sql/2026-12-30_audit_mas_rapida.sql` va al final y completo en una transacción (`psql -1`). Solo cambia la forma de buscar: calcula stock, llegadas, reservado, diferencias con Zoho y preguntas del conteo antes y después, y si algo cambia da error y no instala nada. La página y el SQL no dependen uno del otro.
 1. Reglas: todas las de arriba dan lo mismo con y sin este archivo. También se puede aplicar sobre las bases que dejan `simulador.js` y `ensayo_conteo.js`.
 2. Pantalla: `node tests/lab/rapida.test.js` (central simulada con las cuentas largas a 3 segundos: Hoy y Órdenes no las esperan).
+
+## Copia del invoice en Drive cuando algo cambia después de la marca
+Si después de terminar se agrega o se quita un producto, Audit guarda otra copia (`M107-1798656381`) y el script de Google manda la anterior a la papelera. Solo toca copias «con marcas» hechas por Audit; nunca papeles escaneados ni videos.
+Orden en producción: `sql/2026-12-30_audit_copia_cambios.sql` y la función `audit-drive`, luego la página. El script de Google (pegar y Nueva versión) puede ir antes o después: sin él se guarda la nueva y la vieja se queda.
+Pruebas: `simple_e2e.test.js` (con ese SQL al final de la base), `audit_drive.test.mjs`, `gas.test.js` y `linea_suelta.test.js` (línea escrita a mano por el jefe en Zoho).
