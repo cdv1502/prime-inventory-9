@@ -1,3 +1,5 @@
+// Prime Audit | audit-sync v21: deleted Bills. The Bill list of each run (no extra call) is compared with audit.docs; one that should be there
+// and is not gets asked once (GET bills/{id}); only a 404 marks it deleted (audit_gone_bill).
 // Prime Audit | audit-sync v20: saves city/state of each invoice's shipping address (audit_entrega). The invoice list already brings it: no extra calls.
 // Sales Orders: taken from the detail; pending ones without it are opened once (max 3 per run).
 // Prime Audit | audit-sync v19: Zoho 429/code 45 = daily limit -> run stops and logs "zoho_limite"; before each run
@@ -251,6 +253,7 @@ Deno.serve(async(req)=>{
   // Límite diario de Zoho: si ya se llegó hoy, o si Audit ya gastó su parte del día, no lee (PI9 tiene prioridad).
   try{ const pz=await rpc("presupuesto",{},"audit_gone"); if(pz?.pausa) return reply({pausa:pz.motivo}); }catch{}
   try{
+    let faltanBills:string[]=[];
     for(const [k,c] of Object.entries(KINDS)){
       for(let page=1;page<=maxPages;page++){
         const x=await get(c.tok,c.path,"&per_page=200&page="+page+"&sort_column=last_modified_time&sort_order=D"+(k==="inv"||k==="bill"?"&filter_by=Status.All":""));
@@ -258,6 +261,12 @@ Deno.serve(async(req)=>{
         const docs=list.map(d=>({id:String(pick(d,c.id)??""),modified:d.last_modified_time})).filter(d=>d.id&&d.modified&&Date.parse(d.modified)>=since);
         listed+=docs.length;
         if(k==="inv") await entrega(k,list);
+        // Bills que deberían venir en esta lista y no vienen: quizá los borró. Se preguntan abajo, uno por uno.
+        if(k==="bill"&&page===1) try{
+          const mods=list.map(d=>Date.parse(d.last_modified_time)).filter(n=>n>0), idsB=list.map(d=>String(d.bill_id??"")).filter(Boolean);
+          if(mods.length&&mods.length===list.length&&idsB.length===list.length&&typeof x.page_context?.has_more_page==="boolean") faltanBills=await rpc("lista",{ids:idsB,
+            desde:x.page_context.has_more_page?new Date(Math.min(...mods)).toISOString():null},"audit_gone_bill");
+        }catch(e){ skipped.push("gone_bill:"+String((e as Error).message).slice(0,60)); }
         const r=docs.length?await rpc("need",{kind:k,docs}):{known:0};
         if(docs.length<list.length||r.known>0||!x.page_context?.has_more_page) break;
       }
@@ -294,6 +303,13 @@ Deno.serve(async(req)=>{
         catch(e){ const m=String((e as Error).message); if(/^zoho_invoices_404_/.test(m)) await rpc("resultado",{id,existe:false},"audit_gone"); else skipped.push("gone:"+m.slice(0,60)); }
       }
     }catch(e){ skipped.push("gone:"+String((e as Error).message).slice(0,60)); }
+    for(const id of faltanBills){
+      try{
+        let existe=true;
+        try{ await get("bills","bills/"+id); }catch(e){ if(!/^zoho_bills_404_1002_/.test(String((e as Error).message))) throw e; existe=false; }
+        await rpc("resultado",{id,existe},"audit_gone_bill");
+      }catch(e){ skipped.push("gone_bill:"+String((e as Error).message).slice(0,60)); }
+    }
     const hist=Math.min(Math.max(Number(body?.hist??10)||0,0),40);
     const hneed=hist?await rpc("need",{limit:hist},"audit_history"):[];
     for(const h of hneed as {kind:string,id:string}[]){
