@@ -32,7 +32,7 @@ export function crearStock({ $, esc, nn, pl, when, rpc, write, recibirPo, abrirB
   const caja = (C, bien) => { const cuenta = C.some(c => c.tipo);
     return bien ? `<div class="m" id="stc" style="margin:0 2px 12px">✓ Está bien así.${cuenta ? ' Al terminar, quedan en «Productos para contar».' : ''}</div>`
       : `<div class="warnbox" id="stc" style="margin-bottom:12px"><b>⚠️ No cuadra con nuestro stock</b>${C.map(c => `<div style="margin-top:6px"><b>${esc(c.name)}</b>: marcaste ${nn(c.salio)}. ${esc(c.txt)}</div>`).join('')}
-        ${C.some(c => c.tipo === 'no_hay') ? '<div style="margin-top:6px">¿Acaba de llegar? Márcalo también en Órdenes, Compras (P.O.).</div>' : ''}
+        ${C.some(c => c.tipo === 'no_hay') ? '<div style="margin-top:6px">¿Acaba de llegar? Márcalo también en Órdenes, Compras (P.O.). Si no tiene P.O., toca ahí «Llegó sin P.O.».</div>' : ''}
         <div class="two"><button class="sb" id="stv">Volver a mirar</button><button class="sb" id="stb">Está bien así</button></div>${cuenta ? '<div class="m" style="margin-top:8px">Puedes terminar igual. Estos productos quedan anotados para contarlos.</div>' : ''}</div>`; };
 
   // ---- Compras: Zoho ya sumó estas cajas y él no ha marcado que llegaron ----
