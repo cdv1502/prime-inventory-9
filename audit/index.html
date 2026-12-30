@@ -301,6 +301,7 @@ import { crearGuardian } from './guardian.js';
 import { crearCopia, entregar, esCopia } from './copia.js';
 import { crearInforme } from './informe.js';
 import { crearConteo } from './conteo.js';
+import { crearTruck } from './truck.js';
 const SESSION = 'audit.session'; // separada de Prime Inventory: en un teléfono prestado, cada app tiene su propia cuenta
 const $ = s => document.querySelector(s);
 // Los emojis se ven como iconos de línea. El texto no cambia: el emoji queda dentro del <span>.
@@ -510,7 +511,8 @@ const llegada = crearLlegada({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), whe
 const recibir = crearRecibir({ llegada, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, imprimir:n => { arg = { n }; goTab('imprimir'); } });
 const inventario = crearInventario({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, fotos, producto:(i, n, v) => { shown.x = v; verProducto(i, n); }, abrir:(n, k) => openDoc(n, k) });
 const stock = crearStock({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, write, recibirPo:n => { arg = { n }; goTab('recibir'); }, abrirBill:n => openDoc(n, 'bill') });
-const simple = crear({ llegada, fotos, stock, copia, pedidos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
+const truck = crearTruck({ $, esc, pl:(...a) => pl(...a), when, rpc, corto, lugar, abrir:n => openDoc(n, 'inv') });
+const simple = crear({ truck, llegada, fotos, stock, copia, pedidos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
   abrir:n => openDoc(n, 'inv'),
   ir:(t, n, o) => { if (n) arg = { n, o }; goTab(t, 'sin_marcar'); },
   // Guardar una marca. resto = lo que sigue faltando de una orden en espera («Enviar así»).
@@ -1417,7 +1419,7 @@ function documento() {
         ${d.kind === 'inv' ? '<div class="card" id="extras"></div>' : ''}
         ${d.kind === 'inv' ? (x.delivery
           ? `<div class="card" id="pal"><div class="t">🚚 Delivery</div><div class="m">Salió en delivery${x.delivery_auto ? ' (lo sé porque tiene <b>VAN-</b>)' : ''}: no lleva video de pallet. Solo escanea el papel.</div><button class="link" id="dvx" style="margin-top:6px">No es delivery, salió en pallet</button></div>`
-          : `<div class="card" id="pal"><div class="t">🎥 Videos de pallets${esTruck(d.refs) ? ' · 🚛 Truck (Central)' : ''}</div><div class="m" id="palm">${palCfg() ? 'Buscando en Drive…' : 'Para verlos aquí, abre una vez en este equipo el enlace de conexión de la página Pallet.'}</div><button class="ghost" id="dvy" style="margin-top:8px">🚚 Es delivery (sin pallet)</button></div>`) : ''}
+          : `<div class="card" id="pal"><div class="t">🎥 Videos de pallets${esTruck(d.refs) ? ' · 🚛 Truck (Central)' : ''}</div><div class="m" id="palm">${palCfg() ? 'Buscando en Drive…' : 'Para verlos aquí, abre una vez en este equipo el enlace de conexión de la página Pallet.'}</div><div id="pesos"></div><button class="ghost" id="dvy" style="margin-top:8px">🚚 Es delivery (sin pallet)</button></div>`) : ''}
         <div class="card"><div class="t">Papel ${bill ? 'de lo que llegó' : 'firmado'} ${ev.length ? `(${ev.length} página${ev.length>1?'s':''})` : ''}</div>
           <div class="m">${ev.length ? 'Toca una página para verla grande. Si el papel tiene más hojas, escanea la siguiente.' : 'Todavía no hay papel. Pon la hoja sobre una mesa oscura y escanéala.'}</div>
           <label class="cam">📄 ${ev.length ? `Escanear página ${ev.length+1}` : 'Escanear papel'}<input id="cam" type="file" accept="image/*" capture="environment"></label>
@@ -1440,6 +1442,7 @@ function documento() {
       const setDv = on => async () => { try { await write('delivery', { kind:'inv', doc_id:d.doc_id, on }); await go(); } catch (e) { const el = $('#dst') || $('#pal'); if (el) el.insertAdjacentHTML('beforeend', `<p class="err">${esc(e.message)}</p>`); } };
       if ($('#dvy')) $('#dvy').onclick = setDv(true);
       if ($('#dvx')) $('#dvx').onclick = setDv(false);
+      truck.factura($('#pesos'), d.number);
       if (d.kind === 'inv' && !x.delivery && palCfg()) palStatus([palDoc(d.number, d.refs)]).then(st => {
         const s = st[d.number], el = $('#palm'); if (!el) return;
         const carpeta = s?.url ? ` <a href="${esc(s.url)}" target="_blank" rel="noopener">Abrir carpeta en Drive (${esc(s.name)})</a>` : '';

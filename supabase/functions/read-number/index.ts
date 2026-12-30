@@ -73,7 +73,10 @@ Deno.serve(async (req) => {
       const { data, error } = await db.rpc("audit_numero", { op: "pallet_ordenes" });
       if (error) return out({ error: "No pude leer las órdenes." }, 500);
       const ordenes = (data?.ordenes ?? []).map((o: any) => ({ n: String(o.n).replace(/[^0-9A-Za-z -]/g, "").slice(0, 12), fin: !!o.fin, ini: !!o.ini, prueba: !!o.prueba }));
-      return out({ ordenes });
+      // Peso de las pallets: guarda lo que manda el teléfono y contesta lo que falta pesar. Si falla, el teléfono lo guarda y lo manda otra vez.
+      const cambios = Array.isArray(body.cambios) ? body.cambios.slice(0, 200) : [];
+      const { data: w, error: we } = await db.rpc("audit_numero", { op: "pallet_pesos", p: { cambios } });
+      return out({ ordenes, ...(we ? {} : { pesar: w?.pesar ?? [] }) });
     }
     let img = String(body.image ?? "").replace(/^data:image\/\w+;base64,/, "");
     if (test && body.path) { // prueba interna: una página ya guardada en Prime Audit
