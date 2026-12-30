@@ -1,4 +1,4 @@
-// Prime Audit | audit-drive v1: recibe del teléfono el invoice con marcas y lo guarda en Drive con el script de Google de siempre.
+// Prime Audit | audit-drive v3: recibe del teléfono el invoice con marcas y lo guarda en Drive con el script de Google de siempre.
 // Existe para que el teléfono solo tenga que entregarlo: si se cierra Audit, el servidor termina solo.
 // Solo el titular (su sesión de Audit). La clave del script llega en cada pedido, igual que en read-number: no se guarda ni se escribe en el registro.
 // POST {"u","k","doc":"INV-18849","alt":["SO-09018"],"name":"18849 con marcas · … · M39.pdf","data":"<PDF en base64>"}
@@ -25,7 +25,7 @@ async function script(u: string, k: string, b: J): Promise<J> {
 }
 
 async function guarda(u: string, k: string, m: J, pdf: string) {
-  const fin = Date.now() + LIMITE, marca = m.name.match(/ · M\d+\.pdf$/)![0];
+  const fin = Date.now() + LIMITE, marca = m.name.match(/ · M\d+(-\d+)?\.pdf$/)![0];
   // El script atiende un pedido a la vez mientras ordena carpetas: si está ocupado, se espera y se intenta otra vez.
   const insiste = async <T>(fn: () => Promise<T>): Promise<T> => {
     for (let i = 1; ; i++) {
@@ -56,7 +56,7 @@ Deno.serve(async (req) => {
   if (!o?.ok || (await o.json().catch(() => null)) !== true) return out({ error: "Solo el titular puede guardar en Drive." }, 403);
   const b: J = await req.json().catch(() => ({})), u = String(b.u ?? ""), k = String(b.k ?? ""), data = String(b.data ?? "");
   if (!URL_RE.test(u) || k.length < 20) return out({ error: "Este equipo no está conectado a Drive." }, 400);
-  if (!/^INV-\d{3,9}$/.test(b.doc) || !/^\d{3,9} con marcas · [\d .-]+ · M\d+\.pdf$/.test(b.name)) return out({ error: "Pedido inválido" }, 400);
+  if (!/^INV-\d{3,9}$/.test(b.doc) || !/^\d{3,9} con marcas · [\d .-]+ · M\d+(-\d+)?\.pdf$/.test(b.name)) return out({ error: "Pedido inválido" }, 400);
   let pdf = ""; if (data.length <= 28_000_000) try { pdf = atob(data); } catch { /* no es base64 */ }
   if (!pdf.startsWith("%PDF-")) return out({ error: "El invoice no llegó completo. Prueba otra vez." }, 400);
   const alt = (Array.isArray(b.alt) ? b.alt : []).map(String).filter((x: string) => /^SO-?\d{3,9}$/i.test(x)).slice(0, 5);

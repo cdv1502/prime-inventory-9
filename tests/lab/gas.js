@@ -1,7 +1,7 @@
 // Minimal Google Apps Script emulator to run pallet/apps-script.gs locally (in-memory Drive).
 const vm = require('vm'), fs = require('fs'), crypto = require('crypto');
 function makeGas(code, key) {
-  let nid = 0; const files = {}, folders = {}, cache = {}, uploads = {};
+  let nid = 0; const files = {}, trash = {}, folders = {}, cache = {}, uploads = {};
   const iter = arr => { let i = 0; return { hasNext: () => i < arr.length, next: () => arr[i++] }; };
   function Folder(name, parent, fixed) { const id = fixed || 'F' + (++nid); const f = { id, name, parent, desc: '' };
     f.getId = () => id; f.getName = () => name; f.getUrl = () => 'https://drive.google.com/drive/folders/' + id;
@@ -15,6 +15,7 @@ function makeGas(code, key) {
   function File(name, parent, mime, bytes, desc = '', created = new Date()) { const id = 'D' + (++nid); const f = { id, name, parent, mime, bytes, desc, created };
     f.getId = () => id; f.getName = () => name; f.getMimeType = () => mime; f.getSize = () => bytes.length; f.getDescription = () => f.desc;
     f.setDescription = d => { f.desc = d; return f; }; f.getDateCreated = () => created; f.getParents = () => iter([folders[parent]]);
+    f.setTrashed = v => { if (v) { trash[id] = f; delete files[id]; } return f; };
     f.moveTo = d => { f.parent = d.getId(); parent = d.getId(); return f; }; f.getParents = () => iter([folders[f.parent]]);
     f.getBlob = () => ({ getBytes: () => [...bytes].map(b => b > 127 ? b - 256 : b) });
     files[id] = f; return f; }
@@ -45,6 +46,6 @@ function makeGas(code, key) {
   };
   vm.createContext(ctx); vm.runInContext(code, ctx);
   const doPost = body => JSON.parse(ctx.doPost({ postData: { contents: body } }).text);
-  return { doPost, root, folders, files, Folder, File, ctx };
+  return { doPost, root, folders, files, trash, Folder, File, ctx };
 }
 module.exports = { makeGas };
