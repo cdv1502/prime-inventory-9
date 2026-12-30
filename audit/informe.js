@@ -43,7 +43,7 @@ export function cuadros(D, quita = new Set(), pone = new Set()) {
     pie:'Please use this exact name. It is the name printed on the box. If you already made it with another name, please tell us that name.' });
   // El ajuste va en un archivo: el jefe solo toca un botón. Si además lo suma a mano, queda dos veces.
   for (const a of D.abiertos) if (pone.has('j:' + a.ref)) C.push({ k:'j:' + a.ref, tit:'STOCK ADJUSTMENT: only click Convert to Adjusted', cab:['Change'], an:[.74, .26],
-    filas:a.lineas.map(l => ({ name:l.name, c:[`${Number(l.qty) > 0 ? '+' : '−'}${f2(Math.abs(l.qty))}`] })), pie:`In Zoho: Inventory Adjustments, open ${a.ref}, click Convert to Adjusted. Please do not change these products by hand.` });
+    filas:a.lineas.map(l => ({ name:l.name, c:[`${Number(l.qty) > 0 ? '+' : '−'}${f2(Math.abs(l.qty))}`] })), pie:`In Zoho: Inventory Adjustments, open ${a.ref}, click Convert to Adjusted. Please do not change these products by hand.${a.descripcion ? ` Why: ${a.descripcion}` : ''}` });
   for (const l of D.preguntas) if (pone.has('n:' + l.number)) C.push({ k:'n:' + l.number, info:true, tit:`QUESTION: what is ${l.po || 'Bill ' + l.number} for?`, cab:['Zoho added'], an:[.74, .26],
     filas:l.lineas.map(y => ({ name:y.name, c:[cajas(y.falta)] })), pie:`We have not received these boxes. ${f2(l.cajas)} of them are the same products and quantities that shipped on ${l.inv}.` });
   const nl = D.no_llego.filter(l => va('n:' + l.number));
@@ -113,7 +113,7 @@ export function crearInforme({ $, esc, nn, pl, when, rpc }) {
       ...D.no_llego.map(l => fila('n:' + l.number, `${l.po || 'Bill ' + l.number} · no ha llegado`, lineas(l.lineas), true))];
     const caja = (id, name, s, on) => `<label class="ro" style="cursor:pointer"><input type="checkbox" data-aj="${esc(id)}" ${on ? 'checked' : ''} style="width:24px;height:24px;flex:none"><span class="g"><span class="t">${esc(name)}</span><span class="m">${esc(s)}</span></span></label>`;
     const raras = D.raras.filter(r => !r.doc && !r.solo), otras = D.raras.filter(r => r.doc || r.solo);
-    const archivo = a => `<div class="card"><div class="t">${esc(a.ref)}</div><div class="m">${a.lineas.map(l => `${esc(l.name)}: <b>${cambio(l.qty)}</b>`).join('<br>')}</div>
+    const archivo = a => `<div class="card"><div class="t">${esc(a.ref)}</div>${a.descripcion ? `<div class="m">En Zoho dirá: «${esc(a.descripcion)}»</div>` : ''}<div class="m" style="margin-top:8px">${a.lineas.map(l => `${esc(l.name)}: <b>${cambio(l.qty)}</b>`).join('<br>')}</div>
       ${a.estado === 'draft' ? '<div class="m" style="margin-top:8px">✓ Ya está en Zoho, en Draft. Falta que tu jefe toque <b>Convert to Adjusted</b>.</div>' : `<div class="m" style="margin-top:8px">Todavía no está en Zoho.</div><button class="sb go2 big" data-baja="${esc(a.ref)}">Bajar el archivo</button><button class="link" style="display:block;margin:8px 0" data-quita="${esc(a.ref)}">No lo voy a usar</button>`}
       <label class="m" style="display:flex;gap:10px;align-items:center;margin-top:10px;cursor:pointer"><input type="checkbox" data-k="${esc('j:' + a.ref)}" ${a.estado === 'draft' ? 'checked' : ''} style="width:24px;height:24px;flex:none">Decirlo en el informe</label><div data-e></div></div>`;
     const ajuste = D.sinAjuste ? '<h2 class="gt">Ajuste para Zoho</h2><p class="err">No pude leer los ajustes. Abre el informe otra vez en un momento.</p>'
