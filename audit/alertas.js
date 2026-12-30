@@ -1,5 +1,5 @@
-// Prime Audit · «Alertas de Zoho»: solo lo raro desde el conteo, junto por factura y en palabras simples. Solo lee.
-export function crearAlertas({ $, esc, nn, pl, when, rpc, abrir, producto, ir, fotos }) {
+// Prime Audit · «Lo de antes del conteo»: las alertas viejas, junto por factura y en palabras simples. Solo lee. Lo de ahora está en guardian.js.
+export function crearAlertas({ $, esc, nn, pl, when, rpc, abrir, producto, fotos }) {
   const corto = n => String(n || '').replace(/^INV-/, '');
   const doc = x => `${x.kind === 'inv' ? 'Factura' : x.kind === 'bill' ? 'Bill' : x.kind === 'adj' ? 'Ajuste' : 'Documento'} ${esc(corto(x.number))}`;
   const cajas = q => `${nn(Math.abs(q))} ${Math.abs(q) === 1 ? 'caja' : 'cajas'}`;
@@ -16,21 +16,15 @@ export function crearAlertas({ $, esc, nn, pl, when, rpc, abrir, producto, ir, f
   const sabidas = X => X.map(x => card(doc(x), esc(x.party || ''), x.lineas.map(l => { const d = +(l.zoho - l.real).toFixed(3), b = x.kind === 'bill';
     return lin(l, `Zoho dice ${nn(l.zoho)}, ${b ? 'llegó' : 'salió'} ${nn(l.real)}. Zoho ${b ? 'sumó' : 'restó'} <b>${nn(Math.abs(d))} de ${d > 0 ? 'más' : 'menos'}</b>.`); }), x.number, x.kind));
 
-  return async function pantalla(antes = false) {
+  return async function pantalla() {
     $('#m').innerHTML = '<div id="r">Cargando…</div>';
-    let X; try { X = await rpc('audit_alertas', { p:{ antes } }); } catch (e) { if ($('#r')) $('#r').innerHTML = `<p class="err">No pude leer las alertas: ${esc(e.message)}</p>`; return; }
+    let X; try { X = await rpc('audit_alertas', { p:{ antes:true } }); } catch (e) { if ($('#r')) $('#r').innerHTML = `<p class="err">No pude leer las alertas: ${esc(e.message)}</p>`; return; }
     if (!$('#r') || document.body.dataset.t !== 'alertas') return;
     const dia = new Date(X.desde).toLocaleDateString('es-US', { timeZone:'America/New_York', day:'numeric', month:'long' });
-    const N = [...X.negativos.length ? [card('Zoho dice menos de cero', 'Es imposible tener menos de cero: falta un Bill o sobra una factura.', X.negativos.map(l => lin(l, `Zoho dice <b>${nn(l.qty)}</b>`)))] : [],
-      ...X.draft.length ? [`<div class="lst al"><div class="alc"><div class="t">Facturas que siguen en Draft</div><div class="m">Zoho todavía no restó esas cajas.</div></div>${X.draft.map(x => `<button class="ro" data-dn="${esc(x.number)}" data-dk="inv"><span class="g"><span class="t">${esc(corto(x.number))} · ${esc(x.party || '')}</span><span class="m">Desde hace ${pl(x.dias, 'día', 'días')}</span></span><span class="x">›</span></button>`).join('')}</div>`] : [],
-      ...sueltos(X.sueltos), ...docs(X.docs), ...dobles(X.dobles)], S = sabidas(X.sabidas);
-    $('#r').innerHTML = `<p class="help">${antes ? `Lo de <b>antes del conteo</b> (${dia}). Ya no hay que hacer nada: el conteo lo corrigió.` : `Solo lo raro, desde el conteo (${dia}). Lo normal no sale aquí.`}</p>
-      ${N.length ? N.join('') : `<p class="help pos">✅ Nada raro${antes ? '' : ' desde el conteo'}.</p>`}
-      ${S.length ? `<details class="mas"><summary>Ya las sabes: ${antes ? 'no cuadraban con lo que marcaste' : 'falta que el jefe las corrija'} (${S.length})</summary><p class="help" style="margin:8px 2px">Las marcaste tú y salen en el informe semanal.</p>${S.join('')}</details>` : ''}
-      <div class="lst" style="margin-top:18px"><button class="ro" id="alv"><span class="g t">${antes ? 'Ver las de ahora' : 'Ver las de antes del conteo'}</span><span class="x">›</span></button>
-        <button class="ro" id="dep"><span class="g"><span class="t">Limpiar productos</span><span class="m">Para que un producto no dé más alertas</span></span><span class="x">›</span></button>
-        <button class="ro" id="ocu"><span class="g t">Productos ocultos</span><span class="x">›</span></button></div>`;
-    $('#alv').onclick = () => { pantalla(!antes); scrollTo(0, 0); }; $('#dep').onclick = () => ir('depurar'); $('#ocu').onclick = () => ir('ocultos');
+    const N = [...sueltos(X.sueltos), ...docs(X.docs), ...dobles(X.dobles)], S = sabidas(X.sabidas);
+    $('#r').innerHTML = `<p class="help">Lo de <b>antes del conteo</b> (${dia}). Ya no hay que hacer nada: el conteo lo corrigió.</p>
+      ${N.length ? N.join('') : '<p class="help pos">✅ Nada raro.</p>'}
+      ${S.length ? `<details class="mas"><summary>Ya las sabes: no cuadraban con lo que marcaste (${S.length})</summary>${S.join('')}</details>` : ''}`;
     $('#r').querySelectorAll('[data-dn]').forEach(b => { b.onclick = () => abrir(b.dataset.dn, b.dataset.dk); });
     $('#r').querySelectorAll('[data-pr]').forEach(b => { b.onclick = () => b.dataset.pr && producto(b.dataset.pr, b.dataset.pn); });
     fotos.pinta($('#r'));

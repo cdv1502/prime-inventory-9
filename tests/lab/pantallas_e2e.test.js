@@ -1,4 +1,4 @@
-// Audit · Pantallas: fotos, charcoal primero y grupos al preparar; «Alertas de Zoho» solo con lo raro; nombre en cada pantalla; un solo buscador.
+// Audit · Pantallas: fotos, charcoal primero y grupos al preparar; las alertas de antes del conteo; nombre en cada pantalla; un solo buscador.
 // La página REAL contra una copia LOCAL de la base "pan" (copia + primera parte de simple.sql). Datos y fotos inventados. Ver README. Nunca usa Supabase ni Zoho.
 const { chromium, devices } = require('playwright');
 const { Pool } = require('pg'); const UID = '00000000-0000-0000-0000-000000000001', URLS = 'https://atjrwishikmvbjnvwnrs.supabase.co', OUT = process.env.FOTOS || '';
@@ -65,19 +65,12 @@ const dibujo = (i, t) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1
   await busca('price mart'); await pg.waitForSelector('#r [data-fa]'); ok('Buscar un cliente: sus facturas', /301 · PRICE MART/.test(await T('#r')), await T('#r')); await pg.click('#r [data-fa]'); await pg.waitForSelector('#sim .card'); ok('…y abre la factura', await T('#tit') === 'Factura 301');
   await busca('<b>nada</b>'); await pg.waitForTimeout(700); ok('Si no existe, lo dice', /No encontré «<b>nada<\/b>»/.test(await T('#r')), await T('#r'));
 
-  // 3. Alertas de Zoho
-  const alertas = async (p = pg) => { await p.click('nav [data-t="mas"]'); await p.click('[data-ir="tab:alertas"]'); await p.waitForSelector('#alv'); };
-  await marca('305'); await pg.click('[data-it="2002"]'); await pg.click('#h1'); await pg.click('#listo'); if (await pg.$('#stb')) await pg.click('#stb'); await pg.click('#fs'); await pg.waitForSelector('#sim #imp');
-  await alertas(); let a = await T(); ok('Lo normal no sale; lo que ya marcó está aparte', /Nada raro desde el conteo/.test(a) && /Ya las sabes: falta que el jefe las corrija \(2\)/.test(a), a);
-  await pg.click('details.mas summary'); a = await T(); ok('Palabras simples', /Factura 305/.test(a) && /Zoho dice 2, salió 0\. Zoho restó 2 de más/.test(a) && !/overdue|\binv\b|→/.test(a), a); await foto('8_alertas_sabidas');
-  await doc('94', 'INV-304', F.slice(0, 2), { party:'TIENDA ANULADA', st:'void', mod:new Date() }); await db.query("update public.pwc_items set stock_on_hand=-3 where zoho_id='2009'"); await db.query("update audit.docs set status='draft', doc_date=current_date-4 where doc_id='92'");
-  await alertas(); a = await T(); ok('Factura anulada: una tarjeta con sus productos', /El jefe borró: Factura 304/.test(a) && /DOUBLE APPLE ?Zoho sumó 4 cajas/.test(a), a); ok('Zoho en negativo y factura en Draft', /Zoho dice -3/.test(a) && /302 · SIN CHARCOAL ?Desde hace 4 días/.test(a), a); ok('Alertas: nada se sale', await ancho()); await foto('9_alertas', pg, true);
-  ok('«Ocultar» ya no está en las tarjetas', !(await pg.$$eval('.al button', B => B.some(b => /ocultar/i.test(b.textContent))))); await pg.click('#alv'); await pg.waitForSelector('text=antes del conteo'); ok('Las de antes del conteo, aparte', /Ya no hay que hacer nada/.test(await T()) && /Ver las de ahora/.test(await T()));
-  await pg.click('#dep'); await pg.waitForTimeout(300); ok('Limpiar productos sigue ahí', await T('#tit') === 'Limpiar productos');
+  // 3. Las alertas de antes del conteo. Lo raro de ahora lo prueba guardian_e2e.test.js
+  await pg.click('nav [data-t="mas"]'); await pg.click('[data-ir="tab:guardian"]'); await pg.waitForSelector('[data-t2="alertas"]'); await pg.click('[data-t2="alertas"]'); await pg.waitForSelector('#r .help'); ok('Las de antes del conteo, aparte', /Ya no hay que hacer nada/.test(await T()) && await ancho());
 
   // 4. El nombre en todas las pantallas de Más
   await pg.click('nav [data-t="mas"]'); await foto('10_mas'); ok('Las 3 pantallas viejas ya no están', !(await pg.$('[data-ir="tab:clasico"],[data-ir="tab:producto"],[data-ir="tab:historia"]')));
-  const TIT = { reporte:'Informe semanal', hecho:'Lo que Audit hizo solo', conteo:'Conteo oficial', cuadre:'¿Zoho quedó igual al conteo?', ordenes:'Órdenes sin factura', agregados:'Agregados a mano', contar:'Productos para contar', casos:'Casos', alertas:'Alertas de Zoho', ocultos:'Productos ocultos', credito:'Crédito de la IA' }; const malT = [];
+  const TIT = { reporte:'Informe semanal', hecho:'Lo que Audit hizo solo', conteo:'Conteo oficial', cuadre:'¿Zoho quedó igual al conteo?', ordenes:'Órdenes sin factura', agregados:'Agregados a mano', contar:'Productos para contar', casos:'Casos', guardian:'Guardián de Zoho', ocultos:'Productos ocultos', credito:'Crédito de la IA' }; const malT = [];
   ok('Más tiene justo esas pantallas', (await pg.$$eval('[data-ir^="tab:"]', B => B.map(b => b.dataset.ir.slice(4)).sort().join())) === Object.keys(TIT).sort().join());
   for (const k in TIT) { await pg.click('nav [data-t="mas"]'); await pg.click(`[data-ir="tab:${k}"]`); await pg.waitForTimeout(250); if (await T('#tit') !== TIT[k] || !(await pg.$('#atras')) || !(await ancho()) || !(await pg.$eval('#tit', e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom < innerHeight / 2; }))) malT.push(k); } ok('Cada una dice su nombre arriba y cabe en el teléfono', !malT.length, malT.join());
   ok('Hoy no necesita nombre', await (async () => { await pg.click('nav [data-t="hoy"]'); await pg.waitForSelector('.stop'); return !(await pg.$('#tit')); })());

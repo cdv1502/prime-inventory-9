@@ -289,6 +289,7 @@ import { crearRecibir } from './recibir.js';
 import { crearStock } from './stock.js';
 import { crearFotos } from './fotos.js';
 import { crearAlertas } from './alertas.js';
+import { crearGuardian } from './guardian.js';
 import { crearCopia, entregar, esCopia } from './copia.js';
 import { crearInforme } from './informe.js';
 import { crearConteo } from './conteo.js';
@@ -460,9 +461,9 @@ function atras(delNavegador) {
   volviendo = true; retorno = p.x || null; tab = p.tab; listFilter = p.f; docKind = p.k; shown = null; shell(); volviendo = false; retorno = null;
 }
 const NAVI = { hoy:'house', lista:'receipt-text', documento:'search', mas:'clipboard-list' };
-const SECCION = { despachos:'lista', llegadas:'lista', todas:'lista', marcar:'lista', imprimir:'lista', pedido:'lista', recibir:'lista', hecho:'mas', casos:'mas', alertas:'mas', depurar:'mas', ocultos:'mas', producto:'documento', credito:'mas', reporte:'mas', contar:'mas', conteo:'mas', cuadre:'mas', ordenes:'mas', agregados:'mas' };
+const SECCION = { despachos:'lista', llegadas:'lista', todas:'lista', marcar:'lista', imprimir:'lista', pedido:'lista', recibir:'lista', hecho:'mas', casos:'mas', guardian:'mas', noches:'mas', alertas:'mas', depurar:'mas', ocultos:'mas', producto:'documento', credito:'mas', reporte:'mas', contar:'mas', conteo:'mas', cuadre:'mas', ordenes:'mas', agregados:'mas' };
 // Nombre de cada pantalla, siempre arriba. Hoy no lleva: ya empieza con su cuadro grande.
-const TIT = { lista:'Órdenes', documento:'Buscar', mas:'Más', hecho:'Lo que Audit hizo solo', reporte:'Informe semanal', conteo:'Conteo oficial', cuadre:'¿Zoho quedó igual al conteo?', ordenes:'Órdenes sin factura', agregados:'Agregados a mano', contar:'Productos para contar', casos:'Casos', alertas:'Alertas de Zoho', depurar:'Limpiar productos', ocultos:'Productos ocultos', credito:'Crédito de la IA',
+const TIT = { lista:'Órdenes', documento:'Buscar', mas:'Más', hecho:'Lo que Audit hizo solo', reporte:'Informe semanal', conteo:'Conteo oficial', cuadre:'¿Zoho quedó igual al conteo?', ordenes:'Órdenes sin factura', agregados:'Agregados a mano', contar:'Productos para contar', casos:'Casos', guardian:'Guardián de Zoho', noches:'Foto de cada noche', alertas:'Antes del conteo', depurar:'Limpiar productos', ocultos:'Productos ocultos', credito:'Crédito de la IA',
   producto:'Producto', marcar:'Preparar la orden', imprimir:'Imprimir', pedido:'Pedido', recibir:'Recibir una P.O.', llegadas:'Compras (P.O.)', todas:'Todas las facturas', despachos:'Marcar varias facturas' };
 const titulo = t => { const e = $('#tit'); if (e) e.textContent = t; };
 function shell() {
@@ -477,7 +478,7 @@ function shell() {
   if ($('#atras')) $('#atras').onclick = () => atras(false);
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => goTab(b.dataset.t, 'sin_marcar'));
   ({ hoy, lista:() => simple.ordenes(), mas:() => simple.mas(), hecho:() => simple.hecho(), marcar:() => simple.marcar(arg.n, arg.o), imprimir:() => simple.imprimir(arg.n), pedido:() => pedidos.pantalla(arg.n), recibir:() => recibir.pantalla(arg.n), contar:() => stock.contar(), todas:() => { listFilter = ''; lista('inv'); },
-    despachos, llegadas, casos, reporte:() => reporte(), alertas:() => alertas(), producto, documento, conteo, depurar, ocultos, ordenes, agregados, cuadre, credito })[tab]();
+    despachos, llegadas, casos, reporte:() => reporte(), guardian:() => guardian.pantalla(), noches:() => guardian.noches(), alertas:() => alertas(), producto, documento, conteo, depurar, ocultos, ordenes, agregados, cuadre, credito })[tab]();
 }
 // ---- A dónde va cada orden: ciudad y estado de entrega (Delivery To) de Zoho ----
 let LUG = {}, lugAt = 0;
@@ -494,7 +495,8 @@ document.addEventListener('copia', pintaCopia);
 const fotos = crearFotos({ esc, rpc, tok, config:CONFIG });
 const conteoOf = crearConteo({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc });
 const reporte = crearInforme({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc });
-const alertas = crearAlertas({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, fotos, abrir:(n, k) => openDoc(n, k), producto:(i, n) => verProducto(i, n), ir:t => goTab(t) });
+const alertas = crearAlertas({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, fotos, abrir:(n, k) => openDoc(n, k), producto:(i, n) => verProducto(i, n) });
+const guardian = crearGuardian({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, fotos, abrir:(n, k) => openDoc(n, k), producto:(i, n) => verProducto(i, n), ir:t => goTab(t) });
 const pedidos = crearPedidos({ fotos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, ir:(t, n) => { if (n) arg = { n }; goTab(t, 'sin_marcar'); } });
 const recibir = crearRecibir({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, imprimir:n => { arg = { n }; goTab('imprimir'); } });
 const stock = crearStock({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, write, recibirPo:n => { arg = { n }; goTab('recibir'); }, abrirBill:n => openDoc(n, 'bill') });
@@ -513,11 +515,11 @@ function hoy() {
   $('#nuevo').onchange = ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) papelNuevo(f); };
   revisaDrive(); simple.hoy(); avisosHoy(); pintaCopia(); copia.revisa();
 }
-// Solo lo que no puede esperar: límite de Zoho, conteo por decidir, Zoho contra el conteo, y poco crédito de la IA.
+// Solo lo que no puede esperar: límite de Zoho, conteo por decidir, el Guardián de Zoho (o Zoho contra el conteo, si no contesta), y poco crédito de la IA.
 async function avisosHoy() {
-  const [zs, cc, cu, cr] = await Promise.all([rpc('audit_revisar', { op:'zoho', p:{} }), rpc('audit_conteo', { op:'estado', p:{} }), rpc('audit_cuadre', { op:'resumen', p:{} }), rpc('audit_credito', { op:'estado', p:{} })].map(p => p.catch(() => null)));
+  const [zs, cc, cu, cr, gu] = await Promise.all([rpc('audit_revisar', { op:'zoho', p:{} }), rpc('audit_conteo', { op:'estado', p:{} }), rpc('audit_cuadre', { op:'resumen', p:{} }), rpc('audit_credito', { op:'estado', p:{} }), guardian.aviso()].map(p => p.catch(() => null)));
   const poco = cr && (cr.error_saldo || Number(cr.queda) < 1.5);
-  const h = `${zohoBox(zs)}${conteoOf.aviso(cc)}${cu && ['cuadra', 'faltan', 'leyendo'].includes(cu.estado) ? cuadreBox(cu) : ''}${poco ? creditoBox(cr) : ''}`;
+  const h = `${zohoBox(zs)}${conteoOf.aviso(cc)}${gu || ''}${!gu && cu && ['cuadra', 'faltan', 'leyendo'].includes(cu.estado) ? cuadreBox(cu) : ''}${poco ? creditoBox(cr) : ''}`;
   for (let i = 0; i < 100 && !$('#avisos') && tab === 'hoy'; i++) await new Promise(r => setTimeout(r, 200)); // espera a que pinte Hoy
   const el = $('#avisos'); if (!el || tab !== 'hoy') return;
   el.innerHTML = h; el.querySelectorAll('[data-a]').forEach(b => b.onclick = () => goTab(b.dataset.a.split(':')[0], '')); if (poco) conectarCredito();
@@ -526,7 +528,7 @@ async function avisosHoy() {
 const MOTIVO = { administrativo:'Administrativo (no es físico)', no_vuelve:'Ya no vuelve' };
 async function depurar() {
   $('#m').innerHTML = `<p class="help">Oculta una <b>marca entera</b> con un toque. Si una marca tiene productos que <b>sí van a volver</b>, toca «Ver uno por uno».</p>
-    <div class="bar"><input id="q" type="search" placeholder="Buscar (ej. LIG, NERD, ELF)"><button class="go" id="b">Buscar</button><button class="chip" id="vol">← Alertas</button></div>
+    <div class="bar"><input id="q" type="search" placeholder="Buscar (ej. LIG, NERD, ELF)"><button class="go" id="b">Buscar</button><button class="chip" id="vol">← Guardián</button></div>
     <div class="bar"><button class="chip" data-f="marca">Por marca</button><button class="chip" data-f="">Uno por uno</button><button class="chip" data-f="fuera">No están en PI9</button><button class="chip" data-f="neg">Solo negativos</button><button class="chip" id="todos">☑️ Marcar todos los de la lista</button></div>
     <div id="r">Cargando…</div>
     <div id="acc" style="position:sticky;bottom:0;padding:10px 0;background:var(--bg,#fff);display:none">
@@ -580,12 +582,12 @@ async function depurar() {
     if (!confirm(`Ocultar ${sel.size} producto${sel.size>1?'s':''} como «${MOTIVO[b.dataset.m]}»?\n\nPuedes deshacerlo en «Ocultos».`)) return;
     try { await write('ocultar', { items:[...sel], motivo:b.dataset.m }); sel.clear(); go(); } catch (e) { alert(e.message); }
   });
-  $('#vol').onclick = () => goTab('alertas');
+  $('#vol').onclick = () => goTab('guardian');
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); }; go();
 }
 async function ocultos() {
   $('#m').innerHTML = `<p class="help">Productos que no dan alertas. Si uno <b>vuelve</b>, toca «Volver a mostrar».<br>«Ya no vuelve»: si Zoho lo mueve otra vez, la alerta nueva sí aparece.</p>
-    <div class="bar"><input id="q" type="search" placeholder="Buscar"><button class="go" id="b">Buscar</button><button class="chip" id="vol">← Alertas</button></div><div id="r">Cargando…</div>`;
+    <div class="bar"><input id="q" type="search" placeholder="Buscar"><button class="go" id="b">Buscar</button><button class="chip" id="vol">← Guardián</button></div><div id="r">Cargando…</div>`;
   const go = async () => {
     try {
       const rows = await read('ocultos', { q:$('#q').value });
@@ -595,7 +597,7 @@ async function ocultos() {
       $('#r').querySelectorAll('[data-s]').forEach(b => b.onclick = async () => { try { await write('mostrar', { item_id:b.dataset.s }); go(); } catch (e) { alert(e.message); } });
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
-  $('#vol').onclick = () => goTab('alertas');
+  $('#vol').onclick = () => goTab('guardian');
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); }; go();
 }
 const DRV = 'audit.drive.nuevos2';
