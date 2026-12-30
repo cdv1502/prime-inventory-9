@@ -55,10 +55,11 @@ CREATE OR REPLACE FUNCTION audit.stock()
 AS $function$
   with camp as (select * from pi9.campaigns where mode = 'official' order by created_at desc limit 1),
   -- 1) Punto de partida: lo contado en el conteo oficial, o un recuento más nuevo de ese producto.
+  lg as materialized (select n.* from camp cross join lateral conteo_liga(camp.id) n),
   cu0 as (
     select x.item_ref, coalesce(x.zoho_id, nn.zoho_id) item_id, sum(l.qty)::numeric qty, min(least(l.client_at, l.server_at)) t
     from camp join pi9.lines l on l.campaign_id = camp.id and not l.voided join pi9.cut x on x.campaign_id = camp.id and x.item_ref = l.item_ref
-    left join lateral conteo_liga(camp.id) nn on x.zoho_id is null and nn.item_ref = x.item_ref
+    left join lg nn on x.zoho_id is null and nn.item_ref = x.item_ref
     where coalesce(x.zoho_id, nn.zoho_id) is not null group by 1, 2),
   -- Producto nuevo del conteo que el jefe puso en uno que ya se había contado: se suman.
   cu as (select item_id, sum(qty) qty, max(t) t from cu0 group by 1),
