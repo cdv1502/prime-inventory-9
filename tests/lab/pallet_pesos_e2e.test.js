@@ -21,7 +21,9 @@ const vid = { name:'V.mp4', mimeType:'video/mp4', buffer:Buffer.alloc(200000, 7)
         if (red === 'vieja') return j({ ordenes:[] }); // central sin instalar
         const x = (await db.query("select public.audit_numero('pallet_pesos',$1) r", [JSON.stringify({ cambios:b.cambios })])).rows[0].r;
         if (red === 'pierde') { red = 'si'; return r.abort(); } // se guardó, pero el teléfono no se enteró
-        return j({ ordenes:[], pesar:x.pesar }); }
+        const O = (await db.query('select audit.pallet_ordenes() r')).rows[0].r, md = String(b.doc || '').match(/^(so )?(\d{2,7})$/); // igual que read-number
+        const v = md ? (await db.query("select public.audit_numero('verificar',$1) r", [JSON.stringify(md[1] ? { so:md[2] } : { factura:md[2] })])).rows[0].r : null;
+        return j({ ordenes:O, pesar:x.pesar, nombre:(v?.factura || v?.so)?.party }); }
       if (fn === 'audit_pallet') { try { return j((await db.query('select public.audit_pallet($1,$2) r', [b.op, JSON.stringify(b.p)])).rows[0].r); } catch (e) { return j({ message:e.message }, 400); } }
       if (fn === 'audit_read' && b.op === 'documento') { const d = (await db.query('select kind,doc_id,number,status,party,refs,doc_date::text from audit.docs where number=$1', ['INV-' + (b.p?.q || '').replace(/\D/g, '')])).rows[0]; return j(d ? { doc:d, lineas:[], eventos:[], evidencias:[], historia:[] } : null); }
       const R = { audit_read:[], audit_extras:[], audit_revisar:[], audit_prep:{ por_preparar:[], esperando:[], sin_papel:[] }, audit_simple:{ hechas:[], deshechas:[] }, audit_guardian:{ casos:[], movs:[], hoy:'2026-12-30', desde:'2026-12-30' }, audit_entrega:{ 'INV-18901':'Houston, TX' } };
@@ -32,16 +34,17 @@ const vid = { name:'V.mp4', mimeType:'video/mp4', buffer:Buffer.alloc(200000, 7)
   const cola = p => p.waitForFunction(() => !JSON.parse(localStorage.getItem('pallet.pesos') || '{"cola":[]}').cola.length).then(() => true, () => false);
   const A = await tel({ ...devices['Galaxy S9+'], ...(OUT ? { deviceScaleFactor:2 } : {}) });
   await A.goto('http://localhost:8099/pallet/#c=' + Buffer.from(JSON.stringify({ u:U, k:KEY })).toString('base64').replace(/=+$/, '')); await A.click('#nomok');
-  const abre = async n => { await A.fill('#num', n); await A.click('#seguir'); await A.waitForSelector('#rec', { state:'attached' }); };
+  const abre = async n => { if (await A.$('#num') === null) await A.waitForSelector('#num'); await A.fill('#num', n); await A.click('#seguir'); await A.waitForSelector('#rec', { state:'attached' }); };
   const graba = async n => { await A.setInputFiles('#fil', vid); await A.waitForFunction(k => new RegExp(`Grabar pallet ${k}`).test(document.body.textContent), n + 1); };
 
   ok('sin nada que pesar no hay botón', !await A.$('#bpesar'));
   await abre('18901'); await graba(1); await graba(2); await graba(3);
   ok('sale «Falta pesar: 3 pallets» mientras graba', /Falta pesar: 3 pallets/.test(await T(A, '#pesar')), await T(A, '#pesar'));
+  ok('número escrito a mano: sale el cliente arriba y el número debajo', /OPENDOOR DISTRIBUTION\s*Invoice 18901/.test(await T(A)), await T(A)); await foto(A, '7_abierta');
   await A.click('#fin'); await A.waitForSelector('#num'); ok('sigue después de Terminar envío', /Falta pesar: 3/.test(await T(A, '#pesar')));
   ok('llega a la central', await cola(A)); await A.reload(); await A.waitForSelector('#bpesar'); ok('sigue después de cerrar la app', /Falta pesar: 3/.test(await T(A, '#pesar'))); await foto(A, '1_falta_pesar');
 
-  await A.click('#bpesar'); await A.waitForSelector('[data-p="3"]'); ok('una sola orden: entra directo', /Invoice 18901/.test(await T(A)));
+  await A.click('#bpesar'); await A.waitForSelector('[data-p="3"]'); ok('una sola orden: entra directo, con el nombre', /OPENDOOR DISTRIBUTION\s*Invoice 18901/.test(await T(A)));
   await A.fill('[data-p="2"]', '920'); await A.reload(); await A.click('#bpesar'); ok('lo escrito sin guardar no se pierde', await A.inputValue('[data-p="2"]') === '920');
   await foto(A, '2_poner_peso'); await A.click('#gp'); ok('guarda uno y dice cuáles faltan', /Todavía falta: Pallet 1, 3/.test(await T(A)), await T(A));
   await A.fill('[data-p="1"]', '85'); await A.click('#gp'); ok('85 lb: pregunta', /¿Seguro\?.*85 lb/.test(await T(A, '#ge')) && await uno("select count(*)::int from audit.pallet_peso where n=1") === 0);
@@ -73,6 +76,14 @@ const vid = { name:'V.mp4', mimeType:'video/mp4', buffer:Buffer.alloc(200000, 7)
   ok('«lb» cabe dentro del cuadro', await A.evaluate(() => { const c = document.querySelector('.pe').closest('.card').getBoundingClientRect(); return [...document.querySelectorAll('.pe > *')].every(e => e.getBoundingClientRect().right <= c.right - 8); }));
   await A.click('#sonall'); await A.waitForSelector('#num'); await cola(A); h = await hoy(); ok('confirmar = terminar el envío', /18902 · KING OUTLET.*700 lb/.test(h) && !/18901/.test(h), h);
   await abre('777'); await graba(1); await graba(2); await A.click('#fin'); await A.click('#bpesar'); await A.click('details summary'); await A.click('#nose'); await cola(A); ok('delivery: se quita del botón', !/Falta/.test(await T(A, '#pesar')) && !/777/.test(await hoy()));
+  // Botones con el nombre, dos órdenes del mismo cliente
+  await db.query("set session_replication_role=replica; insert into audit.docs(kind,doc_id,number,doc_date,status,party,zoho_created,refs) values ('inv','p3','INV-18903',current_date,'draft','KING OUTLET',now(),'SO-09103'),('inv','p4','INV-18904',current_date,'draft','PRICE MART WHOLESALE & CASH AND CARRY OF NEW JERSEY',now(),'SO-09104'); set session_replication_role=origin");
+  for (const n of ['INV-18903', 'INV-18904']) await db.query('select public.audit_pallet($1,$2)', ['empezar', { number:n }]);
+  await A.reload(); await A.waitForSelector('[data-o="18904"]'); ok('el botón trae el nombre y el número', /KING OUTLET\s*18903/.test(await T(A, '[data-o="18903"]'))); await foto(A, '8_botones');
+  await A.click('[data-o="18903"]'); await A.waitForSelector('#rec', { state:'attached' }); await graba(1); await A.click('#fin'); await A.waitForSelector('[data-o="18904"]'); await A.click('[data-o="18904"]'); await A.waitForSelector('#rec', { state:'attached' }); await graba(1); await A.click('#fin'); await A.waitForSelector('#num'); await A.click('#bpesar'); await A.waitForSelector('[data-pe="18904"]');
+  ok('la lista para pesar trae nombre y número', /KING OUTLET\s*Invoice 18903/.test(await T(A, '[data-pe="18903"]'))); await foto(A, '9_lista'); ok('un nombre largo no se sale', await A.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await A.click('[data-pe="18903"]'); await A.click('details summary'); await A.click('#nose'); await A.waitForSelector('#num'); await A.click('#bpesar'); await A.click('details summary'); await A.click('#nose'); // la que queda entra directo
+  await A.waitForSelector('#num'); await cola(A);
   // Subiendo un video mientras escribe
   await abre('778'); await graba(1); await A.click('#bpesar'); await A.fill('[data-p="1"]', '45'); await sleep(2500); ok('la subida no borra lo que escribe', await A.inputValue('[data-p="1"]') === '45');
   await A.click('#vol'); red = 'vieja'; await A.click('#fin'); await sleep(600); ok('central sin instalar: nada se pierde', await A.evaluate(() => JSON.parse(localStorage.getItem('pallet.pesos')).cola.length) === 1); red = 'si'; await A.reload(); ok('y se manda después', await cola(A));

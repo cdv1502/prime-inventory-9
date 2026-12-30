@@ -129,6 +129,6 @@ Pruebas: `simple_e2e.test.js` (con ese SQL al final de la base), `audit_drive.te
 
 ## Peso de cada pallet (sin papel)
 Anibal escribe el peso en Pallet («⚖ Falta pesar»); con todos los pesos y el envío terminado, a Christian le sale en Hoy «Lista para pedir truck». Los pesos esperan en el teléfono si no hay internet. No cambia conteos, marcas, stock ni Zoho, y no hay que pegar nada en el script de Google.
-Orden en producción: `sql/2026-12-30_pallet_pesos.sql`, la función `read-number`, luego la página.
+Orden en producción: `sql/2026-12-30_pallet_pesos.sql`, `sql/2026-12-30_pallet_nombres.sql` (nombre del cliente en Pallet), la función `read-number`, luego la página.
 1. Reglas: `createdb -T base t`, ese SQL y `tests/lab/sql/pallet_pesos.sql` (28 reglas).
-2. Pantalla: `createdb -T base pes`, ese SQL y `node tests/lab/pallet_pesos_e2e.test.js` (necesita `pg` en `NODE_PATH`; base nueva cada vez).
+2. Pantalla: `createdb -T base pes`, los dos SQL y `node tests/lab/pallet_pesos_e2e.test.js` (necesita `pg` en `NODE_PATH`; base nueva cada vez).

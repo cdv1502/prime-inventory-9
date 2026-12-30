@@ -54,3 +54,9 @@ select lab('27 lo pesado se va de Pallet en 1 día; lo que falta se queda', pes(
 insert into audit.doc_flags(kind,doc_id,delivery) select 'inv','p3',true;
 select lab('28 Christian marca delivery en Audit: se quita', (trk() like '%18903%')::text, 'false');
 select lab('29 sin acceso directo', has_table_privilege('authenticated','audit.pallet_peso','select')::text||has_function_privilege('authenticated','audit.pallet_cambios(jsonb)','execute')::text||has_function_privilege('anon','public.audit_pallet(text,jsonb)','execute')::text, 'falsefalsefalse');
+-- Con sql/2026-12-30_pallet_nombres.sql
+\ir ../../../sql/2026-12-30_pallet_nombres.sql
+insert into audit.pallet_inicio(number) values ('INV-18901') on conflict do nothing;
+update audit.pallet_envio set at=now() where doc='18901';
+select lab('30 pesos: nombre del cliente y nada más', (select string_agg(k,',' order by k)||' '||(x->>'c') from jsonb_array_elements(audit.pallet_pesar()) x, jsonb_object_keys(x) k where x->>'doc'='18901' group by x), 'c,doc,fin,n,no,pesos A');
+select lab('31 botones: nombre del cliente y nada más', (select string_agg(k,',' order by k)||' '||(x->>'c') from jsonb_array_elements(audit.pallet_ordenes()) x, jsonb_object_keys(x) k where x->>'n'='18901' group by x), 'c,fin,ini,n,prueba A');

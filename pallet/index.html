@@ -76,6 +76,12 @@ let cola = [], prog = {}, subiendo = false, wake = null;
 const PES = 'pallet.pesos';
 let pesos = (() => { try { const x = JSON.parse(localStorage.getItem(PES)); if (Array.isArray(x?.lista) && Array.isArray(x?.cola)) return x; } catch {} return { lista: [], cola: [] }; })();
 const guardaPesos = () => localStorage.setItem(PES, JSON.stringify(pesos));
+// Nombre del cliente de cada orden (lo manda la central con las listas). Sin nombre, sale solo el número.
+const CLI = 'pallet.clientes';
+let clientes = (() => { try { return JSON.parse(localStorage.getItem(CLI)) || {}; } catch { return {}; } })();
+const cliente = d => clientes[d] || '';
+function aprende(xs) { let c = false; for (const [d, n] of xs) if (n && clientes[d] !== n) { delete clientes[d]; clientes[d] = n; c = true; }
+  if (c) { clientes = Object.fromEntries(Object.entries(clientes).slice(-60)); localStorage.setItem(CLI, JSON.stringify(clientes)); } return c; }
 let pesando = null; // qué orden se está pesando: mientras tanto nada repinta la pantalla
 let orden = (() => { try { return JSON.parse(localStorage.getItem(ORD)); } catch { return null; } })();
 const saveOrden = () => orden ? localStorage.setItem(ORD, JSON.stringify(orden)) : localStorage.removeItem(ORD);
@@ -151,9 +157,9 @@ async function main(aviso = '') {
   const desde = orden.ultima ? new Date(orden.ultima).toLocaleTimeString('es-US', { hour:'numeric', minute:'2-digit', hour12:true }).replace(/\.$/, '') : '';
   $('#app').innerHTML = `${aviso ? `<div class="warn" style="background:var(--accsoft);border-color:#9BCFB1;color:var(--acc)">${esc(aviso)}</div>` : ''}
     <div id="estado">${estado()}</div><div id="pesar">${pesarHtml()}</div>
-    ${quieto ? `<div class="warn big" id="recuerda">🔔 <b>${NOMBRE}, ¿ya terminaste ${esc(titulo(orden))}?</b><br>La última pallet fue a las ${esc(desde)}. Si ya no quedan pallets, toca <b>✅ Terminar envío</b> abajo.</div>` : ''}
+    ${quieto ? `<div class="warn big" id="recuerda">🔔 <b>${NOMBRE}, ¿ya terminaste ${esc(nomNum(docOf(orden)))}?</b><br>La última pallet fue a las ${esc(desde)}. Si ya no quedan pallets, toca <b>✅ Terminar envío</b> abajo.</div>` : ''}
     <div class="card">
-      <div class="m">Envío abierto</div><div class="t" style="font-size:26px">${esc(titulo(orden))} <button class="link" id="cambiar" style="font-size:15px;font-weight:400">cambiar</button></div>
+      <div class="m">Envío abierto</div>${cab(docOf(orden), 26)} <button class="link" id="cambiar" style="font-size:15px;font-weight:400">cambiar</button></div>
       <div class="m">${grabadas ? `Pallets grabadas: <b>${grabadas}</b>` : 'Todavía no hay pallets grabadas.'}</div>
       <label class="go rec">🎥 Grabar pallet ${sig}<input id="rec" type="file" accept="video/*" capture="environment"></label>
       <label class="ghost">📁 Usar un video ya grabado<input id="fil" type="file" accept="video/*"></label>
@@ -170,7 +176,7 @@ async function main(aviso = '') {
     if (!grabadas) { orden = null; saveOrden(); return main(); }
     // No dejar un envío abierto sin querer
     vibrar([200, 100, 200]);
-    $('#cambia').innerHTML = `<div class="warn big">⚠️ <b>${NOMBRE}, el envío ${esc(titulo(orden))} sigue abierto</b> (${grabadas} pallet${grabadas > 1 ? 's' : ''}).<br>¿Ya no quedan pallets de esta orden?
+    $('#cambia').innerHTML = `<div class="warn big">⚠️ <b>${NOMBRE}, el envío ${esc(nomNum(docOf(orden)))} sigue abierto</b> (${grabadas} pallet${grabadas > 1 ? 's' : ''}).<br>¿Ya no quedan pallets de esta orden?
       <button class="go" id="finya" style="background:var(--grn);margin-top:10px">✅ Sí, terminar y empezar otra</button>
       <button class="ghost" id="nofin">↩️ No, sigo grabando esta</button></div>`;
     $('#cambia').scrollIntoView({ behavior:'smooth', block:'center' });
@@ -179,7 +185,7 @@ async function main(aviso = '') {
   };
   if (quieto) vibrar([300, 150, 300]);
   if ($('#pesaya')) $('#pesaya').onclick = () => { const d = docOf(orden); anota({ doc: d, n: grabadas }); pesarOrden(d); };
-  if ($('#fin')) $('#fin').onclick = () => { const t = titulo(orden); cerrar(docOf(orden)); anota({ doc: docOf(orden), n: grabadas, fin: true }); orden = null; avisoFijo = null; saveOrden(); main(`✅ Gracias ${NOMBRE}. Envío ${t} terminado con ${grabadas} pallet${grabadas > 1 ? 's' : ''}. Cuando las peses, toca ⚖.`); };
+  if ($('#fin')) $('#fin').onclick = () => { const t = nomNum(docOf(orden)); cerrar(docOf(orden)); anota({ doc: docOf(orden), n: grabadas, fin: true }); orden = null; avisoFijo = null; saveOrden(); main(`✅ Gracias ${NOMBRE}. Envío ${t} terminado con ${grabadas} pallet${grabadas > 1 ? 's' : ''}. Cuando las peses, toca ⚖.`); };
   const pick = ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) agregar(f, sig); };
   $('#rec').onchange = pick;
   $('#fil').onchange = pick;
@@ -280,7 +286,7 @@ function pedirOrden(aviso = '', err = '') {
     catch (e) { if (/clave/i.test(e.message)) return setup(e.message); /* sin internet: seguimos igual, se sube después */ }
     orden = o; saveOrden();
     paginas.forEach((b, i) => agregarPapel(b, i + 1));
-    main();
+    main(); if (!cliente(docOf(o))) pintaOrdenes();
   };
   $('#seguir').onclick = go; $('#num').onkeydown = e => { if (e.key === 'Enter') go(); };
   // Botón grande con la orden: igual que escribir el número y tocar Seguir.
@@ -292,17 +298,19 @@ function pedirOrden(aviso = '', err = '') {
 // ---- Órdenes que Christian está preparando: le salen a Anibal como botones (sin escribir nada) ----
 let ultOrds = [], cargandoOrds = false, elegirOrden = () => {};
 const ordsHtml = () => ultOrds.length ? `<div class="card"><div class="t">🎥 Toca la orden</div>${ultOrds.map(o =>
-  `<button class="go" data-o="${esc(o.n)}" style="font-size:24px;margin-top:8px">🎥 ${esc(o.n)}${o.prueba ? ' (prueba)' : ''}</button>`).join('')}</div>` : '';
+  `<button class="go" data-o="${esc(o.n)}" style="font-size:24px;line-height:1.2;margin-top:8px">🎥 ${esc(o.c || o.n)}${o.prueba ? ' (prueba)' : ''}${o.c ? `<div style="font-size:18px;font-weight:600;margin-top:2px">${esc(o.n)}</div>` : ''}</button>`).join('')}</div>` : '';
 function enlazaOrds() { document.querySelectorAll('[data-o]').forEach(b => b.onclick = () => elegirOrden(b.dataset.o)); }
 async function pintaOrdenes() {
   if (cargandoOrds || !getCfg()) return;
   cargandoOrds = true;
   const mando = pesos.cola.slice(0, 200);
   try {
-    const c = cerradas(), res = await ordenes(mando);
+    const pide = orden && !cliente(docOf(orden)) ? docOf(orden) : '', c = cerradas(), res = await ordenes(mando, pide);
+    const nuevo = aprende([...res.ordenes.map(o => [o.n, o.c]), ...(res.pesar || []).map(e => [e.doc, e.c]), [pide, pide && res.nombre]]);
     if (res.pesar) { // recibido: lo mandado sale de la cola, y la lista de la central manda
       pesos.lista = res.pesar; pesos.cola = pesos.cola.filter(x => !mando.includes(x)); guardaPesos(); pintaPesar();
     }
+    if (nuevo && orden && !pesando && !$('#cambia')?.innerHTML) main(); // ya se sabe el nombre: sale arriba
     if (orden || pesando || !$('#ords')) return;
     let xs = res.ordenes.filter(o => !(c[o.n] && o.fin)); // se va cuando Christian la terminó Y Anibal tocó Terminar envío
     // Terminadas sin ✓ verdes: solo si todavía no tienen video
@@ -336,6 +344,8 @@ function envios() {
 }
 const envio = d => envios().find(e => e.doc === d);
 const sinPeso = e => Array.from({ length: e.n }, (_, i) => i + 1).filter(i => !e.pesos[i]);
+const nomNum = d => cliente(d) ? `${cliente(d)} (${docTit(d)})` : docTit(d);  // en frases
+const cab = (d, px) => cliente(d) ? `<div class="t" style="font-size:${px}px;line-height:1.2;margin:0">${esc(cliente(d))}</div><div style="font-size:18px;font-weight:600;margin-bottom:6px">${esc(docTit(d))}` : `<div class="t" style="font-size:${px}px">${esc(docTit(d))}`; // falta cerrar </div>
 const docTit = d => d.startsWith('so ') ? 'SO ' + d.slice(3) : d.startsWith('est ') ? 'Estimate ' + d.slice(4) : 'Invoice ' + d;
 const pendientes = () => envios().filter(e => !e.no && (sinPeso(e).length || (!e.fin && !(orden && docOf(orden) === e.doc))));
 function pesarHtml() {
@@ -349,7 +359,7 @@ const volver = '<button class="ghost" id="vol">← Volver</button>';
 function pesarLista() {
   pesando = 'lista';
   const P = pendientes(), H = envios().filter(e => !P.includes(P.find(x => x.doc === e.doc)));
-  const b = (e, c, t) => `<button class="${c}" data-pe="${esc(e.doc)}" style="${c === 'go' ? 'font-size:23px' : ''}">⚖ ${esc(docTit(e.doc))}<div style="font-size:15px;font-weight:400">${t}</div></button>`;
+  const b = (e, c, t) => `<button class="${c}" data-pe="${esc(e.doc)}" style="${c === 'go' ? 'font-size:23px' : ''}">⚖ ${esc(cliente(e.doc) || docTit(e.doc))}${cliente(e.doc) ? `<div style="font-size:18px;font-weight:600">${esc(docTit(e.doc))}</div>` : ''}<div style="font-size:15px;font-weight:400">${t}</div></button>`;
   $('#app').innerHTML = `<div id="estado">${estado()}</div>
     ${P.length ? `<div class="card"><div class="t">¿Qué orden vas a pesar?</div>${P.map(e => b(e, 'go', sinPeso(e).length ? `Falta: Pallet ${sinPeso(e).join(', ')}` : 'Falta confirmar')).join('')}</div>` : ''}
     ${H.length ? `<div class="card"><div class="t">Ya pesadas (para corregir)</div>${H.map(e => b(e, 'ghost', e.no ? 'No se pesa' : e.fin ? 'Lista' : 'Envío abierto')).join('')}</div>` : ''}${volver}`;
@@ -366,7 +376,7 @@ function pesarOrden(d, msg = '') {
   const B = borr()[d] || {}, todas = !sinPeso(e).length;
   $('#app').innerHTML = `<div id="estado">${estado()}</div>
     ${msg ? `<div class="warn" style="background:var(--accsoft);border-color:#9BCFB1;color:var(--acc)">${esc(msg)}</div>` : ''}
-    <div class="card"><div class="m">Peso de cada pallet</div><div class="t" style="font-size:28px">${esc(docTit(d))}</div>
+    <div class="card"><div class="m">Peso de cada pallet</div>${cab(d, 28)}</div>
     ${e.no ? `<p>Esta orden no se pesa.</p><button class="ghost" id="sise">⚖ Sí se pesa</button>` : `
       ${todas && !e.fin ? `<div class="warn big">¿${e.n === 1 ? 'Es <b>1 pallet</b>' : `Son <b>${e.n} pallets</b>`} en total?
         <button class="go" id="sonall" style="background:var(--grn)">✅ Sí, ${e.n === 1 ? 'es la única' : 'son todas'}</button><button class="ghost" id="hayotra">No, falta otra</button></div>` : ''}
@@ -397,21 +407,21 @@ function pesarOrden(d, msg = '') {
     if (orden && docOf(orden) === d) { orden = null; avisoFijo = null; saveOrden(); }
     cerrar(d); anota({ doc: d, n: e.n, fin: true }); listo(d);
   });
-  on('#hayotra', () => { main(orden && docOf(orden) === d ? '' : `Busca ${docTit(d)} y graba la pallet que falta.`); });
+  on('#hayotra', () => { main(orden && docOf(orden) === d ? '' : `Busca ${nomNum(d)} y graba la pallet que falta.`); });
   on('#mas1', () => { anota({ doc: d, n: e.n + 1 }); pesarOrden(d, `Pallet ${e.n + 1} agregada.`); });
   on('#men1', () => { const b = borr()[d]; if (b) { delete b[e.n]; setBorr(d, b); } anota({ doc: d, n: e.n - 1, quita: true }); pesarOrden(d, `Pallet ${e.n} quitada.`); });
-  on('#nose', () => { anota({ doc: d, no: true }); setBorr(d); main(`${docTit(d)}: no se pesa.`); });
+  on('#nose', () => { anota({ doc: d, no: true }); setBorr(d); main(`${nomNum(d)}: no se pesa.`); });
   on('#sise', () => { anota({ doc: d, no: false }); pesarOrden(d); });
 }
 const anota0 = () => { guardaPesos(); pintaOrdenes(); };
-const listo = d => main(`✅ Gracias ${NOMBRE}. ${docTit(d)} ya tiene todos los pesos.${navigator.onLine ? '' : ' Se manda a Christian cuando vuelva el internet.'}`);
+const listo = d => main(`✅ Gracias ${NOMBRE}. ${nomNum(d)} ya tiene todos los pesos.${navigator.onLine ? '' : ' Se manda a Christian cuando vuelva el internet.'}`);
 
 function pintaCola() {
   const el = $('#qs'); if (!el) return;
   $('#lista').hidden = !cola.length;
   el.innerHTML = cola.map(x => {
     const p = prog[x.id], pct = x.ok ? 100 : p ? Math.floor(p.done / p.total * 100) : 0;
-    return `<div class="q"><div style="flex:1"><div class="n">${x.sub === 'invoice' ? `📄 Papel${x.name.match(/pág \d+/) ? ' ' + x.name.match(/pág \d+/)[0] : ''}` : `Pallet ${x.n}${x.m ? ` de ${x.m}` : ''}`} · ${esc(x.titulo)}</div>
+    return `<div class="q"><div style="flex:1"><div class="n">${x.sub === 'invoice' ? `📄 Papel${x.name.match(/pág \d+/) ? ' ' + x.name.match(/pág \d+/)[0] : ''}` : `Pallet ${x.n}${x.m ? ` de ${x.m}` : ''}`} · ${esc(cliente(x.doc) ? `${cliente(x.doc)} · ${x.titulo}` : x.titulo)}</div>
       <div class="m">${x.ok ? (x.via === 'app' ? '<span class="ok">📤 En la app Drive (sube sola)</span>' : '<span class="ok">✅ En Drive</span>') : x.err ? `<span class="err">⚠️ ${esc(x.err)}</span>` : p ? `Subiendo… ${pct}%` : 'Esperando…'} · ${x.size < 1048576 ? Math.ceil(x.size/1024) + ' KB' : (x.size/1048576).toFixed(0) + ' MB'}</div>
       ${x.ok ? '' : `<div class="bar"><i style="width:${pct}%"></i></div>`}</div>
       ${x.err ? `<button class="ghost" style="width:auto;margin:0" data-re="${x.id}">Reintentar</button>` : ''}
