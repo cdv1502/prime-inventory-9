@@ -94,3 +94,17 @@ ok('sesión vencida → SESION', P({ a: 'chunk', id: 'nope', start: 0, data: '' 
   ok('factura con SO usa la carpeta del SO', alt.folder === 'so 09014');
 }
 console.log('FIN', require('util').format('%d carpetas', Object.keys(G.folders).length));
+// Copias con marcas de Prime Audit: queda solo la más nueva de cada factura. Lo demás no se toca.
+{ const c = m.createFolder('18871'), ci = c.createFolder('invoice'), cv = c.createFolder('videos'), A = 'Prime Audit ✓', pon = (n, d = A, t = new Date()) => G.File(n, ci.getId(), 'application/pdf', Buffer.from('%PDF'), d, t);
+  const hay = () => Object.values(G.files).filter(f => f.parent === ci.getId()).map(f => f.name).sort();
+  pon('18871 con marcas · 2026-12-30 12.10 · M107.pdf'); pon('18871 con marcas · 2026-12-30 13.46 · M107-1798656381.pdf'); pon('18871 con marcas · 2026-12-30 13.46 · M107-1798656397.pdf', A, new Date(Date.now() - 60000));
+  pon('18872 con marcas · 2026-12-30 11.10 · M105.pdf'); // dos facturas en la carpeta de la misma orden
+  pon('Scanned_1.pdf'); pon('Papel INV-18871 · 2026-12-30 12.00.pdf'); pon('18871 con marcas · 2026-12-29 10.00 · M90.pdf', 'puesto a mano'); G.File('Pallet 1 · 18871.mp4', cv.getId(), 'video/mp4', Buffer.from('v'));
+  P({ a: 'nuevos' });
+  const q = ['18871 con marcas · 2026-12-29 10.00 · M90.pdf', '18871 con marcas · 2026-12-30 13.46 · M107-1798656397.pdf', '18872 con marcas · 2026-12-30 11.10 · M105.pdf', 'Papel INV-18871 · 2026-12-30 12.00.pdf', 'Scanned_1.pdf'].sort();
+  ok('copias: queda la más nueva; papeles, videos, otra factura y lo puesto a mano no se tocan', JSON.stringify(hay()) === JSON.stringify(q) && Object.values(G.files).some(f => f.parent === cv.getId()), JSON.stringify(hay()));
+  ok('copias: las viejas van a la papelera, no se borran', Object.values(G.trash).length === 2);
+  const sube = n => { const d = Buffer.from('%PDF-n'), s = P({ a: 'start', doc: 'INV-18871', sub: 'invoice', name: n, mime: 'application/pdf', size: d.length, desc: 1 }); return P({ a: 'chunk', id: s.id, start: 0, data: d.toString('base64') }); };
+  sube('18871 con marcas · 2026-12-30 14.00 · M107-1798657200.pdf'); ok('copias: al terminar de subir la nueva se quita la anterior', hay().length === 5 && hay().includes('18871 con marcas · 2026-12-30 14.00 · M107-1798657200.pdf'), JSON.stringify(hay()));
+  sube('18871 con marcas · 2026-12-30 13.00 · M106.pdf'); ok('copias: una vieja que llega tarde no quita la nueva', hay().includes('18871 con marcas · 2026-12-30 14.00 · M107-1798657200.pdf') && !hay().some(n => /M106/.test(n)), JSON.stringify(hay()));
+  sube('18871 con marcas · 2026-12-30 14.30 · M106-1798659000.pdf'); ok('copias: al deshacer una marca vuelve la anterior, más nueva por la hora', hay().some(n => /M106-/.test(n)) && !hay().some(n => /M107/.test(n)), JSON.stringify(hay())); }

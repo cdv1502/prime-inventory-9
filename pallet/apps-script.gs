@@ -217,9 +217,29 @@ function offset_(b) {
   return answer_(r);
 }
 
+// Copias del invoice que hace Prime Audit: "18871 con marcas · 2026-12-30 13.46 · M107-1798656381.pdf". Queda solo la más nueva de cada factura.
+// Lo demás (papeles escaneados, fotos, videos) no se toca nunca. Lo que se quita va a la papelera de Drive: se puede recuperar 30 días.
+const COPIA = /^(\d{3,9}) con marcas · (\d{4}-\d\d-\d\d \d\d\.\d\d) · M(\d+)(?:-(\d+))?\.pdf$/;
+function dejaUltima_(files) {
+  const g = {};
+  files.forEach(f => { const m = f.getName().match(COPIA); if (!m || String(f.getDescription() || '').indexOf(MARCA) !== 0) return;
+    (g[m[1]] = g[m[1]] || []).push({ f: f, hora: m[2], marca: m[3], cambio: Number(m[4] || 0), creado: f.getDateCreated().getTime() }); });
+  Object.keys(g).forEach(n => g[n]
+    .sort((a, b) => a.hora !== b.hora ? (a.hora < b.hora ? 1 : -1) : a.marca === b.marca && a.cambio !== b.cambio ? b.cambio - a.cambio : b.creado - a.creado)
+    .slice(1).forEach(x => x.f.setTrashed(true)));
+}
+// Al terminar de guardar una copia nueva. Si algo falla, la copia nueva ya está guardada y la vieja se quita la próxima vez que abra Audit.
+function reemplaza_(id) {
+  try {
+    const f = DriveApp.getFileById(id); if (!COPIA.test(f.getName())) return;
+    const it = f.getParents().next().getFiles(), xs = []; while (it.hasNext()) xs.push(it.next());
+    dejaUltima_(xs);
+  } catch (e) {}
+}
+
 function answer_(r) {
   const c = r.getResponseCode();
-  if (c === 200 || c === 201) { const j = JSON.parse(r.getContentText() || '{}'); return { ok: true, done: true, fileId: j.id }; }
+  if (c === 200 || c === 201) { const j = JSON.parse(r.getContentText() || '{}'); reemplaza_(j.id); return { ok: true, done: true, fileId: j.id }; }
   if (c === 308) { const h = r.getAllHeaders(), rg = h.Range || h.range || ''; const m = String(rg).match(/-(\d+)$/); return { ok: true, done: false, next: m ? Number(m[1]) + 1 : 0 }; }
   if (c === 404 || c === 410) throw new Error('SESION');
   throw new Error('DRIVE ' + c);
@@ -235,14 +255,16 @@ function nuevos_() {
   const res = sueltos.slice(0, 10), desde = Date.now() - 60 * 864e5;
   Object.keys(m).forEach(k => {
     const inv = sub_(m[k], 'invoice', false); if (!inv) return;
-    const it = inv.getFiles();
+    const it = inv.getFiles(), copias = [];
     while (it.hasNext() && res.length < 40) {
       const f = it.next(), mime = f.getMimeType();
+      if (COPIA.test(f.getName())) copias.push(f);
       if (!/^(application\/pdf|image\/)/.test(mime)) continue;
       if (String(f.getDescription() || '').indexOf(MARCA) === 0) continue;
       if (f.getDateCreated().getTime() < desde) continue;
       res.push({ id: f.getId(), name: f.getName(), mime: mime, size: f.getSize(), carpeta: m[k].getName(), creado: f.getDateCreated().toISOString() });
     }
+    if (copias.length > 1) try { dejaUltima_(copias); } catch (e) {}
   });
   return res;
 }

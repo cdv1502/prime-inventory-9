@@ -67,13 +67,23 @@ Deno.serve(async (req) => {
         origen = "audit";
       }
     }
-    // Pallet: las órdenes que Christian está preparando (solo números; nada de Zoho). No usa IA ni cuesta.
+    // Pallet: las órdenes que Christian está preparando (número y nombre del cliente; nada más de Zoho). No usa IA ni cuesta.
     if (body.op === "ordenes") {
       if (origen === "audit") return out({ error: "Solo para Pallet" }, 400);
       const { data, error } = await db.rpc("audit_numero", { op: "pallet_ordenes" });
       if (error) return out({ error: "No pude leer las órdenes." }, 500);
-      const ordenes = (data?.ordenes ?? []).map((o: any) => ({ n: String(o.n).replace(/[^0-9A-Za-z -]/g, "").slice(0, 12), fin: !!o.fin, ini: !!o.ini, prueba: !!o.prueba }));
-      return out({ ordenes });
+      const ordenes = (data?.ordenes ?? []).map((o: any) => ({ n: String(o.n).replace(/[^0-9A-Za-z -]/g, "").slice(0, 12), c: String(o.c ?? "").slice(0, 80), fin: !!o.fin, ini: !!o.ini, prueba: !!o.prueba }));
+      // Peso de las pallets: guarda lo que manda el teléfono y contesta lo que falta pesar. Si falla, el teléfono lo guarda y lo manda otra vez.
+      const cambios = Array.isArray(body.cambios) ? body.cambios.slice(0, 200) : [];
+      const { data: w, error: we } = await db.rpc("audit_numero", { op: "pallet_pesos", p: { cambios } });
+      // Orden escrita a mano en Pallet: el nombre de su cliente, para que confirme que es esa.
+      const md = String(body.doc ?? "").match(/^(so )?(\d{2,7})$/);
+      let nombre: string | undefined;
+      if (md) {
+        const { data: v } = await db.rpc("audit_numero", { op: "verificar", p: md[1] ? { so: md[2] } : { factura: md[2] } });
+        nombre = String((md[1] ? v?.so : v?.factura)?.party ?? "").slice(0, 80);
+      }
+      return out({ ordenes, ...(we ? {} : { pesar: w?.pesar ?? [] }), ...(nombre ? { nombre } : {}) });
     }
     let img = String(body.image ?? "").replace(/^data:image\/\w+;base64,/, "");
     if (test && body.path) { // prueba interna: una página ya guardada en Prime Audit
