@@ -199,12 +199,14 @@ create or replace function audit.reservado()
  returns table(item_id text, number text, party text, qty numeric, espera boolean)
  language sql stable set search_path to 'audit', 'pg_temp'
 as $function$
+  -- Primero las facturas y después sus líneas: revisar factura por factura (y no línea por línea) baja de 3.6 s a 0.3 s.
+  with f as materialized (select d.doc_id, d.number, d.party, d.status, d.refs, d.zoho_created from docs d
+      where d.kind = 'inv' and coalesce(d.status, '') not in ('void', 'deleted') and not exists (select 1 from dispatch t where t.kind = 'inv' and t.doc_id = d.doc_id)
+        and not exists (select 1 from prep p where p.number = d.number and p.estado = 'esperando')),
+  g as materialized (select f.*, num_pend(f.number) pend, case when effect('inv', f.status, 1) <> 0 then coalesce((select max(e.zoho_modified) from doc_events e where e.kind = 'inv' and e.doc_id = f.doc_id and e.delta < 0), f.zoho_created) end t
+      from f where f.doc_id = num_live(f.number) and not so_salio(f.refs))
   select y.item_id, y.number, y.party, y.qty, true from apartado() y
-  union all select l.item_id, d.number, d.party, l.qty, false from docs d join doc_lines l using (kind, doc_id) join stock() b on b.item_id = l.item_id
-    where d.kind = 'inv' and coalesce(d.status, '') not in ('void', 'deleted') and d.doc_id = num_live(d.number)
-      and not exists (select 1 from prep p where p.number = d.number and p.estado = 'esperando')
-      and not exists (select 1 from dispatch t where t.kind = 'inv' and t.doc_id = d.doc_id) and not so_salio(d.refs)
-      and (num_pend(d.number) or (effect('inv', d.status, 1) <> 0 and coalesce((select max(e.zoho_modified) from doc_events e where e.kind = 'inv' and e.doc_id = d.doc_id and e.delta < 0), d.zoho_created) > b.base_at))
+  union all select l.item_id, g.number, g.party, l.qty, false from g join doc_lines l on l.kind = 'inv' and l.doc_id = g.doc_id join stock() b on b.item_id = l.item_id where g.pend or g.t > b.base_at
 $function$;
 
 -- Lo que usa la página de Audit. Solo el titular. No cambia conteos, marcas ni Zoho.
