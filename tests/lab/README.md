@@ -110,3 +110,9 @@ Buscar abre con la lista completa: nuestro número manda y Zoho va al lado. Nada
 En la página del Bill, «Corregir lo que marqué» abre la misma pantalla de recibir. Bajar una marca vale desde el día en que se marcó de más: si el producto se contó después, no se resta otra vez.
 1. Primero `sql/2026-12-30_audit_corregir_recibido.sql` en la copia local, al final, después de `audit_inventario.sql` (en producción: antes de publicar la página). Cambia `audit.stock` y `audit_po_recibo`.
 2. Reglas: la primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `tests/lab/sql/corregir_recibido.sql`, en la misma sesión de psql (10 reglas). La pantalla está en `po_recibo.test.js`.
+
+## Llegó sin P.O.
+En Órdenes → Compras (P.O.), el botón «Llegó sin P.O.» anota lo que alguien trae cuando todavía no hay P.O.: suma a nuestro stock al guardar y sale en PDF. Cuando aparece una P.O. o un Bill con esos productos, Audit pregunta si es la misma; hasta que él conteste, la central no deja marcarla como llegada. Así nada se suma dos veces, tampoco si el jefe la parte en dos Bills, cambia cantidades o la borra y la hace con otro número.
+1. Primero `sql/2026-12-30_audit_llegada_sin_po.sql` en la copia local, al final (en producción: antes de publicar la página). Cambia `audit.compras_estado` (lo de antes queda en `audit.compras_marcas`) y una línea de `audit_po_recibo`. Si se vuelve a aplicar `audit_inventario.sql`, este va otra vez al final.
+2. Reglas: la primera parte de `simple.sql`, el principio de `stock.sql` (hasta «== 1. Salidas») y `tests/lab/sql/llegada_sin_po.sql`, en la misma sesión de psql.
+3. Pantalla: lo mismo en una copia `lle`, con `llegada_sin_po.sql` solo hasta «== 1. Anotar», y `node tests/lab/llegada_e2e.test.js`.

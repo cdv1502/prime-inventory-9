@@ -512,28 +512,30 @@ export function crear(D) {
     return { x:{ doc:{ number:v.po, party:v.vendor || '' } }, H, pdf, enEspera:false, aviso:`${sin ? `<b>${pl(sin, 'producto sin revisar sale', 'productos sin revisar salen')} como NOT CHECKED.</b> ` : ''}${v.marca.nota ? 'Tu nota no sale en la hoja.' : ''}` };
   }
   async function imprimir(number) {
-    const po = /^PO-/i.test(number), so = po || /^SO-/i.test(number), volver = po ? 'Volver a la P.O.' : so ? 'Volver a las órdenes' : 'Volver a la factura', atras = () => po ? ir('recibir', number) : so ? ir('ordenes') : abrir(number);
-    $('#m').innerHTML = `<div class="noprint" id="r"><p class="help">Trayendo ${po ? 'la P.O.' : so ? 'la orden' : 'el invoice'} original de Zoho…</p></div><div id="hojas"></div>`;
+    const ll = /^LL-/.test(number), po = /^PO-/i.test(number), so = ll || po || /^SO-/i.test(number), volver = ll ? 'Volver' : po ? 'Volver a la P.O.' : so ? 'Volver a las órdenes' : 'Volver a la factura', atras = () => ll ? ir('llegada', number.slice(3)) : po ? ir('recibir', number) : so ? ir('ordenes') : abrir(number);
+    $('#m').innerHTML = `<div class="noprint" id="r"><p class="help">${ll ? 'Preparando la hoja…' : `Trayendo ${po ? 'la P.O.' : so ? 'la orden' : 'el invoice'} original de Zoho…`}</p></div><div id="hojas"></div>`;
     try {
-      const { x, H, pdf, enEspera, aviso } = await (po ? armarPo(number) : so ? armarOrden(number) : arma(number));
+      const { x, H, pdf, enEspera, aviso } = await (ll ? D.llegada.arma(number.slice(3)) : po ? armarPo(number) : so ? armarOrden(number) : arma(number));
       if (!enEspera && !so) D.copia.revisa({ ahora:true, lista:{ id:x.despacho.id, pdf } });
       if (!$('#hojas')) return;
       $('#hojas').replaceChildren(...H.map((c, i) => { const im = new Image(); im.alt = `${x.doc.number}, página ${i + 1}`; im.src = c.toDataURL('image/png'); return im; }));
       const bPr = `<button class="sb ${enEspera ? '' : 'go2 '}big" id="pr">Imprimir</button>`, bWa = `<button class="sb ${enEspera ? 'go2 ' : ''}big" id="ws">Mandar por WhatsApp</button>`;
-      pinta(`<div class="card"><div class="t">${esc(x.doc.number)} · ${esc(x.doc.party)}${lugar(x.doc.number)}</div><div class="m">${pl(H.length, 'página', 'páginas')}. ${enEspera ? '✓ = listo. Línea gris = falta o cambió. Dice que la orden está en espera.' : po ? '✓ = vino. Línea gris = no vino completo.' : '✓ = salió. Línea gris = no salió completo.'} ${aviso || ''}</div>${enEspera ? bWa + bPr : bPr + bWa}<div id="wst"></div>${enEspera || so ? '' : copiaDe(x)}<button class="sb big" id="vf">${volver}</button></div>`);
+      pinta(`<div class="card"><div class="t">${esc(x.doc.number)} · ${esc(x.doc.party)}${lugar(x.doc.number)}</div><div class="m">${pl(H.length, 'página', 'páginas')}. ${ll ? '' : enEspera ? '✓ = listo. Línea gris = falta o cambió. Dice que la orden está en espera.' : po ? '✓ = vino. Línea gris = no vino completo.' : '✓ = salió. Línea gris = no salió completo.'} ${aviso || ''}</div>${enEspera ? bWa + bPr : bPr + bWa}${ll ? '<button class="sb big" id="bj">Bajar el PDF</button>' : ''}<div id="wst"></div>${enEspera || so ? '' : copiaDe(x)}<button class="sb big" id="vf">${volver}</button></div>`);
+      const baja = t => { const a = document.createElement('a'); a.href = URL.createObjectURL(pdf); a.download = pdf.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        if ($('#wst')) $('#wst').innerHTML = `<p class="help">Lo guardé en Descargas: <b>${esc(pdf.name)}</b>.${t}</p>`; };
+      if ($('#bj')) $('#bj').onclick = () => baja('');
       $('#pr').onclick = async () => { await Promise.all([...document.querySelectorAll('#hojas img')].map(i => i.decode().catch(() => {}))); print(); };
       // Abre la lista de compartir del teléfono: él elige WhatsApp, el contacto, y envía. Audit no manda nada solo.
       $('#ws').onclick = async () => {
         if (navigator.canShare?.({ files:[pdf] })) {
           try { await navigator.share({ files:[pdf] }); return; } catch (e) { if (e.name === 'AbortError') return; }
         }
-        const a = document.createElement('a'); a.href = URL.createObjectURL(pdf); a.download = pdf.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-        if ($('#wst')) $('#wst').innerHTML = `<p class="help">Lo guardé en Descargas: <b>${esc(pdf.name)}</b>. Adjúntalo en WhatsApp.</p>`;
+        baja(' Adjúntalo en WhatsApp.');
       };
       $('#vf').onclick = atras;
     } catch (e) {
       if (!$('#r')) return;
-      pinta(`<div class="card bad"><div class="t">No pude preparar ${po ? 'la P.O.' : so ? 'la orden' : 'el invoice'}</div><div class="m">${esc(/fetch|network/i.test(e.message) ? 'Sin internet. Tu marca ya está guardada. Prueba cuando vuelva la señal.' : e.message)}</div><button class="sb go2 big" id="ot">Probar otra vez</button><button class="sb big" id="vf">${volver}</button></div>`);
+      pinta(`<div class="card bad"><div class="t">No pude preparar ${ll ? 'la hoja' : po ? 'la P.O.' : so ? 'la orden' : 'el invoice'}</div><div class="m">${esc(/fetch|network/i.test(e.message) ? 'Sin internet. Tu marca ya está guardada. Prueba cuando vuelva la señal.' : e.message)}</div><button class="sb go2 big" id="ot">Probar otra vez</button><button class="sb big" id="vf">${volver}</button></div>`);
       $('#ot').onclick = () => imprimir(number); $('#vf').onclick = atras;
     }
   }

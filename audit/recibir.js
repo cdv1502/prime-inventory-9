@@ -3,13 +3,13 @@
 const K = 'audit.po.';
 const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
 
-export function crearRecibir({ $, esc, nn, pl, when, rpc, imprimir }) {
+export function crearRecibir({ llegada, $, esc, nn, pl, when, rpc, imprimir }) {
   const pide = (op, po, x = {}) => rpc('audit_po_recibo', { op, p:{ po, ...x } });
   const lee = po => { try { return JSON.parse(localStorage.getItem(K + po)); } catch { return null; } };
 
   // Si el Bill se marcó después que la P.O., vale lo del Bill (v.ahora, por producto). Un producto en dos líneas se reparte de arriba a abajo.
   const vale = v => {
-    const L = (v.marca?.lineas || []).map(l => ({ ...l, llego:l.llego == null ? null : Number(l.llego) }));
+    const L = (v.marca?.lineas || (v.ahora ? v.lineas : [])).map(l => ({ ...l, llego:l.llego == null ? null : Number(l.llego) }));
     for (const [id, q] of Object.entries(v.ahora || {})) {
       const mias = L.filter(l => l.item_id === id); if (!mias.length || mias.reduce((a, l) => a + (l.llego || 0), 0) === Number(q) && mias.every(l => l.llego != null)) continue;
       let queda = Number(q); mias.forEach((l, i) => { l.llego = i === mias.length - 1 ? queda : Math.min(queda, Number(l.pedido)); queda -= l.llego; });
@@ -23,7 +23,7 @@ export function crearRecibir({ $, esc, nn, pl, when, rpc, imprimir }) {
     let v;
     const error = t => { m.innerHTML = `<p class="err">${esc(t)}</p><button class="go" id="otra">Probar otra vez</button>`; $('#otra').onclick = () => pantalla(po); };
     try {
-      v = await pide('leer', po); if (v?.marca && !v.leyendo) v = await pide('ver', po); // «ver» trae lo que vale hoy
+      v = await pide('leer', po); if (v && !v.leyendo) v = await pide('ver', po); // «ver» trae lo que vale hoy, también lo que se anotó sin P.O.
       for (let i = 0; v?.leyendo && i < (v.lineas ? 8 : 45); i++) {
         if (!aqui()) return;
         m.innerHTML = '<p class="help">Leyendo los productos en Zoho…</p>';
@@ -33,10 +33,11 @@ export function crearRecibir({ $, esc, nn, pl, when, rpc, imprimir }) {
     if (!aqui()) return;
     if (!v?.lineas) { error(v?.error || 'No pude leer los productos de esta P.O.'); return; }
 
+    if (llegada && await llegada.pregunta(m, 'po:' + v.po.toUpperCase(), () => pantalla(po))) return; if (!aqui()) return;
     const base = v.marca?.id || 0, L = v.lineas;
     const guardado = () => ({ base, nota:v.marca?.nota || '', llego:Object.fromEntries(vale(v).filter(l => l.llego != null).map(l => [l.k, l.llego])) });
     // Lo que quedó sin guardar en este teléfono, si nadie guardó otra cosa después.
-    const b = lee(v.po), S = b && b.base === base ? b : guardado();
+    const b = lee(v.po), S = b && b.base === base ? b : guardado(); if (S === b && !base) S.llego = { ...guardado().llego, ...b.llego };
     let sucio = !!(b && b.base === base), guardando = false;
     const perdido = b && b.base !== base;
     const req = { id:null };

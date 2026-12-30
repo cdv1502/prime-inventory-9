@@ -288,6 +288,7 @@ import { crear, corto } from './simple.js';
 import { crearPedidos } from './pedidos.js';
 import { crearRecibir } from './recibir.js';
 import { crearStock } from './stock.js';
+import { crearLlegada } from './llegada.js';
 import { crearInventario } from './inventario.js';
 import { crearFotos } from './fotos.js';
 import { crearAlertas } from './alertas.js';
@@ -463,14 +464,14 @@ function atras(delNavegador) {
   volviendo = true; retorno = p.x || null; tab = p.tab; listFilter = p.f; docKind = p.k; shown = null; shell(); volviendo = false; retorno = null;
 }
 const NAVI = { hoy:'house', lista:'receipt-text', documento:'search', mas:'clipboard-list' };
-const SECCION = { despachos:'lista', llegadas:'lista', todas:'lista', marcar:'lista', imprimir:'lista', pedido:'lista', recibir:'lista', hecho:'mas', casos:'mas', guardian:'mas', noches:'mas', alertas:'mas', depurar:'mas', ocultos:'mas', producto:'documento', credito:'mas', reporte:'mas', contar:'mas', conteo:'mas', cuadre:'mas', ordenes:'mas', agregados:'mas' };
+const SECCION = { despachos:'lista', llegadas:'lista', todas:'lista', marcar:'lista', imprimir:'lista', pedido:'lista', recibir:'lista', llegada:'lista', hecho:'mas', casos:'mas', guardian:'mas', noches:'mas', alertas:'mas', depurar:'mas', ocultos:'mas', producto:'documento', credito:'mas', reporte:'mas', contar:'mas', conteo:'mas', cuadre:'mas', ordenes:'mas', agregados:'mas' };
 // Nombre de cada pantalla, siempre arriba. Hoy no lleva: ya empieza con su cuadro grande.
 const TIT = { lista:'Órdenes', documento:'Buscar', mas:'Más', hecho:'Lo que Audit hizo solo', reporte:'Informe semanal', conteo:'Conteo oficial', cuadre:'¿Zoho quedó igual al conteo?', ordenes:'Órdenes sin factura', agregados:'Agregados a mano', contar:'Productos para contar', casos:'Casos', guardian:'Guardián de Zoho', noches:'Foto de cada noche', alertas:'Antes del conteo', depurar:'Limpiar productos', ocultos:'Productos ocultos', credito:'Crédito de la IA',
-  producto:'Producto', marcar:'Preparar la orden', imprimir:'Imprimir', pedido:'Pedido', recibir:'Recibir una P.O.', llegadas:'Compras (P.O.)', todas:'Todas las facturas', despachos:'Marcar varias facturas' };
+  producto:'Producto', marcar:'Preparar la orden', imprimir:'Imprimir', pedido:'Pedido', recibir:'Recibir una P.O.', llegada:'Llegó sin P.O.', llegadas:'Compras (P.O.)', todas:'Todas las facturas', despachos:'Marcar varias facturas' };
 const titulo = t => { const e = $('#tit'); if (e) e.textContent = t; };
 function shell() {
   document.body.dataset.t = tab; document.body.dataset.s = SECCION[tab] || tab;
-  if (shown && !volviendo && !['marcar','imprimir','pedido','recibir'].includes(shown.tab) && (shown.tab !== tab || tab === 'documento')) { pila.push(shown); history.pushState({ n:pila.length }, ''); }
+  if (shown && !volviendo && !['marcar','imprimir','pedido','recibir','llegada'].includes(shown.tab) && (shown.tab !== tab || tab === 'documento')) { pila.push(shown); history.pushState({ n:pila.length }, ''); }
   shown = { tab, f:listFilter, k:docKind };
   document.body.style.overflow = '';
   $('#app').innerHTML = `<nav>${[['hoy','Hoy'],['lista','Órdenes'],['documento','Buscar'],['mas','Más']].map(([k,l]) =>
@@ -479,7 +480,7 @@ function shell() {
   $('#salir').onclick = salir;
   if ($('#atras')) $('#atras').onclick = () => atras(false);
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => goTab(b.dataset.t, 'sin_marcar'));
-  ({ hoy, lista:() => simple.ordenes(), mas:() => simple.mas(), hecho:() => simple.hecho(), marcar:() => simple.marcar(arg.n, arg.o), imprimir:() => simple.imprimir(arg.n), pedido:() => pedidos.pantalla(arg.n), recibir:() => recibir.pantalla(arg.n), contar:() => stock.contar(), todas:() => { listFilter = ''; lista('inv'); },
+  ({ hoy, lista:() => simple.ordenes(), mas:() => simple.mas(), hecho:() => simple.hecho(), marcar:() => simple.marcar(arg.n, arg.o), imprimir:() => simple.imprimir(arg.n), pedido:() => pedidos.pantalla(arg.n), recibir:() => recibir.pantalla(arg.n), llegada:() => llegada.pantalla(arg.n), contar:() => stock.contar(), todas:() => { listFilter = ''; lista('inv'); },
     despachos, llegadas, casos, reporte:() => reporte(), guardian:() => guardian.pantalla(), noches:() => guardian.noches(), alertas:() => alertas(), producto, documento, conteo, depurar, ocultos, ordenes, agregados, cuadre, credito })[tab]();
 }
 // ---- A dónde va cada orden: ciudad y estado de entrega (Delivery To) de Zoho ----
@@ -500,10 +501,11 @@ const reporte = crearInforme({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), whe
 const alertas = crearAlertas({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, fotos, abrir:(n, k) => openDoc(n, k), producto:(i, n) => verProducto(i, n) });
 const guardian = crearGuardian({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, fotos, abrir:(n, k) => openDoc(n, k), producto:(i, n) => verProducto(i, n), ir:t => goTab(t) });
 const pedidos = crearPedidos({ fotos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, ir:(t, n) => { if (n) arg = { n }; goTab(t, 'sin_marcar'); } });
-const recibir = crearRecibir({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, imprimir:n => { arg = { n }; goTab('imprimir'); } });
+const llegada = crearLlegada({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, fotos, ir:(t, n) => { if (n) arg = { n }; goTab(t, 'sin_marcar'); } });
+const recibir = crearRecibir({ llegada, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, imprimir:n => { arg = { n }; goTab('imprimir'); } });
 const inventario = crearInventario({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, fotos, producto:(i, n, v) => { shown.x = v; verProducto(i, n); }, abrir:(n, k) => openDoc(n, k) });
 const stock = crearStock({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, write, recibirPo:n => { arg = { n }; goTab('recibir'); }, abrirBill:n => openDoc(n, 'bill') });
-const simple = crear({ fotos, stock, copia, pedidos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
+const simple = crear({ llegada, fotos, stock, copia, pedidos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
   abrir:n => openDoc(n, 'inv'),
   ir:(t, n, o) => { if (n) arg = { n, o }; goTab(t, 'sin_marcar'); },
   // Guardar una marca. resto = lo que sigue faltando de una orden en espera («Enviar así»).
@@ -815,15 +817,15 @@ function despachos() { lista('inv'); }
 function llegadas() { lista('bill'); }
 // P.O. que todavía no tienen Bill en Zoho: la mercancía viene en camino. Al tocarla se abre para marcar lo que vino (recibir.js).
 const poPorLlegar = q => rpc('audit_po_por_llegar', { q:q || null });
-const poCard = x => `<div class="card row" data-po="${esc(x.po)}"><div style="flex:1"><div class="t">${esc(x.po)} · ${esc(x.vendor)}</div><div class="m">${esc(x.date)} · ${x.cajas ?? 0} cajas${x.faltan != null && Number(x.faltan) !== Number(x.cajas) ? ` · faltan ${x.faltan}` : ''} · todavía sin Bill en Zoho</div>${x.marca ? `<div class="m"><b>${x.marca.revisados} de ${x.marca.productos} revisados</b>${x.marca.distintos ? ` · ${pl(x.marca.distintos, 'no vino como se pidió', 'no vinieron como se pidió')}` : ''}</div>` : ''}</div>
-  <div style="text-align:right"><span class="est ${x.marca && x.marca.revisados === x.marca.productos ? 'completo' : 'falto'}">${x.marca ? x.marca.revisados === x.marca.productos ? '✅ Revisada' : '✏️ A medias' : x.borrador ? '📝 Borrador del jefe' : '🚚 Por llegar'}</span></div></div>`;
+const poCard = (x, quien) => `<div class="card row" data-po="${esc(x.po)}"><div style="flex:1"><div class="t">${esc(x.po)} · ${esc(x.vendor)}</div><div class="m">${esc(x.date)} · ${x.cajas ?? 0} cajas${x.faltan != null && Number(x.faltan) !== Number(x.cajas) ? ` · faltan ${x.faltan}` : ''} · todavía sin Bill en Zoho</div>${x.marca ? `<div class="m"><b>${x.marca.revisados} de ${x.marca.productos} revisados</b>${x.marca.distintos ? ` · ${pl(x.marca.distintos, 'no vino como se pidió', 'no vinieron como se pidió')}` : ''}</div>` : ''}</div>
+  <div style="text-align:right"><span class="est ${x.marca && x.marca.revisados === x.marca.productos ? 'completo' : 'falto'}">${x.marca ? x.marca.revisados === x.marca.productos ? '✅ Revisada' : '✏️ A medias' : typeof quien === 'string' ? `📦 La trajo ${esc(quien)}` : x.borrador ? '📝 Borrador del jefe' : '🚚 Por llegar'}</span></div></div>`;
 const abrePo = () => document.querySelectorAll('#r [data-po]').forEach(c => c.onclick = () => { arg = { n:c.dataset.po }; goTab('recibir'); });
 function lista(kind) {
   const bill = kind === 'bill';
   let filtro = ['sin_marcar','no_cuadra','por_recibir',''].includes(listFilter) ? listFilter : 'sin_marcar';
   $('#m').innerHTML = `<p class="help">${bill ? '<b>Purchase orders (P.O.)</b>: lo que compramos. Si Zoho ya la recibió, sale marcada sola ✅. Marca las que faltan.' : '<b>Invoices</b>: marca cómo salió cada factura. Las que salieron bien: ☑️ elige varias y toca <b>Salieron completas</b>.'} Si Zoho no cuadra, la app te avisa.</p>
     ${bill ? '' : `<label class="cam" style="margin-bottom:10px">📄 Escanear papel nuevo <small>(la IA busca la factura sola)</small><input id="nuevo" type="file" accept="image/*" capture="environment"></label><div id="nst" class="m" style="margin-bottom:8px"></div>`}
-    ${bill ? '<div id="noll"></div>' : ''}<div class="chips" id="ch"></div>
+    ${bill ? '<div id="lsp"></div><div id="noll"></div>' : ''}<div class="chips" id="ch"></div>
     <div class="bar"><input id="q" type="search" placeholder="Buscar ${bill ? 'P.O., Bill o proveedor' : 'invoice, SO o cliente'}"><button class="go" id="b">Buscar</button></div><div id="r">Cargando…</div>
     <div id="multi" class="multi" hidden><span id="mn"></span><button class="link" id="mall">Elegir todas</button><button class="go" id="mok">✅ ${bill ? 'Llegaron completas' : 'Salieron completas'}</button></div>`;
   const sel = new Set();
@@ -858,9 +860,9 @@ function lista(kind) {
       chips(bill ? poPorLlegar().catch(() => []) : null);
       const [xs, , pos] = await Promise.all([read('despachos', { q:$('#q').value, filtro, kind }), lugares(),
         bill && filtro !== 'no_cuadra' ? poPorLlegar($('#q').value).catch(e => { poErr = e.message; return []; }) : []]);
-      const pick = filtro === 'sin_marcar';
+      const pick = filtro === 'sin_marcar', qt = pos.length ? await llegada.trajo() : new Map();
       $('#r').innerHTML = (poErr ? `<p class="err">No pude leer las P.O. por llegar: ${esc(poErr)}</p>` : '')
-        + (pos.length ? `<p class="help"><b>Por llegar (${pos.length})</b>: el jefe hizo la P.O., pero todavía no hay Bill. Toca una para marcar lo que vino.</p>${pos.map(poCard).join('')}<p class="help" style="margin-top:14px"><b>Con Bill</b></p>` : '')
+        + (pos.length ? `<p class="help"><b>Por llegar (${pos.length})</b>: el jefe hizo la P.O., pero todavía no hay Bill. Toca una para marcar lo que vino.</p>${pos.map(x => poCard(x, qt.get(x.po.toUpperCase()))).join('')}<p class="help" style="margin-top:14px"><b>Con Bill</b></p>` : '')
         + (xs.length ? xs.map(x => `<div class="card row" data-n="${esc(x.number)}"${x.delivery ? ' data-dv="1"' : ''}>
           ${pick ? `<input type="checkbox" class="pk" data-pick="${esc(x.doc_id)}" ${sel.has(x.doc_id) ? 'checked' : ''} aria-label="Elegir ${esc(x.number)}">` : ''}<div style="flex:1"><div class="t">${bill && x.po ? `${esc(x.po)} · ` : ''}${esc(x.number)} · ${esc(x.party)}${bill ? '' : lugar(x.number)}</div><div class="m">${esc(x.doc_date)}${!bill && x.refs ? ` · ${esc(x.refs)}` : ''}${bill && x.prs ? ` · ${esc(x.prs)}` : ''} · ${x.cajas ?? 0} cajas${x.fotos ? ` · 📷 ${x.fotos}` : ''}${x.delivery ? ' · <span class="pv">🚚 Delivery</span>' : !bill && esTruck(x.refs) ? ' · <span class="pv">🚛 Truck</span>' : ''}</div></div>
           <div style="text-align:right">${x.estado ? `<span class="est ${esc(x.estado)}">${estTxt(kind, x.estado)}</span>` : bill && x.zoho_rec ? `<span class="est ${x.zoho_rec === 'completo' ? 'completo' : 'falto'}">${REC[x.zoho_rec]}</span>` : '<span class="est">Sin marcar</span>'}${x.no_cuadra ? '<div class="m err">No cuadra</div>' : ''}</div></div>`).join('')
@@ -876,7 +878,8 @@ function lista(kind) {
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
-  go(); if (bill) { const ll = () => stock.llegadas($('#noll'), () => { go(); ll(); }); ll(); }
+  const todo = () => { if (bill) { llegada.seccion($('#lsp'), todo); stock.llegadas($('#noll'), todo); } go(); };
+  todo();
 }
 // Foto del papel → la IA lee el número → abre esa factura y pone la foto en el escáner, lista para Guardar.
 async function papelNuevo(f) {
@@ -1379,7 +1382,7 @@ function documento() {
       // Solo el número (ej. 18846): prueba como factura y como SO.
       if (!x && /^\d{3,}$/.test(q0)) x = await read('documento', { q:'INV-' + q0, kind:'inv' }) || await read('documento', { q:'SO-' + q0.padStart(5, '0'), kind:'inv' });
       const porLl = !x && /^(po-?)?\d{4,6}$/i.test(q0) ? await poPorLlegar(q0.replace(/^po-?/i, '').padStart(5, '0')).catch(() => []) : [];
-      if (porLl.length) { $('#r').innerHTML = porLl.map(poCard).join('') + '<p class="help">El jefe hizo esta P.O., pero todavía no hay Bill. Tócala para marcar lo que vino.</p>'; abrePo(); return; }
+      if (porLl.length) { $('#r').innerHTML = porLl.map(x => poCard(x)).join('') + '<p class="help">El jefe hizo esta P.O., pero todavía no hay Bill. Tócala para marcar lo que vino.</p>'; abrePo(); return; }
       if (!x && docKind) { $('#r').innerHTML = '<p class="help">No lo tenemos. Solo se leen documentos modificados desde el 1 de diciembre.</p>'; return; }
       if (!x) { const h = await buscaNombre(q0); if ($('#q')?.value.trim() === q0 && tab === 'documento') pintaNombre(q0, h); return; }
       await lugares();
@@ -1392,7 +1395,7 @@ function documento() {
         <div class="m">Fecha ${esc(d.doc_date)} · Estado ${esc(d.status)} · Creado ${when(d.zoho_created)} · Última modificación ${when(d.zoho_modified)}</div>
         ${d.refs ? `<div class="m">También se conoce como: <b>${esc(d.refs)}</b></div>` : ''}
         ${rc?.zoho_rec ? `<div class="m">Zoho: <b>${REC[rc.zoho_rec]}</b>${rc.prs ? ` · ${esc(rc.prs)}` : ''}${rc.zoho_rec !== 'completo' && rc.qty_yet ? ` · faltan ${rc.qty_yet} por recibir` : ''}</div>` : ''}</div>
-        ${bill && rc?.po ? '<div id="porec"></div>' : ''}
+        ${bill ? '<div id="lldu"></div>' : ''}${bill && rc?.po ? '<div id="porec"></div>' : ''}
         ${d.kind === 'inv' ? '<div id="rev"></div><div id="sim"></div><div id="dirok"></div>' : ''}
         ${['inv','bill'].includes(d.kind) ? `${bill ? '' : `<details class="mas" id="antes" style="margin:0 0 10px"><summary>Marcar como antes${ev.length ? ', o leer el papel con IA' : ''}${nc.length ? ' · no cuadra con Zoho' : ''}</summary>`}<div class="card ${nc.length?'bad':''}"><div class="t">${bill ? '¿Qué llegó?' : '¿Cómo salió?'}</div>
           <div class="m">${x.despacho ? `Marcado: <b>${estTxt(d.kind, x.despacho.estado)}</b> · ${when(x.despacho.marked_at)}` : 'Todavía no está marcado.'}</div>
@@ -1423,6 +1426,7 @@ function documento() {
         <table><tr><th>Visto</th><th>Producto</th><th>Cambio</th><th class="n">Cantidad</th><th class="n">Efecto</th></tr>${x.eventos.map(e => `<tr><td>${when(e.observed_at)}</td><td>${esc(e.name)}</td>
         <td>${esc(e.change)} ${e.old_status?esc(e.old_status)+'→':''}${esc(e.new_status||'')}</td><td class="n">${e.old_qty??'–'} → ${e.new_qty??'–'}</td><td class="n">${fmt(e.delta)}</td></tr>`).join('')}</table>
         </details>`;
+      if ($('#lldu')) llegada.pregunta($('#lldu'), rc?.po ? 'po:' + rc.po.toUpperCase() : 'bill:' + d.doc_id, go);
       if ($('#porec')) recibir.contraBill($('#porec'), rc.po, x.lineas, x.despacho?.marked_at, n => { arg = { n }; goTab('recibir'); });
       const setDv = on => async () => { try { await write('delivery', { kind:'inv', doc_id:d.doc_id, on }); await go(); } catch (e) { const el = $('#dst') || $('#pal'); if (el) el.insertAdjacentHTML('beforeend', `<p class="err">${esc(e.message)}</p>`); } };
       if ($('#dvy')) $('#dvy').onclick = setDv(true);
