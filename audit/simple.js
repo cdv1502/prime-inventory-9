@@ -67,8 +67,8 @@ export function crear(D) {
     if (d.hecho.error) g.push(falla('lo que Audit hizo solo'));
     if (d.sin.error) g.push(falla('facturas sin marcar'));
     pinta(`<div class="stop"><b>${n}</b><div><div class="a">${n === 1 ? 'factura te necesita' : 'facturas te necesitan'}</div><div class="s">${n === 0 ? 'Nada por decidir.' : n === '?' ? 'No pude leerlas.' : 'Lo demás se hace solo.'}</div></div></div>
-      <div id="avisos">${extra || ''}</div>${g.join('')}`);
-    enlaza($('#r')); faltaStock($('#pasos'));
+      <div id="avisos">${extra || ''}</div><div id="truck"></div>${g.join('')}`);
+    D.truck.hoy($('#truck')); enlaza($('#r')); faltaStock($('#pasos'));
   }
 
   // Es la cuenta más larga: se pide cuando Hoy ya está en la pantalla, y sus dos filas entran al final de la lista.
