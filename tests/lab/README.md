@@ -134,3 +134,9 @@ Cuando el jefe hace un crédito (Credit Note) con productos, Zoho sube su stock.
 3. Lectura de Zoho: `node --experimental-strip-types tests/lab/audit_sync_creditos.test.mjs` (Zoho simulado, solo GET).
 4. Pantalla: lo mismo que las reglas en una copia `cre`, con `creditos_pantalla.sql` en lugar de `creditos.sql`, y `node tests/lab/creditos_e2e.test.js`.
 En el Postgres local conviene `alter system set jit=off`: sin eso algunas reglas tardan minutos.
+
+## Peso de cada pallet (sin papel)
+Anibal escribe el peso en Pallet («⚖ Falta pesar»); con todos los pesos y el envío terminado, a Christian le sale en Hoy «Lista para pedir truck». Los pesos esperan en el teléfono si no hay internet. No cambia conteos, marcas, stock ni Zoho, y no hay que pegar nada en el script de Google.
+Orden en producción: `sql/2026-12-30_pallet_pesos.sql`, `sql/2026-12-30_pallet_nombres.sql` (nombre del cliente en Pallet), la función `read-number`, luego la página.
+1. Reglas: `createdb -T base t`, ese SQL y `tests/lab/sql/pallet_pesos.sql` (28 reglas).
+2. Pantalla: `createdb -T base pes`, los dos SQL y `node tests/lab/pallet_pesos_e2e.test.js` (necesita `pg` en `NODE_PATH`; base nueva cada vez).

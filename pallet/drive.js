@@ -135,15 +135,16 @@ export async function readNumber(blob, auth) {
   return j; // { factura, so, estimate, cliente, legible }
 }
 
-// ---- Órdenes que Christian está preparando en Audit (solo números) → botones en Pallet ----
-export async function ordenes(cfg = getCfg()) {
-  if (!cfg) return [];
+// ---- Órdenes que Christian está preparando en Audit (número y cliente) → botones en Pallet ----
+// De paso manda los pesos guardados en el teléfono (cambios) y trae lo que falta pesar. Sin «pesar» en la respuesta = no se guardaron.
+export async function ordenes(cambios = [], doc = '', cfg = getCfg()) {
+  if (!cfg) return { ordenes: [] };
   const { CONFIG } = await import('../config.js');
   const r = await fetch(`${CONFIG.url}/functions/v1/read-number`, { method: 'POST', headers: { apikey: CONFIG.key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ op: 'ordenes', pallet: { u: cfg.u, k: cfg.k } }) });
+    body: JSON.stringify({ op: 'ordenes', cambios, doc, pallet: { u: cfg.u, k: cfg.k } }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
-  return Array.isArray(j.ordenes) ? j.ordenes : [];
+  return { ordenes: Array.isArray(j.ordenes) ? j.ordenes : [], pesar: Array.isArray(j.pesar) ? j.pesar : null, nombre: j.nombre || '' };
 }
 
 // ---- Papeles escaneados con la app de Drive (carpetas "invoice") → Prime Audit ----
