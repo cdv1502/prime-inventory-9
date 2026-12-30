@@ -45,7 +45,7 @@ Copia local (01_ddl.sql + 02_fn.sql) + `sql/2026-12-22_pallet_ordenes.sql`, lueg
 ## Pedidos tomados en el warehouse
 Van aparte: no tocan facturas, marcas, conteos ni Zoho. Primero `sql/2026-12-22_audit_pedidos.sql`, luego la página.
 1. Reglas: `createdb -T base t` y correr `tests/lab/sql/pedidos.sql`.
-2. Pantalla: `createdb -T base ped`, con el titular, los productos MAZ y un cliente RIMON inventados, y correr `tests/lab/pedidos_e2e.test.js` (necesita `pg` en `NODE_PATH`).
+2. Pantalla: `createdb -T base ped` (nueva cada vez; la prueba pone sus propios datos inventados) y correr `tests/lab/pedidos_e2e.test.js` (necesita `pg` en `NODE_PATH`).
 
 ## Órdenes al azar y ensayo del conteo
 Sobre la copia local con `sql/2026-12-22_pruebas_estrictas_2.sql`. Comparan lo que dice la app con el estante «de verdad» inventado. Necesitan `pg` en `NODE_PATH` y `BASE=<nombre de la copia>`; `PGHOST` y `PGPORT` dicen dónde está el Postgres local.
