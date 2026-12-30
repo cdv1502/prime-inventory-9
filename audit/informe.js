@@ -103,7 +103,7 @@ export function crearInforme({ $, esc, nn, pl, when, rpc }) {
     const quita = new Set(), pone = new Set(D.abiertos.filter(a => a.estado === 'draft').map(a => 'j:' + a.ref)), elige = new Set(D.stock.map(s => s.item_id)); let pdf = null, arma = 0;
     const fila = (k, t, s, on) => `<label class="ro" style="cursor:pointer"><input type="checkbox" data-k="${esc(k)}" ${on ? 'checked' : ''} style="width:24px;height:24px;flex:none"><span class="g"><span class="t">${esc(t)}</span><span class="m">${esc(s)}</span></span></label>`;
     const lineas = L => L.slice(0, 3).map(l => l.name).join(', ') + (L.length > 3 ? ` y ${L.length - 3} más` : '');
-    const motivo = s => s.motivo === 'bayonne' ? `Se trajo de Bayonne (${s.number})` : s.motivo === 'contado' ? `La contaste el ${when(s.at)}` : `${s.number}: solo stock, sin tocar la factura`;
+    const motivo = s => s.motivo === 'bayonne' ? `Se trajo de Bayonne (${s.number})` : s.motivo === 'credito' ? `Crédito ${s.number}: no regresó` : s.motivo === 'contado' ? `La contaste el ${when(s.at)}` : `${s.number}: solo stock, sin tocar la factura`;
     const cambio = n => Number(n) > 0 ? `sumar ${nn(n)}` : `quitar ${nn(-n)}`;
     const L = [...D.facturas.map(f => fila('f:' + f.number, `${f.number} · ${f.party || ''}`, lineas(f.lineas) + (f.draft ? ' · sigue en Draft' : ''), true)),
       ...D.compras.map(f => fila('c:' + f.number, `Bill ${f.number} · ${f.party || ''}`, lineas(f.lineas), true)),

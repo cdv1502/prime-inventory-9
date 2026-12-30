@@ -25,13 +25,16 @@
 const env=(k:string)=>Deno.env.get(k)?.trim()||"";
 const ORG="5505754";
 const reply=(x:unknown,s=200)=>Response.json(x,{status:s,headers:{"Cache-Control":"no-store"}});
-type Kind={path:string,single:string[],id:string[],num:string[],tok:"docs"|"bills"};
+type Kind={path:string,single:string[],id:string[],num:string[],tok:"docs"|"bills"|"so"};
 const KINDS:Record<string,Kind>={
   inv:{path:"invoices",single:["invoice"],id:["invoice_id"],num:["invoice_number"],tok:"docs"},
   bill:{path:"bills",single:["bill"],id:["bill_id"],num:["bill_number"],tok:"bills"},
   adj:{path:"inventoryadjustments",single:["inventory_adjustment","inventoryadjustment"],id:["inventory_adjustment_id","inventoryadjustment_id"],num:["reference_number"],tok:"docs"},
   pr:{path:"purchasereceives",single:["purchasereceive","purchase_receive"],id:["purchasereceive_id","receive_id"],num:["purchasereceive_number","receive_number"],tok:"docs"},
 };
+// Credit notes (v22): one list call per run, apart from KINDS so a failure here never stops invoices or Bills. audit_cn queues only those made after the 2026 count.
+const CN:Kind={path:"creditnotes",single:["creditnote"],id:["creditnote_id"],num:["creditnote_number"],tok:"so"};
+const kindOf=(k:string)=>k==="cn"?CN:KINDS[k];
 const pick=(d:any,keys:string[])=>{for(const k of keys) if(d?.[k]!=null&&d[k]!=="") return d[k]; return undefined;};
 const arr=(x:any)=>Array.isArray(x)?x:[];
 const uniq=(xs:any[])=>[...new Set(xs.map(x=>String(x??"").trim()).filter(Boolean))].join(" · ").slice(0,300);
@@ -160,7 +163,7 @@ Deno.serve(async(req)=>{
     let drafts=0;
     try{ drafts=await syncDraft(); const todo=await rpc("take",{limit:20});
       for(const q of todo as {kind:string,id:string}[]){
-        try{ const c=KINDS[q.kind]; const d=pick(await get(c.tok,c.path+"/"+q.id),c.single);
+        try{ const c=kindOf(q.kind); const d=pick(await get(c.tok,c.path+"/"+q.id),c.single);
           if(!d||String(pick(d,c.id))!==q.id) throw Error("detail_mismatch");
           const lines=(d.line_items||[]).map((l:any)=>({item_id:l.item_id?String(l.item_id):"",name:l.name??l.item_name??"",sku:l.sku??"",
             qty:Number(q.kind==="adj"?l.quantity_adjusted:(q.kind==="pr"?(l.quantity_received??l.quantity):l.quantity))||0}));
@@ -272,6 +275,20 @@ Deno.serve(async(req)=>{
       }
     }
     try{ await syncDraft(); }catch(e){ skipped.push("draft:"+String((e as Error).message).slice(0,60)); }
+    // Créditos: 1 llamada. Los que faltan en la lista quizá los borró: se preguntan uno por uno, y solo «no existe» los da por borrados.
+    try{
+      const x=await get("so",CN.path,"&per_page=200&page=1&sort_column=last_modified_time&sort_order=D"), L=arr(x.creditnotes);
+      const docs=L.map((d:any)=>({id:String(d.creditnote_id??""),modified:d.last_modified_time??"",created:d.created_time??""})).filter((d:any)=>d.id&&Date.parse(d.modified)>0&&Date.parse(d.created)>0);
+      if(docs.length&&docs.length===L.length&&typeof x.page_context?.has_more_page==="boolean"){
+        listed+=docs.length;
+        const faltan=await rpc("lista",{docs,desde:x.page_context.has_more_page?new Date(Math.min(...docs.map((d:any)=>Date.parse(d.modified)))).toISOString():null},"audit_cn");
+        for(const id of faltan as string[]){
+          let existe=true;
+          try{ await get("so",CN.path+"/"+id); }catch(e){ if(!/^zoho_creditnotes_404_1002_/.test(String((e as Error).message))) throw e; existe=false; }
+          await rpc("resultado",{id,existe},"audit_cn");
+        }
+      }else if(L.length) skipped.push("cn:lista");
+    }catch(e){ skipped.push("cn:"+String((e as Error).message).slice(0,60)); }
     // P.O.: 1 llamada cada media hora (no en las corridas de :25 y :55). Guarda si Zoho ya la recibió.
     if(new Date().getUTCMinutes()%30<20) try{
       const x=await get("docs","purchaseorders","&per_page=200&page=1&sort_column=last_modified_time&sort_order=D");
@@ -284,7 +301,7 @@ Deno.serve(async(req)=>{
     const todo=limit?await rpc("take",{limit}):[];
     for(const q of todo as {kind:string,id:string}[]){
       try{
-        const c=KINDS[q.kind];
+        const c=kindOf(q.kind);
         const x=await get(c.tok,c.path+"/"+q.id);
         const d=pick(x,c.single);
         if(!d||String(pick(d,c.id))!==q.id) throw Error("detail_mismatch");
