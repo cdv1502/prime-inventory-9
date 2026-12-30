@@ -254,6 +254,7 @@
   .ro { display:flex; width:100%; align-items:center; gap:10px; padding:13px 16px; min-height:52px; border:0; border-bottom:1px solid var(--line); background:none; font:inherit; color:inherit; text-align:left; --is:22px; } button.ro, summary.ro { cursor:pointer; } .ro:last-child { border-bottom:0; } .ro[hidden] { display:none; }
   .ro .g { flex:1; min-width:0; } .ro .t { display:block; font-weight:650; font-size:15.5px; line-height:1.25; overflow-wrap:anywhere; } .ro .m { display:block; font-size:13.5px; color:var(--mut); } .ro .x { font-size:24px; color:#66758A; line-height:1; } .ro > .ic { color:var(--link); flex:none; } .ro .q { font-size:18px; min-width:30px; text-align:right; } .ro.cam2 { background:var(--av-b); }
   .lug { display:block; font-size:14.5px; font-weight:650; color:var(--link); margin-top:2px; }
+  .ro .inq { font-size:22px; font-weight:850; color:var(--grn); font-variant-numeric:tabular-nums; } .ro .inq.no { color:var(--mut); } .ro .m.neg { color:var(--red); font-weight:650; }
   .ro.puesto { background:var(--ok-b); } .ro.ck { padding:0; gap:0; align-items:stretch; } .ro .ab { flex:1; min-width:0; display:flex; align-items:center; gap:10px; padding:13px 16px 13px 4px; border:0; background:none; font:inherit; color:inherit; text-align:left; cursor:pointer; }
   .tick span { grid-area:1/1; z-index:1; } .tick { flex:none; width:60px; border:0; background:none; cursor:pointer; font-size:0; display:grid; place-items:center; } .tick::before { content:''; grid-area:1/1; width:30px; height:30px; border-radius:50%; border:2px solid #8A97A8; background:#fff; } .tick.si { font-size:18px; font-weight:800; color:#fff; } .tick.si::before { border-color:var(--grn); background:var(--grn); } .cam2 .tick.si::before { border-color:#8A5A00; background:#8A5A00; }
   details.otros { margin-top:16px; } details.otros > summary { list-style:none; } details.otros[open] > summary { border-bottom:1px solid var(--line); }
@@ -287,6 +288,7 @@ import { crear, corto } from './simple.js';
 import { crearPedidos } from './pedidos.js';
 import { crearRecibir } from './recibir.js';
 import { crearStock } from './stock.js';
+import { crearInventario } from './inventario.js';
 import { crearFotos } from './fotos.js';
 import { crearAlertas } from './alertas.js';
 import { crearGuardian } from './guardian.js';
@@ -499,6 +501,7 @@ const alertas = crearAlertas({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), whe
 const guardian = crearGuardian({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, fotos, abrir:(n, k) => openDoc(n, k), producto:(i, n) => verProducto(i, n), ir:t => goTab(t) });
 const pedidos = crearPedidos({ fotos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, ir:(t, n) => { if (n) arg = { n }; goTab(t, 'sin_marcar'); } });
 const recibir = crearRecibir({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, imprimir:n => { arg = { n }; goTab('imprimir'); } });
+const inventario = crearInventario({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, fotos, producto:(i, n, v) => { shown.x = v; verProducto(i, n); }, abrir:(n, k) => openDoc(n, k) });
 const stock = crearStock({ $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, rpc, write, recibirPo:n => { arg = { n }; goTab('recibir'); }, abrirBill:n => openDoc(n, 'bill') });
 const simple = crear({ fotos, stock, copia, pedidos, $, esc, nn:x => nn(x), pl:(...a) => pl(...a), when, read, rpc, tok, config:CONFIG, hayIA:true, lugares, lugar,
   abrir:n => openDoc(n, 'inv'),
@@ -939,9 +942,10 @@ function producto() {
   if (volviendo && retorno?.it) prod = retorno;
   const { it, name } = prod; if (!it) return goTab('documento');
   shown.x = { it, name };
-  $('#m').innerHTML = `<div class="card hti">${fotos.hueco(it, name, true)}<div><div class="t" style="font-size:18px">${esc(name)}</div><div class="m" id="pst"></div></div></div><div id="pso"></div><div id="r">Cargando…</div><div id="mov"></div>`;
+  $('#m').innerHTML = `<div class="card hti">${fotos.hueco(it, name, true)}<div><div class="t" style="font-size:18px">${esc(name)}</div></div></div><div id="pst"></div><div id="pso"></div><div id="r">Cargando…</div><div id="mov"></div>`;
   fotos.pinta($('#m')); const aqui = () => prod.it === it && document.body.dataset.t === 'producto' && $('#mov');
-  stock.lee('', [it]).then(z => { const x = z[it], ap = (x?.apartado || []).reduce((a, y) => a + Number(y.qty), 0); if (aqui() && x) $('#pst').innerHTML = `Según Audit hay <b>${nn(Math.max(0, x.hay))}</b>${ap ? `, con ${nn(ap)} apartadas para una orden en espera` : ''}`; });
+  inventario.ficha($('#pst'), it);
+  if (it.startsWith('ref:')) { $('#r').innerHTML = '<p class="help">El jefe todavía no creó este producto en Zoho.</p>'; return; }
   rpc('audit_ordenes', { op:'producto', p:{ q:name } }).then(P => { if (aqui()) $('#pso').innerHTML = soProductos((P || []).filter(x => x.name === name)); }).catch(() => {});
   historia(it).catch(e => { if (aqui()) $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; });
   read('movimientos', { q:name }).then(R => { if (!aqui()) return; const M = (R || []).filter(m => m.item_id ? m.item_id === it : m.name === name);
@@ -954,12 +958,13 @@ function producto() {
 // Buscar por nombre: productos, y facturas de ese cliente.
 async function buscaNombre(q) {
   const [A, F] = await Promise.all([rpc('audit_pedidos', { op:'buscar', p:{ q } }).catch(() => []), q.length < 3 ? [] : read('despachos', { kind:'inv', q, dias:60, filtro:'' }).catch(() => [])]);
+  if (!inventario.hay()) await inventario.carga().catch(() => {});
   let P = (A || []).map(x => ({ item_id:x.item_id, name:x.name, saldo:x.stock }));
   if (!P.length) P = await rpc('audit_historia', { op:'buscar', p:{ q } }).catch(() => []) || [];
   return { P, F:F || [] };
 }
 function pintaNombre(q, { P, F }) {
-  const n0 = 12, fp = x => `<button class="ro" data-i="${esc(x.item_id)}" data-pn="${esc(x.name)}">${fotos.hueco(x.item_id, x.name)}<span class="g"><span class="t">${esc(x.name)}</span><span class="m">Zoho dice ${nn(x.saldo)}</span></span><span class="x">›</span></button>`;
+  const n0 = 12, fp = x => inventario.deId(x.item_id) || `<button class="ro" data-i="${esc(x.item_id)}" data-pn="${esc(x.name)}">${fotos.hueco(x.item_id, x.name)}<span class="g"><span class="t">${esc(x.name)}</span><span class="m">Zoho dice ${nn(x.saldo)}</span></span><span class="x">›</span></button>`;
   const ff = d => `<button class="ro" data-fa="${esc(d.number)}"><span class="g"><span class="t">${esc(corto(d.number))} · ${esc(d.party)}</span><span class="m">${esc(d.doc_date)}</span></span><span class="x">›</span></button>`;
   const mas = (L, f) => L.slice(0, n0).map(f).join('') + (L.length > n0 ? `<details class="otros2"><summary class="ro"><span class="g t">Ver ${L.length - n0} más</span><span class="x">›</span></summary>${L.slice(n0).map(f).join('')}</details>` : '');
   $('#r').innerHTML = P.length || F.length ? `${P.length ? `<h2 class="gt">Productos<em>${P.length}</em></h2><div class="lst">${mas(P, fp)}</div>` : ''}${F.length ? `<h2 class="gt">Facturas de ese cliente<em>${F.length}</em></h2><div class="lst">${mas(F, ff)}</div>` : ''}`
@@ -1361,10 +1366,11 @@ async function pistas(it, saldo) {
   };
 }
 function documento() {
-  $('#m').innerHTML = `<p class="help" data-busca>Todo se busca aquí: el número de una factura, SO o P.O., un producto, o un cliente.</p>
-    <div class="bar" data-busca><input id="q" type="search" placeholder="Número, producto o cliente"><button class="go" id="b">Buscar</button></div><div id="r"></div>`;
+  $('#m').innerHTML = `<div class="bar" data-busca style="flex-wrap:nowrap"><input id="q" type="search" style="min-width:0" aria-label="Buscar" placeholder="Producto, factura…"><button class="go" id="b">Buscar</button></div><div id="inv" data-busca></div><div id="r"></div>`;
+  let espera; const inv = $('#inv'), escrito = () => $('#q')?.value || '', verInv = si => { if (inv.hidden === si) { inv.hidden = !si; if (si) { $('#r').innerHTML = ''; inventario.lista(inv, escrito); } else inv.innerHTML = ''; } };
   const go = async () => {
     if (!$('#q').value.trim()) return;
+    clearTimeout(espera); verInv(false);
     $('#r').textContent = 'Cargando…';
     try {
       const q0 = $('#q').value.trim();
@@ -1563,8 +1569,10 @@ function documento() {
     } catch (e) { $('#r').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   };
   $('#b').onclick = go; $('#q').onkeydown = e => { if (e.key === 'Enter') go(); };
-  $('#q').oninput = () => { docKind = null; titulo(TIT.documento); };
+  $('#q').oninput = () => { docKind = null; titulo(TIT.documento); clearTimeout(espera); espera = setTimeout(() => { if (!inv.isConnected) return; verInv(true); inventario.filtra(inv, escrito()); }, 150); };
   if (volviendo && retorno?.q) { docKind = retorno.k || null; $('#q').value = retorno.q; go(); }
+  else if (volviendo && retorno?.v != null) { $('#q').value = retorno.v; inventario.lista(inv, escrito, retorno.y); }
+  else setTimeout(() => { if (inv.isConnected && !inv.hidden) inventario.lista(inv, escrito); });   // openDoc abre un documento directo: ahí la lista no hace falta
 }
 async function start() {
   if (!sess()) return login();
