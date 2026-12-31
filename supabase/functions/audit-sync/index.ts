@@ -1,3 +1,4 @@
+// Prime Audit | audit-sync v24: {"po":true} reads the P.O. list on any minute (button «Leer Zoho ahora»). Without it, everything as before.
 // Prime Audit | audit-sync v23: deleted Bills. The Bill list of each run (no extra call) is compared with audit.docs; one that should be there
 // and is not gets asked once (GET bills/{id}); only a 404 marks it deleted (audit_gone_bill).
 // Prime Audit | audit-sync v20: saves city/state of each invoice's shipping address (audit_entrega). The invoice list already brings it: no extra calls.
@@ -289,8 +290,8 @@ Deno.serve(async(req)=>{
         }
       }else if(L.length) skipped.push("cn:lista");
     }catch(e){ skipped.push("cn:"+String((e as Error).message).slice(0,60)); }
-    // P.O.: 1 llamada cada media hora (no en las corridas de :25 y :55). Guarda si Zoho ya la recibió.
-    if(new Date().getUTCMinutes()%30<20) try{
+    // P.O.: 1 llamada cada media hora (no en las corridas de :25 y :55), y siempre con el botón «Leer Zoho ahora». Guarda si Zoho ya la recibió.
+    if(body?.po===true||new Date().getUTCMinutes()%30<20) try{
       const x=await get("docs","purchaseorders","&per_page=200&page=1&sort_column=last_modified_time&sort_order=D");
       const pos=arr(x.purchaseorders).map((o:any)=>({id:String(o.purchaseorder_id??""),number:o.purchaseorder_number??"",vendor:o.vendor_name??"",date:o.date??"",
         received:o.received_status??"",billed:o.billed_status??"",order:o.order_status??o.status??"",qty:o.total_ordered_quantity??"",yet:o.quantity_yet_to_receive??"",modified:o.last_modified_time??""}));
