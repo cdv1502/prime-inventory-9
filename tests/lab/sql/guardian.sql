@@ -1,5 +1,5 @@
 -- Guardián de Zoho: qué es raro, qué no, resumen del día y foto de cada noche. COPIA LOCAL, datos inventados. Nunca en Supabase.
--- Se corre después de la primera parte de simple.sql (hasta «== A. Marcar»), el principio de stock.sql (hasta «== 1. Salidas») y sql/2026-12-30_audit_guardian.sql.
+-- Se corre después de la primera parte de simple.sql (hasta «== A. Marcar»), el principio de stock.sql (hasta «== 1. Salidas») y sql/2026-12-30_audit_guardian.sql y sql/2026-12-31_audit_guardian_viejas.sql.
 create or replace function audit.guardian_desde() returns timestamptz language sql stable as $$select now()-interval '1 day 12 hours'$$;
 -- Zoho se lee otra vez: nada pendiente.
 create or replace function public.pon(j jsonb) returns void language sql as $$update public.pwc_items i set stock_on_hand=(j->>substr(i.zoho_id,4))::numeric, synced_at=now()+interval '1 hour' where j ? substr(i.zoho_id,4)$$;
@@ -166,4 +166,18 @@ set lab.uid='00000000-0000-0000-0000-000000000002'; set role authenticated;
 select lab('el contador no puede verlo', falla('select audit_guardian(''ver'')'),'Solo el titular puede ver la auditoría');
 select lab('nadie entra directo', falla('select audit.guardian_foto()')||' / '||falla('select * from audit.foto_stock'),'permission denied for schema audit / permission denied for schema audit');
 reset role; set lab.uid='00000000-0000-0000-0000-000000000001';
+\echo == Dos facturas del mismo producto: la vieja ya la arregló el conteo (caso 18856 y 18872)
+update public.pwc_items set stock_on_hand=20, synced_at=now()+interval '1 hour' where zoho_id='10036';
+select fact('w1','INV-W1',null,now()-interval '9 hours',li('{"36":3}')) \g /dev/null
+select audit_simple('guardar',pantalla('w1','{"36":2}')) \g /dev/null
+update audit.dispatch set marked_at=now()-interval '8 hours' where doc_id='w1';
+create table antes_w as select debe from audit.zoho_dif() where item_id='10036';
+select pon(jsonb_build_object('36',debe-1)) from antes_w \g /dev/null
+select lab('la vieja sola sí sale', (casos('marca') ~ 'INV-W1 36:-1')::text,'true');
+select fact('w2','INV-W2',null,now()-interval '1 hour',li('{"36":1}')) \g /dev/null
+select audit_simple('guardar',pantalla('w2','{"36":0}')) \g /dev/null
+select pon(jsonb_build_object('36',debe-2)) from antes_w \g /dev/null
+select lab('las dos sin arreglar: salen las dos y nada sobra', (casos() ~ 'INV-W1 36:-1' and casos() ~ 'INV-W2 36:-1' and casos('producto') !~ '36:')::text,'true');
+select pon(jsonb_build_object('36',debe-1)) from antes_w \g /dev/null
+select lab('la vieja ya arreglada: solo sale la nueva', (casos() ~ 'INV-W2 36:-1' and casos() !~ 'INV-W1' and casos('producto') !~ '36:')::text,'true');
 select lab('el conteo no cambió', ((select l from antes_g)=(select md5(string_agg(l::text,'' order by l::text)) from pi9.lines l))::text,'true');
