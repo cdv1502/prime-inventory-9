@@ -147,3 +147,12 @@ Anibal escribe el peso en Pallet («⚖ Falta pesar»); con todos los pesos y el
 Orden en producción: `sql/2026-12-30_pallet_pesos.sql`, `sql/2026-12-30_pallet_nombres.sql` (nombre del cliente en Pallet), la función `read-number`, luego la página.
 1. Reglas: `createdb -T base t`, ese SQL y `tests/lab/sql/pallet_pesos.sql` (28 reglas).
 2. Pantalla: `createdb -T base pes`, los dos SQL y `node tests/lab/pallet_pesos_e2e.test.js` (necesita `pg` en `NODE_PATH`; base nueva cada vez).
+
+## Respaldo completo y Conteo oficial cerrado
+`sql/2026-12-31_respaldo_y_conteo.sql` va al final. El respaldo de cada noche también guarda lo de Audit (`payload.audit`, una lista por tabla), PI9 no deja abrir otro inventario oficial (el stock de Audit arranca del último) y «Conteo oficial» en Audit siempre mira el oficial.
+Si se vuelve a aplicar un archivo anterior que cambie `pi9.take_backup`, `public.pi9` o `audit_conteo`, este va otra vez después.
+Reglas: la primera parte de `simple.sql`, `stock.sql` completo y `tests/lab/sql/respaldo.sql`, en la misma sesión de psql. Ahí está también cómo se recupera Audit desde un respaldo.
+
+## Después del conteo, todo mezclado
+`BASE=<copia> node tests/lab/sql/despues_conteo.js <semilla> <n> <db>`: órdenes, compras, llegadas sin P.O., créditos, recuentos y cambios del jefe al azar sobre los mismos productos. Compara nuestro stock con el estante «de verdad» en cada paso, y al final con Zoho y el Guardián. `CERRADO=1` cierra antes el Conteo oficial; un quinto número repite una sola semilla con su historia. Unos 20 a 25 casos por minuto; corre varias semillas a la vez.
+La copia se arma con `21_pruebas_estrictas` primero, `22_audit_revisar_cambios` y `22_audit_revisar_registro` antes de `22_audit_leer_papeles_solo`, y el resto en el orden en que se instaló en producción (`pi9.fn_versions`).
