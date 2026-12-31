@@ -156,3 +156,9 @@ Reglas: la primera parte de `simple.sql`, `stock.sql` completo y `tests/lab/sql/
 ## Después del conteo, todo mezclado
 `BASE=<copia> node tests/lab/sql/despues_conteo.js <semilla> <n> <db>`: órdenes, compras, llegadas sin P.O., créditos, recuentos y cambios del jefe al azar sobre los mismos productos. Compara nuestro stock con el estante «de verdad» en cada paso, y al final con Zoho y el Guardián. `CERRADO=1` cierra antes el Conteo oficial; un quinto número repite una sola semilla con su historia. Unos 20 a 25 casos por minuto; corre varias semillas a la vez.
 La copia se arma con `21_pruebas_estrictas` primero, `22_audit_revisar_cambios` y `22_audit_revisar_registro` antes de `22_audit_leer_papeles_solo`, y el resto en el orden en que se instaló en producción (`pi9.fn_versions`).
+
+## Leer Zoho ahora
+El botón (Órdenes, Compras, Órdenes sin factura, y Buscar cuando no aparece un número) pide la misma lectura de cada 15 minutos sin esperar su turno. Solo lee Zoho. Los frenos están en la central: una lectura a la vez, 90 segundos entre lecturas, 15 al día, nunca junto con la automática, y el límite diario de Zoho.
+1. Orden en producción: `sql/2026-12-31_audit_leer_zoho.sql` (solo crea cosas nuevas; el orden con los demás no importa), la función `audit-sync` v24, luego la página. Sin el SQL el botón no sale; sin la función nueva solo las P.O. pueden tardar hasta 30 minutos. Si cambia el horario de la tarea `audit-zoho-docs`, se cambia también `audit.lectura_ocupada`.
+2. Reglas: la primera parte de `simple.sql`, ese SQL y `tests/lab/sql/leer_zoho.sql`, en la misma sesión de psql.
+3. Pantalla: lo mismo en una copia `lz`, con `leer_zoho.sql` solo hasta «== 1. Turno», `audit.lectura_ocupada` cambiada para que diga siempre `false`, y `node tests/lab/leer_zoho_e2e.test.mjs` (corre la función `audit-sync` real con un Zoho inventado).

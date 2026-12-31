@@ -80,8 +80,11 @@ export function crear(D) {
   }
 
   async function ordenes() {
-    $('#m').innerHTML = `<div class="chips"><button class="chip on">Ventas</button><button class="chip" data-ir="tab:llegadas">Compras (P.O.)</button></div><div id="r">Cargando…</div>`;
-    enlaza($('#m'));
+    $('#m').innerHTML = `<div class="chips"><button class="chip on">Ventas</button><button class="chip" data-ir="tab:llegadas">Compras (P.O.)</button></div><div id="lz"></div><div id="r">Cargando…</div>`;
+    enlaza($('#m')); D.leer($('#lz'), pintaOrdenes);
+    return pintaOrdenes();
+  }
+  async function pintaOrdenes() {
     const [d, so, ped] = await Promise.all([datos(), rpc('audit_ordenes', { op:'estado', p:{} }).catch(() => null), D.pedidos.datos()]);
     if (!$('#r') || document.body.dataset.t !== 'lista') return;
     const g = [D.pedidos.grupo(ped)];
